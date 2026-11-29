@@ -1,0 +1,94 @@
+// 때마침 MCP 서버(Streamable HTTP, 공식 SDK). Claude 앱 같은 MCP 클라이언트가 때마침 일정을 다룰 수 있게 합니다.
+// 원칙은 앱과 같습니다: 일정 조회·일진 조회·후보 제안까지만 열고, 캘린더 추가(승인)는 때마침 화면에서만 합니다.
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import { z } from 'zod';
+import { runTool } from '../src/assistant/agent.js';
+
+const json = obj => ({ content: [{ type: 'text', text: JSON.stringify(obj) }], structuredContent: obj });
+const fail = err => ({ content: [{ type: 'text', text: err.message }], isError: true });
+const ISO = z.string().describe('ISO 8601 시각, 한국 시간대 포함. 예: 2026-12-01T14:00:00+09:00');
+
+export function buildMcpServer({ schedule, today, persist, appUrl }) {
+  const server = new McpServer({ name: 'ttemachim', version: '0.1.0' }, {
+    instructions: `때마침은 사주 흐름을 참고하는 일정 비서입니다. 시간을 제안하기 전에 list_events로 빈 시간을 확인하고, get_day_pillars 결과만 간지 근거로 쓰세요. propose_event는 후보를 올릴 뿐이고, 실제 추가는 사용자가 때마침 앱(${appUrl})에서 승인해야 일어납니다. 승인 전에는 일정이 잡혔다고 말하지 마세요. 운세는 참고용이며 결과를 장담하지 마세요.`
+  });
+  const call = (name, input) => runTool(schedule, { name, input });
+
+  server.registerTool('today', {
+    title: '오늘 날짜와 일진',
+    description: '오늘(한국 날짜)과 그날의 연주·월주·일주를 돌려줍니다. 상대 날짜(다음 주 등)를 계산하기 전에 부르세요.',
+    inputSchema: {},
+    annotations: { readOnlyHint: true, openWorldHint: false }
+  }, async () => { try { return json(call('get_day_pillars', { date: today() })); } catch (e) { return fail(e); } });
+
+  server.registerTool('list_events', {
+    title: '일정 보기',
+    description: '주어진 기간의 때마침 캘린더 일정을 시작 시각 순으로 돌려줍니다.',
+    inputSchema: { from: ISO, to: ISO },
+    annotations: { readOnlyHint: true, openWorldHint: false }
+  }, async ({ from, to }) => { try { return json(call('list_events', { from, to })); } catch (e) { return fail(e); } });
+
+  server.registerTool('get_day_pillars', {
+    title: '날짜의 일진',
+    description: '한국 날짜(YYYY-MM-DD)의 연주·월주·일주를 돌려줍니다. 1900-02-05부터 2100-12-31까지.',
+    inputSchema: { date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe('YYYY-MM-DD') },
+    annotations: { readOnlyHint: true, openWorldHint: false }
+  }, async ({ date }) => { try { return json(call('get_day_pillars', { date })); } catch (e) { return fail(e); } });
+
+  server.registerTool('propose_event', {
+    title: '일정 후보 올리기',
+    description: '일정 후보를 때마침 앱의 승인 카드로 올립니다. 캘린더는 바뀌지 않으며, 사용자가 앱에서 하나를 골라야 추가됩니다. 후보는 추천 순서로 1~5개.',
+    inputSchema: {
+      title: z.string().min(1).max(100),
+      durationMinutes: z.number().int().min(5).max(600),
+      options: z.array(z.object({ start: ISO, reason: z.string().max(200).describe('이 시간을 고른 이유 한 줄') })).min(1).max(5)
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }
+  }, async input => {
+    try {
+      const r = call('propose_event', input);
+      await persist();
+      return json({ ...r, approveAt: appUrl, note: `승인 대기 중입니다. 사용자가 때마침 앱(${appUrl})의 대화 화면에서 시간을 골라야 캘린더에 들어갑니다.` });
+    } catch (e) { return fail(e); }
+  });
+
+  server.registerTool('list_pending_proposals', {
+    title: '승인 대기 목록',
+    description: '아직 사용자가 승인하지 않은 일정 후보를 돌려줍니다.',
+    inputSchema: {},
+    annotations: { readOnlyHint: true, openWorldHint: false }
+  }, async () => json({ pending: schedule.pending() }));
+
+  return server;
+}
+
+/**
+ * /mcp 요청 처리. 요청마다 서버와 전송을 새로 만드는 무상태 방식입니다.
+ * 접근 제어: token이 있으면 Bearer 토큰을 요구하고, 없으면 내 컴퓨터 주소(Host)에서 온 요청만 받습니다.
+ */
+export function createMcpHandler({ schedule, today, persist, appUrl, token, allowedHosts }) {
+  return async function handleMcp(req, res) {
+    const send = (code, msg) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify({ jsonrpc: '2.0', error: { code: -32000, message: msg }, id: null })); };
+    if (token) {
+      if (req.headers.authorization !== `Bearer ${token}`) { res.setHeader('www-authenticate', 'Bearer'); return send(401, '인증이 필요합니다.'); }
+    } else if (!/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(req.headers.host ?? '')) {
+      return send(403, '내 컴퓨터에서만 접속할 수 있습니다. 외부에 열려면 TTEMACHIM_MCP_TOKEN을 설정하세요.');
+    }
+    if (req.method !== 'POST') return send(405, 'POST만 받습니다(무상태 모드).');
+    const server = buildMcpServer({ schedule, today, persist, appUrl });
+    const transport = new StreamableHTTPServerTransport({
+      sessionIdGenerator: undefined,
+      enableJsonResponse: true,
+      ...(allowedHosts ? { allowedHosts, enableDnsRebindingProtection: true } : {})
+    });
+    res.on('close', () => { transport.close(); server.close(); });
+    try {
+      await server.connect(transport);
+      await transport.handleRequest(req, res);
+    } catch (err) {
+      console.error(err);
+      if (!res.headersSent) send(500, '서버 오류입니다.');
+    }
+  };
+}

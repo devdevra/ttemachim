@@ -11,6 +11,7 @@ import { CLAUDE_DEFAULT_MODEL, DEFAULT_EFFORT } from '../src/ai/claude.js';
 import { OPENAI_DEFAULT_MODEL } from '../src/ai/openai-responses.js';
 import { PRESETS } from '../src/ai/openai-compatible.js';
 import { fourPillars } from '../src/engine/pillars.js';
+import { createMcpHandler } from './mcp.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const PUBLIC = join(ROOT, 'public');
@@ -51,7 +52,7 @@ export function todayInfo(date) {
  * @param {() => string} [opts.today] 'YYYY-MM-DD' (한국 날짜)
  * @param {(cfg:object) => object} [opts.providerFactory]
  */
-export async function createApp({ dataFile, today = () => kstToday(), providerFactory = createProvider, fetch: f = globalThis.fetch, publicUrl } = {}) {
+export async function createApp({ dataFile, today = () => kstToday(), providerFactory = createProvider, fetch: f = globalThis.fetch, publicUrl, mcpToken } = {}) {
   let saved = { events: [], proposals: [] };
   if (dataFile) { try { saved = JSON.parse(await readFile(dataFile, 'utf8')); } catch { /* 처음 실행 */ } }
   const schedule = createSchedule(saved);
@@ -108,10 +109,13 @@ export async function createApp({ dataFile, today = () => kstToday(), providerFa
     }
   };
 
+  const mcp = createMcpHandler({ schedule, today, persist, appUrl: publicUrl ?? 'http://127.0.0.1:8787', token: mcpToken });
+
   async function handle(req, res) {
     const url = new URL(req.url, 'http://x');
     const send = (code, obj, headers = {}) => { res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers }); res.end(JSON.stringify(obj)); };
     try {
+      if (url.pathname === '/mcp') return mcp(req, res);
       if (url.pathname === '/oauth/openrouter/start' && req.method === 'GET') {
         // PKCE: 브라우저에는 code_challenge만 보내고, verifier는 서버에만 둡니다.
         const origin = publicUrl ?? localOrigin(req);

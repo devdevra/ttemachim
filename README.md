@@ -7,6 +7,7 @@
 | 위치 | 내용 |
 |---|---|
 | `server/` | 웹 서버(의존성 없음). 대화, 승인, AI 연결 설정 API와 화면 제공. |
+| `server/mcp.js` | MCP 서버(`/mcp`, Streamable HTTP). Claude 같은 AI 앱에서 때마침 일정을 다룹니다. |
 | `public/` | 화면: 오늘, 마침이 대화와 승인 카드, AI 연결. |
 | `src/engine/` | 계산 엔진 v4. 연주·월주·일주·시주, 1900-02-05부터 2100-12-31까지. |
 | `src/ai/` | 모델 연결. 체험 모드(키 없음), Claude(공식 SDK), OpenAI 호환 주소(OpenAI, Gemini, OpenRouter, 직접 추가). |
@@ -14,7 +15,7 @@
 | `scripts/gen-terms.mjs` | 절입 시각 표 생성기(astronomy-engine). |
 | `test/` | 엔진 교차 검증과 비서·어댑터 테스트. |
 
-아직 없는 것: 로그인과 여러 사용자, DB, 외부 캘린더 연동, MCP 서버, 결제, 배포 설정. 지금 서버는 한 사람이 내 컴퓨터에서 쓰는 개발용입니다.
+아직 없는 것: 로그인과 여러 사용자, DB, 외부 캘린더 연동, 원격 MCP용 OAuth, 결제, 배포 설정. 지금 서버는 한 사람이 내 컴퓨터에서 쓰는 개발용입니다.
 
 ## 실행
 
@@ -38,6 +39,14 @@ npm start          # http://127.0.0.1:8787
 - `dayRollover`: `midnight`(자정에 일주가 바뀜, 야자시 구분) 또는 `zi23`(23시에 바뀜). 기본값은 임시로 `midnight`이며 확정 전입니다.
 - `clock`: `civil`(벽시계) 또는 `meanSolar`(경도 기준 평균태양시, 균시차 미반영). 기본값은 임시로 `civil`이며 확정 전입니다.
 - 검증: lunar-javascript 1.7.8과 1900~2100년 무작위 20,000 시점에서 네 기둥이 모두 일치합니다(절입 2분 이내 시점은 비교에서 제외하고 `nearTermBoundary`로 표시).
+
+## AI 앱에서 쓰기 (MCP)
+
+`npm start` 후 `http://127.0.0.1:8787/mcp`가 MCP 서버입니다. 도구는 `today`, `list_events`, `get_day_pillars`, `propose_event`, `list_pending_proposals` 다섯 가지이고, 승인 도구는 없습니다. AI 앱에서 후보를 올리면 때마침 화면의 대화 탭에 승인 카드가 뜹니다.
+
+- 내 컴퓨터의 Claude Code: `claude mcp add --transport http ttemachim http://127.0.0.1:8787/mcp`
+- 토큰 없이 켜면 내 컴퓨터 주소로 온 요청만 받습니다. `TTEMACHIM_MCP_TOKEN`을 설정하면 `Authorization: Bearer <토큰>`이 필요합니다.
+- claude.ai나 ChatGPT의 원격 커넥터로 붙이려면 서버를 공개 주소에 배포하고 MCP 권한 부여 규격(OAuth 2.1)을 갖춰야 합니다. 아직 하지 않았습니다.
 
 ## 비서의 규칙
 
