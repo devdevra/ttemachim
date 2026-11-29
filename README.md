@@ -1,1 +1,43 @@
-# ttemachim
+# 때마침 (ttemachim)
+
+사주 흐름을 참고해 일정을 돕는 AI 비서 '마침이'의 서비스 코드입니다.
+
+## 지금 들어 있는 것
+
+| 위치 | 내용 |
+|---|---|
+| `src/engine/` | 계산 엔진 v4. 연주·월주·일주·시주, 1900-02-05부터 2100-12-31까지. |
+| `src/ai/` | 모델 연결. Claude(공식 SDK), OpenAI 호환 주소(OpenAI, Gemini, OpenRouter, 직접 추가). |
+| `src/assistant/` | 비서 루프와 제안 → 승인 → 적용 규칙. |
+| `scripts/gen-terms.mjs` | 절입 시각 표 생성기(astronomy-engine). |
+| `test/` | 엔진 교차 검증과 비서·어댑터 테스트. |
+
+아직 없는 것: 화면(웹앱), 서버와 로그인, 저장소(DB), 캘린더 연동, MCP 서버, 결제.
+
+## 실행
+
+```bash
+npm install
+npm test
+```
+
+## 계산 엔진의 기준
+
+- 연주와 월주는 절입 시각과 실제 시점을 비교합니다. 절입 표는 astronomy-engine 2.1.19로 만들었습니다.
+- 일주는 율리우스 적일로 계산합니다. 기준점은 1900-01-01 甲戌, 2000-01-01 戊午입니다.
+- 한국 표준시 변경(+8:30 시기)과 서머타임은 실행 환경의 `Asia/Seoul` tz 데이터를 따릅니다.
+- `dayRollover`: `midnight`(자정에 일주가 바뀜, 야자시 구분) 또는 `zi23`(23시에 바뀜). 기본값은 임시로 `midnight`이며 확정 전입니다.
+- `clock`: `civil`(벽시계) 또는 `meanSolar`(경도 기준 평균태양시, 균시차 미반영). 기본값은 임시로 `civil`이며 확정 전입니다.
+- 검증: lunar-javascript 1.7.8과 1900~2100년 무작위 20,000 시점에서 네 기둥이 모두 일치합니다(절입 2분 이내 시점은 비교에서 제외하고 `nearTermBoundary`로 표시).
+
+## 비서의 규칙
+
+모델이 쓸 수 있는 도구는 `list_events`, `get_day_pillars`, `propose_event` 세 가지뿐입니다. 일정 추가는 사용자가 승인 카드에서 고를 때만 일어나고(`schedule.approve`), 이 동작은 모델에게 열려 있지 않습니다.
+
+## 모델 연결
+
+`createProvider({ kind, apiKey, model, baseUrl })`. `kind`는 `claude`, `openai`, `gemini`, `openrouter`, `custom` 중 하나입니다. 키는 서버에서만 다루고, 화면에는 끝 4자리만 보여 줍니다(`maskKey`). Claude는 기본 모델이 `claude-opus-5-5`이고, 나머지는 사용자가 모델 이름을 직접 정합니다.
+
+## 라이선스 주의
+
+OpenMinis(GPL-3.0)와 openbot(PolyForm Noncommercial)은 아이디어만 참고했고 코드는 가져오지 않았습니다.

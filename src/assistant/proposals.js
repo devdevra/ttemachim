@@ -1,0 +1,48 @@
+// 제안 -> 승인 -> 적용. 비서(모델)는 제안만 만들 수 있고, 캘린더는 사용자가 승인했을 때만 바뀝니다.
+let seq = 0;
+const newId = p => `${p}_${Date.now().toString(36)}_${(++seq).toString(36)}`;
+
+export function createSchedule({ events = [], proposals = [], now = () => new Date() } = {}) {
+  const state = { events: [...events], proposals: [...proposals] };
+  const overlaps = (a0, a1, b0, b1) => a0 < b1 && b0 < a1;
+  const conflictsFor = (start, end) => state.events.filter(e => overlaps(Date.parse(start), Date.parse(end), Date.parse(e.start), Date.parse(e.end)));
+
+  return {
+    snapshot: () => structuredClone(state),
+    listEvents(from, to) {
+      return state.events.filter(e => overlaps(Date.parse(from), Date.parse(to), Date.parse(e.start), Date.parse(e.end))).sort((a, b) => a.start.localeCompare(b.start));
+    },
+    /** 모델이 부르는 유일한 쓰기 동작. 캘린더는 바뀌지 않습니다. */
+    propose({ title, durationMinutes, options, counterpart = null }) {
+      if (!title || !(durationMinutes > 0) || !Array.isArray(options) || options.length < 1 || options.length > 5) throw new TypeError('제안 형식이 올바르지 않습니다.');
+      const opts = options.map(o => {
+        const t = Date.parse(o.start);
+        if (Number.isNaN(t)) throw new TypeError('시작 시각 형식이 올바르지 않습니다.');
+        const start = new Date(t).toISOString(), end = new Date(t + durationMinutes * 60000).toISOString();
+        return { start, end, reason: String(o.reason ?? ''), conflicts: conflictsFor(start, end).map(e => e.title) };
+      });
+      const p = { id: newId('prop'), status: 'pending', title, durationMinutes, counterpart, options: opts, createdAt: now().toISOString() };
+      state.proposals.push(p);
+      return structuredClone(p);
+    },
+    /** 사용자 승인. 화면의 버튼에서만 부릅니다. 모델 도구로 노출하지 않습니다. */
+    approve(id, optionIndex) {
+      const p = state.proposals.find(x => x.id === id);
+      if (!p) throw new RangeError('제안을 찾을 수 없습니다.');
+      if (p.status !== 'pending') throw new Error('이미 처리된 제안입니다.');
+      const o = p.options[optionIndex];
+      if (!o) throw new RangeError('선택한 시간이 없습니다.');
+      const event = { id: newId('evt'), title: p.title, start: o.start, end: o.end, counterpart: p.counterpart, fromProposal: p.id };
+      state.events.push(event);
+      p.status = 'approved'; p.chosen = optionIndex; p.decidedAt = now().toISOString();
+      return structuredClone(event);
+    },
+    decline(id) {
+      const p = state.proposals.find(x => x.id === id);
+      if (!p) throw new RangeError('제안을 찾을 수 없습니다.');
+      if (p.status !== 'pending') throw new Error('이미 처리된 제안입니다.');
+      p.status = 'declined'; p.decidedAt = now().toISOString();
+    },
+    pending: () => structuredClone(state.proposals.filter(p => p.status === 'pending'))
+  };
+}

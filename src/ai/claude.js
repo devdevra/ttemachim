@@ -1,0 +1,78 @@
+// Claude 어댑터. 공식 SDK(@anthropic-ai/sdk)를 씁니다. 키는 서버에서만 다루고 브라우저로 내려보내지 않습니다.
+import Anthropic from '@anthropic-ai/sdk';
+
+export const CLAUDE_DEFAULT_MODEL = 'claude-opus-5-5';
+
+/**
+ * @param {object} cfg
+ * @param {string} [cfg.apiKey] 사용자가 넣은 키. 없으면 SDK가 환경 변수에서 찾습니다.
+ * @param {string} [cfg.model]
+ * @param {'low'|'medium'|'high'|'xhigh'|'max'} [cfg.effort='medium']
+ * @param {object} [cfg.client] 테스트용 주입 클라이언트
+ */
+export function createClaudeProvider({ apiKey, model = CLAUDE_DEFAULT_MODEL, effort = 'medium', client } = {}) {
+  const sdk = client ?? new Anthropic(apiKey ? { apiKey } : {});
+  return {
+    id: 'claude',
+    model,
+    /** 한 번의 모델 호출. messages는 때마침 공통 형식(src/ai/messages.js)입니다. */
+    async complete({ system, messages, tools = [] }) {
+      let res;
+      try {
+        res = await sdk.beta.messages.create({
+          model,
+          max_tokens: 16000,
+          betas: ['server-side-fallback-2026-07-01'],
+          fallbacks: 'default', // 안전 분류기가 거절하면 서버가 대체 모델로 다시 실행합니다.
+          thinking: { type: 'adaptive' },
+          output_config: { effort },
+          system,
+          tools: tools.map(t => ({ name: t.name, description: t.description, input_schema: t.parameters, strict: true })),
+          messages: toClaudeMessages(messages)
+        });
+      } catch (err) {
+        throw mapClaudeError(err);
+      }
+      if (res.stop_reason === 'refusal') {
+        return { text: '', toolCalls: [], stop: 'refusal', providerContent: null, usage: res.usage };
+      }
+      const text = res.content.filter(b => b.type === 'text').map(b => b.text).join('');
+      const toolCalls = res.content.filter(b => b.type === 'tool_use').map(b => ({ id: b.id, name: b.name, input: b.input }));
+      const stop = res.stop_reason === 'tool_use' ? 'tool_use' : res.stop_reason === 'max_tokens' ? 'max_tokens' : 'end';
+      // 생각 블록을 포함한 원본 content를 그대로 보관했다가 다음 요청에 되돌려 줍니다.
+      return { text, toolCalls, stop, providerContent: { provider: 'claude', content: res.content }, usage: res.usage };
+    }
+  };
+}
+
+export function toClaudeMessages(messages) {
+  const out = [];
+  for (const m of messages) {
+    if (m.role === 'user') out.push({ role: 'user', content: m.text });
+    else if (m.role === 'assistant') {
+      if (m.providerContent?.provider === 'claude') out.push({ role: 'assistant', content: m.providerContent.content });
+      else {
+        const content = [];
+        if (m.text) content.push({ type: 'text', text: m.text });
+        for (const c of m.toolCalls ?? []) content.push({ type: 'tool_use', id: c.id, name: c.name, input: c.input });
+        out.push({ role: 'assistant', content });
+      }
+    } else if (m.role === 'tool') {
+      // 한 턴의 도구 결과는 모두 하나의 user 메시지에 담습니다.
+      out.push({ role: 'user', content: m.results.map(r => ({ type: 'tool_result', tool_use_id: r.id, content: JSON.stringify(r.output), ...(r.isError ? { is_error: true } : {}) })) });
+    }
+  }
+  return out;
+}
+
+function mapClaudeError(err) {
+  const e = new Error(err?.message ?? 'Claude 호출 실패');
+  e.cause = err;
+  if (err instanceof Anthropic.AuthenticationError) e.code = 'auth';
+  else if (err instanceof Anthropic.RateLimitError) e.code = 'rate_limit';
+  else if (err instanceof Anthropic.BadRequestError) e.code = 'bad_request';
+  else if (err instanceof Anthropic.APIConnectionError) e.code = 'network';
+  else if (err instanceof Anthropic.APIError) e.code = err.status >= 500 ? 'server' : 'api';
+  else e.code = 'unknown';
+  return e;
+}
