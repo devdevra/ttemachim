@@ -1,9 +1,9 @@
 // OpenAI 호환(chat/completions) 어댑터. OpenAI, OpenRouter, Gemini 호환 주소, 사용자가 직접 넣은 주소에 씁니다.
 // Claude는 이 파일이 아니라 claude.js(공식 SDK)를 씁니다.
 export const PRESETS = Object.freeze({
-  openai: { label: 'ChatGPT · GPT', baseUrl: 'https://api.openai.com/v1' },
   gemini: { label: 'Gemini', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai' },
-  openrouter: { label: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1' },
+  // OpenRouter는 통합 reasoning 파라미터를 받습니다(openrouter.ai/docs/guides/best-practices/reasoning-tokens).
+  openrouter: { label: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1', defaultModel: 'openai/gpt-6.1-terra', reasoning: true },
   custom: { label: '직접 추가', baseUrl: null }
 });
 
@@ -15,17 +15,19 @@ export const PRESETS = Object.freeze({
  * @param {string} cfg.model 사용자가 고른 모델 이름. 기본값을 추측하지 않습니다.
  * @param {typeof fetch} [cfg.fetch]
  */
-export function createOpenAICompatibleProvider({ preset = 'custom', baseUrl, apiKey, model, fetch: f = globalThis.fetch }) {
+export function createOpenAICompatibleProvider({ preset = 'custom', baseUrl, apiKey, model = PRESETS[preset]?.defaultModel, effort = 'medium', fetch: f = globalThis.fetch }) {
   const base = (baseUrl ?? PRESETS[preset]?.baseUrl ?? '').replace(/\/+$/, '');
   if (!/^https:\/\//.test(base) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/.test(base)) throw new TypeError('모델 주소는 https여야 합니다(내 컴퓨터 주소만 http 허용).');
   if (!model) throw new TypeError('모델 이름이 필요합니다.');
   return {
     id: preset,
     model,
+    effort: PRESETS[preset]?.reasoning ? effort : null,
     async complete({ system, messages, tools = [] }) {
       const body = {
         model,
         messages: toOpenAIMessages(system, messages),
+        ...(PRESETS[preset]?.reasoning && effort ? { reasoning: { effort } } : {}),
         ...(tools.length ? { tools: tools.map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } })) } : {})
       };
       let res;

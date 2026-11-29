@@ -1,20 +1,22 @@
 // Claude 어댑터. 공식 SDK(@anthropic-ai/sdk)를 씁니다. 키는 서버에서만 다루고 브라우저로 내려보내지 않습니다.
 import Anthropic from '@anthropic-ai/sdk';
 
-export const CLAUDE_DEFAULT_MODEL = 'claude-opus-5-5';
+export const CLAUDE_DEFAULT_MODEL = 'claude-sonnet-5-5';
+export const DEFAULT_EFFORT = 'medium';
 
 /**
  * @param {object} cfg
  * @param {string} [cfg.apiKey] 사용자가 넣은 키. 없으면 SDK가 환경 변수에서 찾습니다.
  * @param {string} [cfg.model]
- * @param {'low'|'medium'|'high'|'xhigh'|'max'} [cfg.effort='medium']
+ * @param {'low'|'medium'|'high'|'xhigh'|'max'} [cfg.effort='medium'] 추론 강도. Sonnet 5.5의 API 기본값은 high라서 명시적으로 보냅니다.
  * @param {object} [cfg.client] 테스트용 주입 클라이언트
  */
-export function createClaudeProvider({ apiKey, model = CLAUDE_DEFAULT_MODEL, effort = 'medium', client } = {}) {
+export function createClaudeProvider({ apiKey, model = CLAUDE_DEFAULT_MODEL, effort = DEFAULT_EFFORT, client } = {}) {
   const sdk = client ?? new Anthropic(apiKey ? { apiKey } : {});
   return {
     id: 'claude',
     model,
+    effort,
     /** 한 번의 모델 호출. messages는 때마침 공통 형식(src/ai/messages.js)입니다. */
     async complete({ system, messages, tools = [] }) {
       let res;

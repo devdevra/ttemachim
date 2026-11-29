@@ -45,7 +45,20 @@ npm start          # http://127.0.0.1:8787
 
 ## 모델 연결
 
-`createProvider({ kind, apiKey, model, baseUrl })`. `kind`는 `claude`, `openai`, `gemini`, `openrouter`, `custom` 중 하나입니다. 키는 서버에서만 다루고, 화면에는 끝 4자리만 보여 줍니다(`maskKey`). Claude는 기본 모델이 `claude-opus-5-5`이고, 나머지는 사용자가 모델 이름을 직접 정합니다.
+`createProvider({ kind, apiKey, model, effort, baseUrl })`. 키는 서버에서만 다루고, 화면에는 끝 4자리만 보여 줍니다(`maskKey`).
+
+| 연결 | 로그인 | 기본 모델 | 생각 깊이(effort) 기본값 |
+|---|---|---|---|
+| `claude` | API 키 | `claude-sonnet-5-5` | `medium` |
+| `openai` (Responses API) | API 키 | `gpt-6.1-terra` | `medium` |
+| `openrouter` | **OAuth(PKCE)** 또는 API 키 | `openai/gpt-6.1-terra` | `medium` |
+| `gemini`, `custom` | API 키 | 직접 입력 | 없음 |
+
+OAuth 로그인 현황(2026-11-30 확인):
+
+- **OpenRouter**: 공식 OAuth PKCE로 사용자 소유 키를 받습니다. `/oauth/openrouter/start`에서 시작하고, 배포할 때는 `TTEMACHIM_PUBLIC_URL`에 공개 주소를 넣어야 합니다. 근거: openrouter.ai/docs/guides/overview/auth/oauth
+- **ChatGPT 계정(Sign in with ChatGPT)**: OpenAI가 승인한 파트너만 쓸 수 있고 Plus·Pro 요금제만 사용량을 나눠 줍니다. 상용 서비스는 관심 신청서로 신청해야 합니다. 근거: help.openai.com/en/articles/20001542
+- **Claude 계정**: 제3자 앱에서 Claude.ai 로그인을 제공하거나 구독 자격으로 요청을 대신 보내는 것이 금지돼 있습니다. API 키를 써야 합니다. 근거: code.claude.com/docs/en/legal-and-compliance
 
 ## 라이선스 주의
 

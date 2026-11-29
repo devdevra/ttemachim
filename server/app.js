@@ -1,12 +1,14 @@
 // 때마침 웹 서버. 의존성 없이 node:http만 씁니다.
 // 원칙: AI 키는 서버 메모리에만 두고 응답에 싣지 않습니다. 캘린더 변경은 승인 API로만 일어납니다.
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
+import { randomBytes, createHash } from 'node:crypto';
 import { dirname, extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createSchedule } from '../src/assistant/proposals.js';
 import { chatTurn } from '../src/assistant/agent.js';
 import { createProvider, maskKey } from '../src/ai/index.js';
-import { CLAUDE_DEFAULT_MODEL } from '../src/ai/claude.js';
+import { CLAUDE_DEFAULT_MODEL, DEFAULT_EFFORT } from '../src/ai/claude.js';
+import { OPENAI_DEFAULT_MODEL } from '../src/ai/openai-responses.js';
 import { PRESETS } from '../src/ai/openai-compatible.js';
 import { fourPillars } from '../src/engine/pillars.js';
 
@@ -16,7 +18,24 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; ch
 const ELEMENT = ['wood', 'wood', 'fire', 'fire', 'earth', 'earth', 'metal', 'metal', 'water', 'water'];
 const ELEMENT_KO = { wood: '목', fire: '화', earth: '토', metal: '금', water: '수' };
 const TIE = { wood: '#398477', fire: '#D75D47', earth: '#CC943E', metal: '#D2D6DD', water: '#315B9B' };
-const PROVIDER_LABEL = { demo: '체험 모드', claude: 'Claude', ...Object.fromEntries(Object.entries(PRESETS).map(([k, v]) => [k, v.label])) };
+const PROVIDER_LABEL = { demo: '체험 모드', claude: 'Claude', openai: 'ChatGPT · GPT', ...Object.fromEntries(Object.entries(PRESETS).map(([k, v]) => [k, v.label])) };
+const DEFAULT_MODEL = { claude: CLAUDE_DEFAULT_MODEL, openai: OPENAI_DEFAULT_MODEL, openrouter: PRESETS.openrouter.defaultModel };
+// 추론 강도를 받는 연결과 고를 수 있는 값(각 제공자 문서 기준). 기본값은 모두 medium.
+const EFFORTS = { claude: ['low', 'medium', 'high', 'xhigh', 'max'], openai: ['low', 'medium', 'high', 'xhigh', 'max'], openrouter: ['low', 'medium', 'high', 'xhigh', 'max'] };
+// 로그인 방식. OAuth는 공식으로 열려 있는 곳만 씁니다.
+//  - openrouter: OAuth PKCE로 사용자 소유 키 발급 (openrouter.ai/docs/guides/overview/auth/oauth)
+//  - openai: 'Sign in with ChatGPT'는 OpenAI 승인 파트너만 가능 (help.openai.com/en/articles/20001542)
+//  - claude: 제3자 앱의 Claude 계정 로그인 금지 (code.claude.com/docs/en/legal-and-compliance)
+const AUTH = { demo: [], claude: ['key'], openai: ['key'], openrouter: ['oauth', 'key'], gemini: ['key'], custom: ['key'] };
+const OPENROUTER_AUTH = 'https://openrouter.ai/auth';
+const OPENROUTER_KEYS = 'https://openrouter.ai/api/v1/auth/keys';
+const b64url = buf => buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+
+/** 로그인 되돌아올 주소. 내 컴퓨터 주소일 때만 요청 Host를 믿습니다. */
+function localOrigin(req) {
+  const host = req.headers.host ?? '';
+  return /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host) ? `http://${host}` : null;
+}
 
 export const kstToday = (now = new Date()) => new Date(now.getTime() + 9 * 3600e3).toISOString().slice(0, 10);
 
@@ -32,7 +51,7 @@ export function todayInfo(date) {
  * @param {() => string} [opts.today] 'YYYY-MM-DD' (한국 날짜)
  * @param {(cfg:object) => object} [opts.providerFactory]
  */
-export async function createApp({ dataFile, today = () => kstToday(), providerFactory = createProvider } = {}) {
+export async function createApp({ dataFile, today = () => kstToday(), providerFactory = createProvider, fetch: f = globalThis.fetch, publicUrl } = {}) {
   let saved = { events: [], proposals: [] };
   if (dataFile) { try { saved = JSON.parse(await readFile(dataFile, 'utf8')); } catch { /* 처음 실행 */ } }
   const schedule = createSchedule(saved);
@@ -40,6 +59,8 @@ export async function createApp({ dataFile, today = () => kstToday(), providerFa
   let provider = providerFactory(providerCfg);
   let history = [];
   let busy = false;
+  const oauthPending = new Map(); // state -> { verifier, expires }
+  let lastOAuth = null; // 화면에 보여 줄 최근 로그인 결과
 
   const persist = async () => {
     if (!dataFile) return;
@@ -47,11 +68,12 @@ export async function createApp({ dataFile, today = () => kstToday(), providerFa
     await mkdir(dirname(dataFile), { recursive: true });
     await writeFile(dataFile, JSON.stringify({ events, proposals }, null, 2));
   };
-  const publicProvider = () => ({ kind: providerCfg.kind, label: PROVIDER_LABEL[providerCfg.kind], model: provider.model ?? null, baseUrl: providerCfg.kind === 'custom' ? providerCfg.baseUrl : null, key: providerCfg.apiKey ? maskKey(providerCfg.apiKey) : null });
+  const publicProvider = () => ({ kind: providerCfg.kind, label: PROVIDER_LABEL[providerCfg.kind], model: provider.model ?? null, effort: provider.effort ?? null, auth: providerCfg.auth ?? (providerCfg.apiKey ? 'key' : null), baseUrl: providerCfg.kind === 'custom' ? providerCfg.baseUrl : null, key: providerCfg.apiKey ? maskKey(providerCfg.apiKey) : null });
+  const useProvider = cfg => { provider = providerFactory(cfg); providerCfg = cfg; history = []; };
   const state = () => {
     const t = today();
     const from = `${t}T00:00:00+09:00`, to = new Date(Date.parse(from) + 14 * 864e5).toISOString();
-    return { today: todayInfo(t), events: schedule.listEvents(from, to), pending: schedule.pending(), provider: publicProvider(), kinds: Object.keys(PROVIDER_LABEL).map(k => ({ kind: k, label: PROVIDER_LABEL[k], defaultModel: k === 'claude' ? CLAUDE_DEFAULT_MODEL : null })) };
+    return { today: todayInfo(t), events: schedule.listEvents(from, to), pending: schedule.pending(), provider: publicProvider(), kinds: Object.keys(PROVIDER_LABEL).map(k => ({ kind: k, label: PROVIDER_LABEL[k], defaultModel: DEFAULT_MODEL[k] ?? null, efforts: EFFORTS[k] ?? null, defaultEffort: EFFORTS[k] ? DEFAULT_EFFORT : null, auth: AUTH[k] })), oauth: lastOAuth };
   };
 
   const routes = {
@@ -77,10 +99,11 @@ export async function createApp({ dataFile, today = () => kstToday(), providerFa
       const kind = body.kind;
       if (!(kind in PROVIDER_LABEL)) return [400, { error: '알 수 없는 연결 방식입니다.' }];
       const keepKey = kind === providerCfg.kind && !body.apiKey ? providerCfg.apiKey : undefined;
-      const cfg = { kind, apiKey: (typeof body.apiKey === 'string' && body.apiKey.trim()) || keepKey, model: (typeof body.model === 'string' && body.model.trim()) || (kind === 'claude' ? CLAUDE_DEFAULT_MODEL : undefined), baseUrl: typeof body.baseUrl === 'string' ? body.baseUrl.trim() : undefined };
+      const newKey = typeof body.apiKey === 'string' && body.apiKey.trim();
+      const effort = EFFORTS[kind] ? (EFFORTS[kind].includes(body.effort) ? body.effort : DEFAULT_EFFORT) : undefined;
+      const cfg = { kind, apiKey: newKey || keepKey, auth: newKey ? 'key' : keepKey ? providerCfg.auth : undefined, model: (typeof body.model === 'string' && body.model.trim()) || DEFAULT_MODEL[kind], effort, baseUrl: typeof body.baseUrl === 'string' ? body.baseUrl.trim() : undefined };
       if (kind !== 'demo' && !cfg.apiKey && !(kind === 'custom' && /^http:\/\/(localhost|127\.0\.0\.1)/.test(cfg.baseUrl ?? ''))) return [400, { error: 'API 키를 넣어 주세요.' }];
-      try { provider = providerFactory(cfg); } catch (err) { return [400, { error: err.message }]; }
-      providerCfg = cfg; history = [];
+      try { useProvider(cfg); } catch (err) { return [400, { error: err.message }]; }
       return [200, { provider: publicProvider() }];
     }
   };
@@ -89,6 +112,34 @@ export async function createApp({ dataFile, today = () => kstToday(), providerFa
     const url = new URL(req.url, 'http://x');
     const send = (code, obj, headers = {}) => { res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers }); res.end(JSON.stringify(obj)); };
     try {
+      if (url.pathname === '/oauth/openrouter/start' && req.method === 'GET') {
+        // PKCE: 브라우저에는 code_challenge만 보내고, verifier는 서버에만 둡니다.
+        const origin = publicUrl ?? localOrigin(req);
+        if (!origin) return send(400, { error: '이 주소에서는 로그인을 시작할 수 없어요. TTEMACHIM_PUBLIC_URL을 설정해 주세요.' });
+        const verifier = b64url(randomBytes(32)), state = b64url(randomBytes(16));
+        for (const [k, v] of oauthPending) if (v.expires < Date.now()) oauthPending.delete(k);
+        oauthPending.set(state, { verifier, expires: Date.now() + 10 * 60e3 });
+        const challenge = b64url(createHash('sha256').update(verifier).digest());
+        const cb = `${origin}/oauth/openrouter/callback?state=${state}`;
+        const to = `${OPENROUTER_AUTH}?${new URLSearchParams({ callback_url: cb, code_challenge: challenge, code_challenge_method: 'S256', key_label: '때마침' })}`;
+        res.writeHead(302, { location: to, 'cache-control': 'no-store' }); return res.end();
+      }
+      if (url.pathname === '/oauth/openrouter/callback' && req.method === 'GET') {
+        const back = (ok, msg) => { lastOAuth = { ok, message: msg, at: Date.now() }; res.writeHead(302, { location: '/#settings', 'cache-control': 'no-store' }); res.end(); };
+        const st = url.searchParams.get('state'), code = url.searchParams.get('code');
+        const pend = st && oauthPending.get(st);
+        if (st) oauthPending.delete(st);
+        if (!pend || pend.expires < Date.now()) return back(false, '로그인 요청이 만료됐어요. 다시 눌러 주세요.');
+        if (!code) return back(false, 'OpenRouter 로그인이 취소됐어요.');
+        try {
+          const r = await f(OPENROUTER_KEYS, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, code_verifier: pend.verifier, code_challenge_method: 'S256' }) });
+          const data = r.ok ? await r.json() : null;
+          if (!data?.key) return back(false, `OpenRouter가 로그인을 받아 주지 않았어요(${r.status}). 다시 시도해 주세요.`);
+          const prev = providerCfg.kind === 'openrouter' ? providerCfg : {};
+          useProvider({ kind: 'openrouter', apiKey: data.key, auth: 'oauth', model: prev.model ?? DEFAULT_MODEL.openrouter, effort: prev.effort ?? DEFAULT_EFFORT });
+          return back(true, 'OpenRouter 계정으로 연결했어요.');
+        } catch { return back(false, 'OpenRouter에 닿지 않아요. 연결을 확인해 주세요.'); }
+      }
       if (url.pathname.startsWith('/api/')) {
         if (req.method === 'POST') {
           // 다른 사이트의 폼 전송을 막기 위해 JSON과 전용 헤더를 요구합니다.

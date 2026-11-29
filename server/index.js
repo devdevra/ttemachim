@@ -9,5 +9,6 @@ const host = process.env.HOST ?? '127.0.0.1';
 const dataFile = process.env.TTEMACHIM_DATA ?? join(dirname(fileURLToPath(import.meta.url)), '..', '.data', 'state.json');
 const fixedToday = process.env.TTEMACHIM_TODAY; // 시연·테스트용 날짜 고정(YYYY-MM-DD)
 
-const app = await createApp({ dataFile, ...(fixedToday ? { today: () => fixedToday } : {}) });
+const publicUrl = process.env.TTEMACHIM_PUBLIC_URL?.replace(/\/+$/, ''); // OAuth 되돌아올 주소(배포 시)
+const app = await createApp({ dataFile, publicUrl, ...(fixedToday ? { today: () => fixedToday } : {}) });
 createServer(app.handle).listen(port, host, () => console.log(`때마침: http://${host}:${port}`));

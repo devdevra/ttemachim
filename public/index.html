@@ -60,10 +60,17 @@
     <section id="view-settings" class="view" aria-labelledby="settings-title" hidden>
       <header class="top"><div><h1 id="settings-title">AI 연결</h1><p class="muted small">마침이가 쓸 AI를 고르세요</p></div></header>
       <div class="kinds" id="kinds" role="radiogroup" aria-label="연결할 AI"></div>
+      <div class="card" id="oauth-box" hidden>
+        <p class="card-title" id="oauth-title">계정으로 로그인</p>
+        <p class="muted small" id="oauth-help"></p>
+        <a class="btn primary linkbtn" id="oauth-btn" href="/oauth/openrouter/start">OpenRouter로 로그인</a>
+      </div>
+      <p class="status" id="oauth-status" role="status"></p>
       <form class="card form" id="provider-form">
         <div class="field" id="f-baseurl" hidden><label for="baseUrl">주소 (OpenAI 호환)</label><input id="baseUrl" type="url" placeholder="https://.../v1" autocomplete="off"></div>
         <div class="field" id="f-key"><label for="apiKey">API 키</label><input id="apiKey" type="password" autocomplete="off" placeholder="키 붙여넣기"><p class="muted small" id="key-now"></p></div>
         <div class="field" id="f-model"><label for="model">모델 이름</label><input id="model" type="text" autocomplete="off"></div>
+        <div class="field" id="f-effort"><span class="label" id="effort-label">생각 깊이</span><div class="seg" id="effort" role="radiogroup" aria-labelledby="effort-label"></div><p class="muted small">깊을수록 답이 꼼꼼하지만 느리고 비용이 늘어요. 기본은 보통(medium)입니다.</p></div>
         <p class="muted small" id="kind-help"></p>
         <button type="submit" class="btn primary">이 AI로 연결</button>
         <p class="status" id="settings-status" role="status"></p>

@@ -60,7 +60,8 @@ test('키는 응답에 실리지 않고 끝 4자리만 보인다', async () => {
     const r = await s.call('/api/settings/provider', { kind: 'claude', apiKey: 'sk-ant-secret-9x7q' });
     assert.equal(r.status, 200);
     assert.equal(r.body.provider.key, '····9x7q');
-    assert.equal(r.body.provider.model, 'claude-opus-5-5');
+    assert.equal(r.body.provider.model, 'claude-sonnet-5-5');
+    assert.equal(seen.at(-1).effort, 'medium');
     const st = await s.call('/api/state');
     assert.ok(!JSON.stringify(st.body).includes('secret'));
     // 같은 종류로 키 없이 다시 저장하면 기존 키를 유지
@@ -109,4 +110,75 @@ test('일정과 제안은 파일에 저장되고 키는 저장되지 않는다',
   assert.deepEqual(Object.keys(saved), ['events', 'proposals']);
   const s2 = await start({ dataFile });
   try { assert.equal((await s2.call('/api/state')).body.events.length, 1); } finally { await s2.close(); }
+});
+
+test('기본값: Claude Sonnet 5.5, GPT Terra, 둘 다 medium', async () => {
+  const s = await start();
+  try {
+    const kinds = Object.fromEntries((await s.call('/api/state')).body.kinds.map(k => [k.kind, k]));
+    assert.equal(kinds.claude.defaultModel, 'claude-sonnet-5-5');
+    assert.equal(kinds.openai.defaultModel, 'gpt-6.1-terra');
+    assert.equal(kinds.claude.defaultEffort, 'medium');
+    assert.equal(kinds.openai.defaultEffort, 'medium');
+    assert.deepEqual(kinds.claude.auth, ['key']);
+    assert.deepEqual(kinds.openrouter.auth, ['oauth', 'key']);
+    const r = await s.call('/api/settings/provider', { kind: 'openai', apiKey: 'sk-test-abcd' });
+    assert.equal(r.body.provider.model, 'gpt-6.1-terra');
+    assert.equal(r.body.provider.effort, 'medium');
+    const h = await s.call('/api/settings/provider', { kind: 'openai', effort: 'high' });
+    assert.equal(h.body.provider.effort, 'high');
+    const junk = await s.call('/api/settings/provider', { kind: 'openai', effort: 'ultra' });
+    assert.equal(junk.body.provider.effort, 'medium');
+  } finally { await s.close(); }
+});
+
+test('OpenRouter OAuth PKCE: 시작 -> 콜백 -> 키 교환 -> 연결, 키는 응답에 없음', async () => {
+  const { createHash } = await import('node:crypto');
+  let exchanged;
+  const fetchMock = async (url, init) => { exchanged = { url, body: JSON.parse(init.body) }; return { ok: true, status: 200, json: async () => ({ key: 'sk-or-v1-secretkey7777' }) }; };
+  const s = await start({ fetch: fetchMock });
+  try {
+    const st = await fetch(s.base + '/oauth/openrouter/start', { redirect: 'manual' });
+    assert.equal(st.status, 302);
+    const to = new URL(st.headers.get('location'));
+    assert.equal(to.origin + to.pathname, 'https://openrouter.ai/auth');
+    assert.equal(to.searchParams.get('code_challenge_method'), 'S256');
+    const cb = new URL(to.searchParams.get('callback_url'));
+    assert.equal(cb.origin, s.base);
+    const state = cb.searchParams.get('state');
+    // 상태값이 틀리면 거절
+    const wrong = await fetch(`${s.base}/oauth/openrouter/callback?state=nope&code=abc`, { redirect: 'manual' });
+    assert.equal(wrong.status, 302);
+    assert.equal(exchanged, undefined);
+    assert.equal((await s.call('/api/state')).body.oauth.ok, false);
+    const ok = await fetch(`${s.base}/oauth/openrouter/callback?state=${state}&code=abc`, { redirect: 'manual' });
+    assert.equal(ok.headers.get('location'), '/#settings');
+    assert.equal(exchanged.url, 'https://openrouter.ai/api/v1/auth/keys');
+    assert.equal(exchanged.body.code, 'abc');
+    const challenge = createHash('sha256').update(exchanged.body.code_verifier).digest('base64url');
+    assert.equal(challenge, to.searchParams.get('code_challenge'));
+    const after = (await s.call('/api/state')).body;
+    assert.equal(after.provider.kind, 'openrouter');
+    assert.equal(after.provider.auth, 'oauth');
+    assert.equal(after.provider.model, 'openai/gpt-6.1-terra');
+    assert.equal(after.provider.effort, 'medium');
+    assert.ok(!JSON.stringify(after).includes('secretkey'));
+    // 같은 state는 한 번만
+    exchanged = undefined;
+    await fetch(`${s.base}/oauth/openrouter/callback?state=${state}&code=abc`, { redirect: 'manual' });
+    assert.equal(exchanged, undefined);
+  } finally { await s.close(); }
+});
+
+test('OAuth 시작은 내 컴퓨터 주소가 아니면 공개 주소 설정이 필요하다', async () => {
+  const s = await start();
+  try {
+    const r = await new Promise((resolve, reject) => {
+      import('node:http').then(({ request }) => {
+        const q = request(s.base + '/oauth/openrouter/start', { headers: { host: 'evil.example.com' } }, res => resolve(res.statusCode));
+        q.on('error', reject); q.end();
+      });
+    });
+    assert.equal(r, 400);
+  } finally { await s.close(); }
 });

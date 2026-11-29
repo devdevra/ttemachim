@@ -14,6 +14,13 @@ const el = (tag, attrs = {}, ...kids) => { const n = document.createElement(tag)
 const COLOR_KO = { wood: '청록', fire: '다홍', earth: '황토', metal: '은백', water: '쪽빛' };
 let state = null;
 let selectedKind = null;
+let selectedEffort = null;
+const EFFORT_KO = { low: '얕게', medium: '보통', high: '깊게', xhigh: '더 깊게', max: '최대' };
+const KIND_NOTE = {
+  claude: 'Claude는 Anthropic 콘솔에서 만든 API 키로만 연결돼요. Anthropic이 다른 앱에서 Claude 구독 계정으로 로그인하는 것을 허용하지 않기 때문이에요.',
+  openai: 'ChatGPT 계정 로그인(Sign in with ChatGPT)은 OpenAI 승인을 받은 앱만 쓸 수 있어 신청 중이에요. 지금은 OpenAI API 키로 연결해 주세요.',
+  openrouter: 'OpenRouter 계정으로 로그인하면 키를 따로 복사하지 않아도 돼요. 요금은 내 OpenRouter 크레딧에서 나가고, 로그인 화면에서 사용 한도를 정할 수 있어요.'
+};
 const shown = new Set();
 
 function go(view) {
@@ -95,18 +102,34 @@ function renderSettings() {
   selectedKind ??= state.provider.kind;
   for (const k of state.kinds) {
     const on = state.provider.kind === k.kind;
-    const sub = k.kind === 'demo' ? '키 없이 화면과 승인 흐름 체험' : on && state.provider.key ? `${state.provider.model ?? ''} · 키 ${state.provider.key}` : k.kind === 'custom' ? 'OpenAI 호환 주소와 키' : 'API 키로 연결';
-    box.append(el('button', { type: 'button', class: 'opt', role: 'radio', 'aria-checked': String(selectedKind === k.kind), onclick: () => { selectedKind = k.kind; renderSettings(); } },
+    const how = state.provider.auth === 'oauth' ? '계정 로그인' : `키 ${state.provider.key}`;
+    const sub = k.kind === 'demo' ? '키 없이 화면과 승인 흐름 체험'
+      : on && state.provider.key ? `${state.provider.model ?? ''} · ${how}`
+      : k.auth.includes('oauth') ? '계정 로그인 또는 API 키'
+      : k.kind === 'custom' ? 'OpenAI 호환 주소와 키' : `API 키로 연결${k.defaultModel ? ` · 기본 ${k.defaultModel}` : ''}`;
+    box.append(el('button', { type: 'button', class: 'opt', role: 'radio', 'aria-checked': String(selectedKind === k.kind), onclick: () => { selectedKind = k.kind; selectedEffort = null; renderSettings(); } },
       el('b', {}, `${k.label}${on ? ' · 사용 중' : ''}`), el('span', {}, sub)));
   }
   const kind = state.kinds.find(k => k.kind === selectedKind);
   const isDemo = selectedKind === 'demo', sameAsNow = selectedKind === state.provider.kind;
+  $('#oauth-box').hidden = !kind?.auth.includes('oauth');
+  $('#oauth-help').textContent = KIND_NOTE[selectedKind] ?? '';
   $('#f-key').hidden = isDemo; $('#f-model').hidden = isDemo; $('#f-baseurl').hidden = selectedKind !== 'custom';
-  $('#key-now').textContent = sameAsNow && state.provider.key ? `지금 키: ${state.provider.key} (비워 두면 그대로 씁니다)` : '';
+  $('#f-key label').textContent = kind?.auth.includes('oauth') ? 'API 키 (로그인 대신 쓸 때)' : 'API 키';
+  $('#key-now').textContent = sameAsNow && state.provider.key ? (state.provider.auth === 'oauth' ? '지금은 계정 로그인으로 연결돼 있어요. 비워 두면 그대로 씁니다.' : `지금 키: ${state.provider.key} (비워 두면 그대로 씁니다)`) : '';
   const model = $('#model');
   if (!model.dataset.kind || model.dataset.kind !== selectedKind) { model.value = sameAsNow ? (state.provider.model ?? '') : (kind?.defaultModel ?? ''); model.dataset.kind = selectedKind; }
   model.placeholder = selectedKind === 'openrouter' ? '예: 공급자/모델 이름' : '사용할 모델 이름';
-  $('#kind-help').textContent = isDemo ? '체험 모드는 정해진 말만 알아듣습니다.' : selectedKind === 'claude' ? 'Anthropic 콘솔에서 만든 API 키를 넣어 주세요. Claude 구독 계정 로그인은 쓸 수 없습니다.' : '';
+  // 생각 깊이
+  $('#f-effort').hidden = !kind?.efforts;
+  if (kind?.efforts) {
+    selectedEffort ??= sameAsNow && state.provider.effort ? state.provider.effort : kind.defaultEffort;
+    const seg = $('#effort'); seg.replaceChildren();
+    for (const e of kind.efforts) seg.append(el('button', { type: 'button', role: 'radio', 'aria-checked': String(selectedEffort === e), onclick: () => { selectedEffort = e; renderSettings(); } }, EFFORT_KO[e] ?? e));
+  }
+  $('#kind-help').textContent = isDemo ? '체험 모드는 정해진 말만 알아듣습니다.' : kind?.auth.includes('oauth') ? '' : (KIND_NOTE[selectedKind] ?? '');
+  const o = state.oauth;
+  if (o && Date.now() - o.at < 60000 && !$('#oauth-status').dataset.shown) { $('#oauth-status').textContent = o.message; $('#oauth-status').className = `status ${o.ok ? 'good' : 'bad'}`; $('#oauth-status').dataset.shown = '1'; }
 }
 
 async function refresh() { state = await api('/api/state'); renderToday(); renderSettings(); }
@@ -117,10 +140,10 @@ $('#provider-form').addEventListener('submit', async e => {
   e.preventDefault();
   const st = $('#settings-status'); st.className = 'status'; st.textContent = '연결하는 중…';
   try {
-    await api('/api/settings/provider', { kind: selectedKind, apiKey: $('#apiKey').value, model: $('#model').value, baseUrl: $('#baseUrl').value });
+    await api('/api/settings/provider', { kind: selectedKind, apiKey: $('#apiKey').value, model: $('#model').value, baseUrl: $('#baseUrl').value, effort: selectedEffort });
     $('#apiKey').value = ''; await refresh(); st.className = 'status good'; st.textContent = `${state.provider.label}로 바꿨어요. 대화 기록은 새로 시작합니다.`;
   } catch (err) { st.className = 'status bad'; st.textContent = err.message; }
 });
 
-refresh().then(() => { let v = 'today'; try { v = localStorage.getItem('ttemachim:view') || v; } catch {} go(v); })
+refresh().then(() => { let v = 'today'; try { v = localStorage.getItem('ttemachim:view') || v; } catch {} if (location.hash === '#settings') { v = 'settings'; history.replaceState(null, '', '/'); } go(v); })
   .catch(() => { $('#today-pillar').textContent = '서버에 연결하지 못했어요.'; });

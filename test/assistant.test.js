@@ -71,7 +71,7 @@ test('OpenAI 호환 어댑터: 오류 분류와 주소 검증', async () => {
   const p = createProvider({ kind: 'custom', baseUrl: 'https://llm.example.com/v1/', apiKey: 'k', model: 'm', fetch: async () => ({ ok: false, status: 401 }) });
   await assert.rejects(p.complete({ messages: [] }), e => e.code === 'auth');
   assert.throws(() => createProvider({ kind: 'custom', baseUrl: 'http://evil.example.com', apiKey: 'k', model: 'm' }), TypeError);
-  assert.throws(() => createProvider({ kind: 'openai', apiKey: 'k' }), /모델 이름/);
+  assert.throws(() => createProvider({ kind: 'custom', baseUrl: 'https://x.example.com/v1', apiKey: 'k' }), /모델 이름/);
   assert.throws(() => createProvider({ kind: 'nope' }), TypeError);
 });
 
@@ -81,7 +81,8 @@ test('Claude 어댑터: 요청 형식, 원본 content 보존, 거절 처리', as
   const client = { beta: { messages: { create: async req => { sent = req; return { stop_reason: 'tool_use', content, usage: {} }; } } } };
   const p = createProvider({ kind: 'claude', client });
   const r = await p.complete({ system: 's', messages: [{ role: 'user', text: 'hi' }], tools: TOOLS });
-  assert.equal(sent.model, 'claude-opus-5-5');
+  assert.equal(sent.model, 'claude-sonnet-5-5');
+  assert.deepEqual(sent.output_config, { effort: 'medium' });
   assert.deepEqual(sent.thinking, { type: 'adaptive' });
   assert.equal(sent.fallbacks, 'default');
   assert.equal(sent.tool_choice, undefined);
@@ -96,3 +97,51 @@ test('Claude 어댑터: 요청 형식, 원본 content 보존, 거절 처리', as
 });
 
 test('키는 끝 4자리만 보인다', () => { assert.equal(maskKey('sk-ant-abcdef4f2a'), '····4f2a'); assert.equal(maskKey(''), '····'); });
+
+test('OpenRouter: 기본 모델과 통합 reasoning 파라미터', async () => {
+  let body;
+  const fetch = async (_u, init) => { body = JSON.parse(init.body); return { ok: true, json: async () => ({ choices: [{ finish_reason: 'stop', message: { content: '네' } }] }) }; };
+  const p = createProvider({ kind: 'openrouter', apiKey: 'k', fetch });
+  assert.equal(p.model, 'openai/gpt-6.1-terra');
+  await p.complete({ messages: [{ role: 'user', text: 'hi' }] });
+  assert.deepEqual(body.reasoning, { effort: 'medium' });
+  const g = createProvider({ kind: 'gemini', apiKey: 'k', model: 'm', fetch });
+  await g.complete({ messages: [{ role: 'user', text: 'hi' }] });
+  assert.equal(body.reasoning, undefined);
+});
+
+test('OpenAI(Responses API): 기본값, 도구 호출, 추론 항목 되돌려주기, 거절', async () => {
+  const sent = [];
+  const output = [
+    { type: 'reasoning', id: 'rs_1', encrypted_content: 'enc', summary: [] },
+    { type: 'function_call', id: 'fc_1', call_id: 'call_1', name: 'get_day_pillars', arguments: '{"date":"2026-12-01"}' }
+  ];
+  const replies = [{ status: 'completed', output }, { status: 'completed', output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: '12월 1일은 기유일이에요.' }] }] }];
+  const fetch = async (url, init) => { sent.push({ url, init, body: JSON.parse(init.body) }); return { ok: true, status: 200, json: async () => replies.shift() }; };
+  const p = createProvider({ kind: 'openai', apiKey: 'sk-1', fetch });
+  assert.equal(p.model, 'gpt-6.1-terra');
+  const r1 = await p.complete({ system: 'sys', messages: [{ role: 'user', text: 'hi' }], tools: TOOLS });
+  const b = sent[0].body;
+  assert.equal(sent[0].url, 'https://api.openai.com/v1/responses');
+  assert.equal(sent[0].init.headers.authorization, 'Bearer sk-1');
+  assert.deepEqual(b.reasoning, { effort: 'medium' });
+  assert.equal(b.store, false);
+  assert.equal(b.instructions, 'sys');
+  assert.ok(b.tools.every(t => t.type === 'function' && t.strict === true && t.parameters.additionalProperties === false));
+  assert.deepEqual(r1.toolCalls, [{ id: 'call_1', name: 'get_day_pillars', input: { date: '2026-12-01' } }]);
+  assert.equal(r1.stop, 'tool_use');
+  const r2 = await p.complete({ system: 'sys', tools: TOOLS, messages: [
+    { role: 'user', text: 'hi' },
+    { role: 'assistant', text: r1.text, toolCalls: r1.toolCalls, providerContent: r1.providerContent },
+    { role: 'tool', results: [{ id: 'call_1', output: { day: '기유' } }] }
+  ] });
+  const input = sent[1].body.input;
+  assert.equal(input[1].type, 'reasoning'); // 추론 항목을 그대로 돌려준다
+  assert.deepEqual(input[3], { type: 'function_call_output', call_id: 'call_1', output: '{"day":"기유"}' });
+  assert.equal(r2.text, '12월 1일은 기유일이에요.');
+  assert.equal(r2.stop, 'end');
+  const refuse = createProvider({ kind: 'openai', apiKey: 'k', fetch: async () => ({ ok: true, json: async () => ({ output: [{ type: 'message', content: [{ type: 'refusal', refusal: 'no' }] }] }) }) });
+  assert.equal((await refuse.complete({ messages: [{ role: 'user', text: 'x' }] })).stop, 'refusal');
+  const bad = createProvider({ kind: 'openai', apiKey: 'k', fetch: async () => ({ ok: false, status: 401 }) });
+  await assert.rejects(bad.complete({ messages: [] }), e => e.code === 'auth');
+});
