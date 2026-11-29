@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "test": "node --test",
-    "gen:terms": "node scripts/gen-terms.mjs"
+    "gen:terms": "node scripts/gen-terms.mjs",
+    "start": "node server/index.js"
   },
   "devDependencies": {
     "astronomy-engine": "2.1.19",

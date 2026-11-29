@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>때마침</title>
+<meta name="theme-color" content="#2B3A67">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@400;500;700&display=swap">
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+<div class="app">
+  <main>
+    <!-- 오늘 -->
+    <section id="view-today" class="view" aria-labelledby="today-title">
+      <header class="top">
+        <div>
+          <p class="eyebrow" id="today-date"></p>
+          <h1 id="today-title">오늘의 흐름</h1>
+        </div>
+      </header>
+      <div class="hero">
+        <div class="hero-char"><img src="/assets/machimi.webp" alt="마침이" width="120" height="120"><span class="tie" id="tie" aria-hidden="true"></span></div>
+        <div class="hero-text">
+          <p class="pillar" id="today-pillar"></p>
+          <p class="muted" id="today-element"></p>
+        </div>
+      </div>
+      <div class="card" id="pending-today" hidden>
+        <p class="card-title">승인을 기다리는 일정</p>
+        <p class="muted" id="pending-count"></p>
+        <button type="button" class="btn primary" data-go="chat">확인하러 가기</button>
+      </div>
+      <h2>다가오는 일정</h2>
+      <ul class="events" id="events"></ul>
+      <p class="muted small">일진은 참고용입니다. 일정은 마침이가 제안하고, 승인한 것만 들어갑니다.</p>
+    </section>
+
+    <!-- 대화 -->
+    <section id="view-chat" class="view" aria-labelledby="chat-title" hidden>
+      <header class="top chat-top">
+        <img src="/assets/machimi.webp" alt="" width="44" height="44">
+        <div class="grow"><h1 id="chat-title" class="name">마침이</h1><p class="muted small">내 일정 비서</p></div>
+        <button type="button" class="chip" id="provider-chip" data-go="settings"></button>
+      </header>
+      <div class="log" id="log" aria-live="polite"></div>
+      <div class="quick" id="quick">
+        <button type="button" class="chip" data-say="다음 주에 김 대표님이랑 미팅 잡아 줘">다음 주 미팅 잡기</button>
+        <button type="button" class="chip" data-say="오늘 브리핑">오늘 브리핑</button>
+      </div>
+      <form class="composer" id="composer">
+        <label for="input" class="sr">마침이에게 보낼 말</label>
+        <input id="input" type="text" autocomplete="off" placeholder="마침이에게 말하기" maxlength="2000">
+        <button type="submit" class="send" aria-label="보내기"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
+      </form>
+    </section>
+
+    <!-- AI 연결 -->
+    <section id="view-settings" class="view" aria-labelledby="settings-title" hidden>
+      <header class="top"><div><h1 id="settings-title">AI 연결</h1><p class="muted small">마침이가 쓸 AI를 고르세요</p></div></header>
+      <div class="kinds" id="kinds" role="radiogroup" aria-label="연결할 AI"></div>
+      <form class="card form" id="provider-form">
+        <div class="field" id="f-baseurl" hidden><label for="baseUrl">주소 (OpenAI 호환)</label><input id="baseUrl" type="url" placeholder="https://.../v1" autocomplete="off"></div>
+        <div class="field" id="f-key"><label for="apiKey">API 키</label><input id="apiKey" type="password" autocomplete="off" placeholder="키 붙여넣기"><p class="muted small" id="key-now"></p></div>
+        <div class="field" id="f-model"><label for="model">모델 이름</label><input id="model" type="text" autocomplete="off"></div>
+        <p class="muted small" id="kind-help"></p>
+        <button type="submit" class="btn primary">이 AI로 연결</button>
+        <p class="status" id="settings-status" role="status"></p>
+      </form>
+      <div class="card">
+        <p class="card-title">내 AI 앱에서 때마침 쓰기</p>
+        <p class="muted small">Claude 앱이나 ChatGPT 앱에 때마침을 연결해 쓰던 구독 그대로 일정을 맡기는 방식입니다. 준비 중이에요.</p>
+      </div>
+      <p class="muted small">키는 이 서버의 메모리에만 두고, 화면에는 끝 4자리만 보여 드려요. 서버를 다시 켜면 다시 넣어야 합니다. 어떤 AI를 쓰든 일정은 승인한 뒤에만 바뀝니다.</p>
+    </section>
+  </main>
+
+  <nav class="tabs" aria-label="화면">
+    <button type="button" data-go="today" aria-current="page">오늘</button>
+    <button type="button" data-go="chat">대화<span class="badge" id="badge" hidden></span></button>
+    <button type="button" data-go="settings">AI 연결</button>
+  </nav>
+</div>
+</body>
+</html>

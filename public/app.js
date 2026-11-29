@@ -1,0 +1,126 @@
+// 때마침 화면. 서버 API만 부르고, 키나 캘린더 쓰기 권한은 화면에 두지 않습니다.
+const $ = s => document.querySelector(s);
+const api = async (path, body) => {
+  const res = await fetch(path, body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json', 'x-ttemachim': '1' }, body: JSON.stringify(body) });
+  const data = await res.json().catch(() => ({ error: '응답을 읽지 못했어요.' }));
+  if (!res.ok) throw Object.assign(new Error(data.error ?? '오류가 났어요.'), { data });
+  return data;
+};
+const KO = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'long', day: 'numeric', weekday: 'short' });
+const KO_T = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', hour: 'numeric', minute: '2-digit' });
+const when = iso => `${KO.format(new Date(iso))} ${KO_T.format(new Date(iso))}`;
+const el = (tag, attrs = {}, ...kids) => { const n = document.createElement(tag); for (const [k, v] of Object.entries(attrs)) { if (k === 'class') n.className = v; else if (k.startsWith('on')) n.addEventListener(k.slice(2), v); else n.setAttribute(k, v); } for (const k of kids) n.append(k); return n; };
+
+const COLOR_KO = { wood: '청록', fire: '다홍', earth: '황토', metal: '은백', water: '쪽빛' };
+let state = null;
+let selectedKind = null;
+const shown = new Set();
+
+function go(view) {
+  for (const v of ['today', 'chat', 'settings']) $(`#view-${v}`).hidden = v !== view;
+  document.querySelectorAll('.tabs button').forEach(b => { if (b.dataset.go === view) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+  document.body.classList.toggle('chatting', view === 'chat');
+  if (view === 'chat') { renderPendingInLog(); $('#input').focus({ preventScroll: true }); scrollLog(); }
+  try { localStorage.setItem('ttemachim:view', view); } catch {}
+}
+
+function renderToday() {
+  const t = state.today;
+  $('#today-date').textContent = KO.format(new Date(`${t.date}T12:00:00+09:00`));
+  $('#today-pillar').textContent = `일진 ${t.day}`;
+  $('#today-element').textContent = `${t.hanja}\n오늘의 색 ${t.elementKo}(${COLOR_KO[t.element]})`;
+  $('#tie').style.background = t.tie;
+  const ev = $('#events'); ev.replaceChildren();
+  if (!state.events.length) ev.append(el('li', {}, el('span', { class: 'muted' }, '앞으로 2주 동안 일정이 없어요.')));
+  for (const e of state.events) ev.append(el('li', {}, el('time', { datetime: e.start }, when(e.start)), el('span', {}, e.title)));
+  const n = state.pending.length;
+  $('#pending-today').hidden = !n; $('#pending-count').textContent = `${n}건이 승인을 기다려요.`;
+  $('#badge').hidden = !n; $('#badge').textContent = String(n);
+  $('#provider-chip').textContent = state.provider.kind === 'demo' ? '체험 모드' : `${state.provider.label} 연결됨`;
+}
+
+function scrollLog() { const l = $('#log'); l.scrollTop = l.scrollHeight; }
+function bubble(cls, text) { const b = el('div', { class: `bubble ${cls}` }, text); $('#log').append(b); scrollLog(); return b; }
+
+function approvalCard(p) {
+  shown.add(p.id);
+  let pick = p.options.findIndex(o => !o.conflicts.length); if (pick < 0) pick = 0;
+  const opts = el('div', { class: 'kinds', role: 'radiogroup', 'aria-label': '시간 고르기' });
+  const status = el('p', { class: 'status', role: 'status' });
+  const paint = () => opts.querySelectorAll('.opt').forEach((b, i) => b.setAttribute('aria-checked', String(i === pick)));
+  p.options.forEach((o, i) => opts.append(el('button', { type: 'button', class: 'opt', role: 'radio', onclick: () => { pick = i; paint(); } },
+    el('b', {}, `${when(o.start)}${i === 0 ? ' · 추천' : ''}`),
+    el('span', {}, o.reason || ' '),
+    ...(o.conflicts.length ? [el('span', { class: 'warn' }, `겹치는 일정: ${o.conflicts.join(', ')}`)] : []))));
+  paint();
+  const add = el('button', { type: 'button', class: 'btn primary' }, '캘린더에 추가');
+  const other = el('button', { type: 'button', class: 'btn' }, '다른 시간');
+  const card = el('div', { class: 'card approval' },
+    el('div', { class: 'card-head' }, el('p', { class: 'card-title' }, '일정 추가 승인'), el('span', { class: 'tag' }, '승인 필요')),
+    el('p', { class: 'muted' }, `${p.title} · ${p.durationMinutes}분`), opts, el('div', { class: 'row' }, add, other),
+    el('p', { class: 'muted small' }, '누르기 전에는 캘린더가 바뀌지 않아요.'), status);
+  const done = (text, ok) => { card.querySelector('.tag').textContent = ok ? '추가됨' : '닫음'; card.querySelector('.tag').classList.toggle('ok', ok); opts.querySelectorAll('button').forEach(b => (b.disabled = true)); add.disabled = other.disabled = true; status.textContent = text; };
+  add.addEventListener('click', async () => {
+    add.disabled = other.disabled = true;
+    try { const { event } = await api(`/api/proposals/${p.id}/approve`, { option: pick }); done(`${when(event.start)}에 넣었어요.`, true); await refresh(); }
+    catch (err) { status.textContent = err.message; status.className = 'status bad'; add.disabled = other.disabled = false; }
+  });
+  other.addEventListener('click', async () => {
+    add.disabled = other.disabled = true;
+    try { await api(`/api/proposals/${p.id}/decline`, {}); done('이 후보는 닫았어요. 원하는 날짜나 시간대를 말씀해 주세요.', false); await refresh(); $('#input').focus(); }
+    catch (err) { status.textContent = err.message; add.disabled = other.disabled = false; }
+  });
+  $('#log').append(card); scrollLog();
+}
+
+function renderPendingInLog() { for (const p of state?.pending ?? []) if (!shown.has(p.id)) approvalCard(p); }
+
+async function say(text) {
+  text = text.trim(); if (!text) return;
+  bubble('me', text); $('#input').value = '';
+  const wait = bubble('bot wait', '마침이가 생각하는 중이에요…');
+  const send = $('#composer button'); send.disabled = true;
+  try {
+    const r = await api('/api/chat', { text });
+    wait.remove();
+    if (r.reply) bubble('bot', r.reply);
+    for (const p of r.proposals) approvalCard(p);
+    await refresh();
+  } catch (err) { wait.remove(); bubble('err', err.message); }
+  finally { send.disabled = false; }
+}
+
+function renderSettings() {
+  const box = $('#kinds'); box.replaceChildren();
+  selectedKind ??= state.provider.kind;
+  for (const k of state.kinds) {
+    const on = state.provider.kind === k.kind;
+    const sub = k.kind === 'demo' ? '키 없이 화면과 승인 흐름 체험' : on && state.provider.key ? `${state.provider.model ?? ''} · 키 ${state.provider.key}` : k.kind === 'custom' ? 'OpenAI 호환 주소와 키' : 'API 키로 연결';
+    box.append(el('button', { type: 'button', class: 'opt', role: 'radio', 'aria-checked': String(selectedKind === k.kind), onclick: () => { selectedKind = k.kind; renderSettings(); } },
+      el('b', {}, `${k.label}${on ? ' · 사용 중' : ''}`), el('span', {}, sub)));
+  }
+  const kind = state.kinds.find(k => k.kind === selectedKind);
+  const isDemo = selectedKind === 'demo', sameAsNow = selectedKind === state.provider.kind;
+  $('#f-key').hidden = isDemo; $('#f-model').hidden = isDemo; $('#f-baseurl').hidden = selectedKind !== 'custom';
+  $('#key-now').textContent = sameAsNow && state.provider.key ? `지금 키: ${state.provider.key} (비워 두면 그대로 씁니다)` : '';
+  const model = $('#model');
+  if (!model.dataset.kind || model.dataset.kind !== selectedKind) { model.value = sameAsNow ? (state.provider.model ?? '') : (kind?.defaultModel ?? ''); model.dataset.kind = selectedKind; }
+  model.placeholder = selectedKind === 'openrouter' ? '예: 공급자/모델 이름' : '사용할 모델 이름';
+  $('#kind-help').textContent = isDemo ? '체험 모드는 정해진 말만 알아듣습니다.' : selectedKind === 'claude' ? 'Anthropic 콘솔에서 만든 API 키를 넣어 주세요. Claude 구독 계정 로그인은 쓸 수 없습니다.' : '';
+}
+
+async function refresh() { state = await api('/api/state'); renderToday(); renderSettings(); }
+
+document.addEventListener('click', e => { const g = e.target.closest('[data-go]'); if (g) go(g.dataset.go); const s = e.target.closest('[data-say]'); if (s) say(s.dataset.say); });
+$('#composer').addEventListener('submit', e => { e.preventDefault(); say($('#input').value); });
+$('#provider-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const st = $('#settings-status'); st.className = 'status'; st.textContent = '연결하는 중…';
+  try {
+    await api('/api/settings/provider', { kind: selectedKind, apiKey: $('#apiKey').value, model: $('#model').value, baseUrl: $('#baseUrl').value });
+    $('#apiKey').value = ''; await refresh(); st.className = 'status good'; st.textContent = `${state.provider.label}로 바꿨어요. 대화 기록은 새로 시작합니다.`;
+  } catch (err) { st.className = 'status bad'; st.textContent = err.message; }
+});
+
+refresh().then(() => { let v = 'today'; try { v = localStorage.getItem('ttemachim:view') || v; } catch {} go(v); })
+  .catch(() => { $('#today-pillar').textContent = '서버에 연결하지 못했어요.'; });
