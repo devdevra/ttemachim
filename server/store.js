@@ -21,11 +21,14 @@ export function memoryStore() {
 export function redisStore({ url, token, fetch: f = globalThis.fetch, prefix = 'tm:' }) {
   if (!url || !token) throw new Error('Redis 주소와 토큰이 필요합니다.');
   const cmd = async (...args) => {
-    const r = await f(url, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify(args) });
+    // 읽기(GET)만 연결이 끊겼을 때 한 번 더 시도합니다. 쓰기는 이미 반영됐을 수 있어 다시 보내지 않습니다.
+    let r;
+    try { r = await send(args); } catch (err) { if (args[0] !== 'GET') throw err; r = await send(args); }
     const data = await r.json().catch(() => ({}));
     if (!r.ok || data.error) throw new Error(`저장소 오류(${r.status}): ${data.error ?? '응답 없음'}`);
     return data.result;
   };
+  const send = args => f(url, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify(args) });
   const parse = s => (s == null ? null : JSON.parse(s));
   return {
     persistent: true,
