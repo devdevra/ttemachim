@@ -29,7 +29,10 @@ const EFFORTS = { claude: ['low', 'medium', 'high', 'xhigh', 'max'], openai: ['l
 //  - openrouter: OAuth PKCE로 사용자 소유 키 발급 (openrouter.ai/docs/guides/overview/auth/oauth)
 //  - openai: 'Sign in with ChatGPT'는 OpenAI 승인 파트너만 가능 (help.openai.com/en/articles/20001542)
 //  - claude: 제3자 앱의 Claude 계정 로그인 금지 (code.claude.com/docs/en/legal-and-compliance)
-const AUTH = { demo: [], claude: ['key'], openai: ['key'], openrouter: ['oauth', 'key'], gemini: ['key'], custom: ['key'] };
+const AUTH = { demo: [], claude: ['oauth', 'key'], openai: ['oauth', 'key'], openrouter: ['oauth', 'key'], gemini: ['key'], custom: ['key'] };
+// Claude·GPT를 계정 로그인으로 쓰는 길: OpenRouter OAuth로 로그인하고 같은 모델을 OpenRouter를 거쳐 부릅니다.
+// 모델 이름은 openrouter.ai/anthropic/claude-sonnet-5.5, openrouter.ai/openai/gpt-6.1-terra 에서 확인(2026-11-30).
+const OPENROUTER_VIA = { claude: 'anthropic/claude-sonnet-5.5', openai: 'openai/gpt-6.1-terra' };
 const OPENROUTER_AUTH = 'https://openrouter.ai/auth';
 const OPENROUTER_KEYS = 'https://openrouter.ai/api/v1/auth/keys';
 
@@ -98,7 +101,7 @@ export async function createApp({ dataFile, today = () => kstToday(), providerFa
     await mkdir(dirname(dataFile), { recursive: true });
     await writeFile(dataFile, JSON.stringify({ events, proposals }, null, 2));
   };
-  const publicProvider = () => ({ kind: providerCfg.kind, label: PROVIDER_LABEL[providerCfg.kind], model: provider.model ?? null, effort: provider.effort ?? null, auth: providerCfg.auth ?? (providerCfg.apiKey ? 'key' : null), baseUrl: providerCfg.kind === 'custom' ? providerCfg.baseUrl : null, key: providerCfg.apiKey ? maskKey(providerCfg.apiKey) : null });
+  const publicProvider = () => ({ kind: providerCfg.kind, via: providerCfg.via ?? null, label: PROVIDER_LABEL[providerCfg.kind], model: provider.model ?? null, effort: provider.effort ?? null, auth: providerCfg.auth ?? (providerCfg.apiKey ? 'key' : null), baseUrl: providerCfg.kind === 'custom' ? providerCfg.baseUrl : null, key: providerCfg.apiKey ? maskKey(providerCfg.apiKey) : null });
   const useProvider = cfg => { provider = providerFactory(cfg); providerCfg = cfg; history = []; };
   const mcpInfo = () => ({ url: `${publicUrl ?? 'http://127.0.0.1:8787'}/mcp`, oauth: !!oauth });
   const state = () => {
@@ -188,7 +191,8 @@ export async function createApp({ dataFile, today = () => kstToday(), providerFa
         const origin = publicUrl ?? localOrigin(req);
         if (!origin) return send(400, { error: '이 주소에서는 로그인을 시작할 수 없어요. TTEMACHIM_PUBLIC_URL을 설정해 주세요.' });
         const verifier = randomToken(32), state = randomToken(16);
-        await store.set(`orpkce:${state}`, { verifier }, 600);
+        const via = Object.hasOwn(OPENROUTER_VIA, url.searchParams.get('via') ?? '') ? url.searchParams.get('via') : null;
+        await store.set(`orpkce:${state}`, { verifier, via }, 600);
         const challenge = b64url(sha256(verifier));
         const cb = `${origin}/oauth/openrouter/callback?state=${state}`;
         const to = `${OPENROUTER_AUTH}?${new URLSearchParams({ callback_url: cb, code_challenge: challenge, code_challenge_method: 'S256', key_label: '때마침' })}`;
@@ -204,9 +208,11 @@ export async function createApp({ dataFile, today = () => kstToday(), providerFa
           const r = await f(OPENROUTER_KEYS, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, code_verifier: pend.verifier, code_challenge_method: 'S256' }) });
           const data = r.ok ? await r.json() : null;
           if (!data?.key) return back(false, `OpenRouter가 로그인을 받아 주지 않았어요(${r.status}). 다시 시도해 주세요.`);
-          const prev = providerCfg.kind === 'openrouter' ? providerCfg : {};
-          useProvider({ kind: 'openrouter', apiKey: data.key, auth: 'oauth', model: prev.model ?? DEFAULT_MODEL.openrouter, effort: prev.effort ?? DEFAULT_EFFORT });
-          return back(true, 'OpenRouter 계정으로 연결했어요.');
+          const prev = providerCfg.kind === 'openrouter' && (providerCfg.via ?? null) === pend.via ? providerCfg : {};
+          const model = pend.via ? OPENROUTER_VIA[pend.via] : (prev.model ?? DEFAULT_MODEL.openrouter);
+          useProvider({ kind: 'openrouter', via: pend.via ?? undefined, apiKey: data.key, auth: 'oauth', model, effort: prev.effort ?? DEFAULT_EFFORT });
+          await persist();
+          return back(true, pend.via ? `${PROVIDER_LABEL[pend.via]}을(를) OpenRouter 계정 로그인으로 연결했어요.` : 'OpenRouter 계정으로 연결했어요.');
         } catch { return back(false, 'OpenRouter에 닿지 않아요. 연결을 확인해 주세요.'); }
       }
       if (url.pathname.startsWith('/api/')) {

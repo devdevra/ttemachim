@@ -120,7 +120,7 @@ test('기본값: Claude Sonnet 5.5, GPT Terra, 둘 다 medium', async () => {
     assert.equal(kinds.openai.defaultModel, 'gpt-6.1-terra');
     assert.equal(kinds.claude.defaultEffort, 'medium');
     assert.equal(kinds.openai.defaultEffort, 'medium');
-    assert.deepEqual(kinds.claude.auth, ['key']);
+    assert.deepEqual(kinds.claude.auth, ['oauth', 'key']); // 계정 로그인은 OpenRouter 경유
     assert.deepEqual(kinds.openrouter.auth, ['oauth', 'key']);
     const r = await s.call('/api/settings/provider', { kind: 'openai', apiKey: 'sk-test-abcd' });
     assert.equal(r.body.provider.model, 'gpt-6.1-terra');
@@ -167,6 +167,30 @@ test('OpenRouter OAuth PKCE: 시작 -> 콜백 -> 키 교환 -> 연결, 키는 �
     exchanged = undefined;
     await fetch(`${s.base}/oauth/openrouter/callback?state=${state}&code=abc`, { redirect: 'manual' });
     assert.equal(exchanged, undefined);
+  } finally { await s.close(); }
+});
+
+test('Claude 계정 로그인 대신 OpenRouter 로그인으로 Claude Sonnet 5.5 연결', async () => {
+  const fetchMock = async () => ({ ok: true, status: 200, json: async () => ({ key: 'sk-or-v1-secretkey8888' }) });
+  const s = await start({ fetch: fetchMock });
+  try {
+    const kinds = (await s.call('/api/state')).body.kinds;
+    assert.ok(kinds.find(k => k.kind === 'claude').auth.includes('oauth'));
+    const st = await fetch(s.base + '/oauth/openrouter/start?via=claude', { redirect: 'manual' });
+    const state = new URL(new URL(st.headers.get('location')).searchParams.get('callback_url')).searchParams.get('state');
+    await fetch(`${s.base}/oauth/openrouter/callback?state=${state}&code=abc`, { redirect: 'manual' });
+    const p = (await s.call('/api/state')).body.provider;
+    assert.equal(p.kind, 'openrouter');
+    assert.equal(p.via, 'claude');
+    assert.equal(p.model, 'anthropic/claude-sonnet-5.5');
+    assert.equal(p.effort, 'medium');
+    // 알 수 없는 via는 무시하고 일반 OpenRouter 로그인
+    const st2 = await fetch(s.base + '/oauth/openrouter/start?via=evil', { redirect: 'manual' });
+    const state2 = new URL(new URL(st2.headers.get('location')).searchParams.get('callback_url')).searchParams.get('state');
+    await fetch(`${s.base}/oauth/openrouter/callback?state=${state2}&code=abc`, { redirect: 'manual' });
+    const p2 = (await s.call('/api/state')).body.provider;
+    assert.equal(p2.via, null);
+    assert.equal(p2.model, 'openai/gpt-6.1-terra');
   } finally { await s.close(); }
 });
 

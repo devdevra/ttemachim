@@ -18,8 +18,8 @@ let selectedKind = null;
 let selectedEffort = null;
 const EFFORT_KO = { low: '얕게', medium: '보통', high: '깊게', xhigh: '더 깊게', max: '최대' };
 const KIND_NOTE = {
-  claude: 'Claude는 Anthropic 콘솔에서 만든 API 키로만 연결돼요. Anthropic이 다른 앱에서 Claude 구독 계정으로 로그인하는 것을 허용하지 않기 때문이에요.',
-  openai: 'ChatGPT 계정 로그인(Sign in with ChatGPT)은 OpenAI 승인을 받은 앱만 쓸 수 있어 신청 중이에요. 지금은 OpenAI API 키로 연결해 주세요.',
+  claude: 'Anthropic은 다른 앱에서 Claude 계정으로 직접 로그인하는 걸 막아 두었어요. 대신 OpenRouter 계정으로 로그인하면 키를 복사하지 않고 같은 Claude Sonnet 5.5를 쓸 수 있어요. 요금은 OpenRouter 크레딧에서 나가요.',
+  openai: 'ChatGPT 계정 로그인은 OpenAI 승인을 받은 앱만 쓸 수 있어요. 대신 OpenRouter 계정으로 로그인하면 키를 복사하지 않고 같은 GPT-6.1 Terra를 쓸 수 있어요. 요금은 OpenRouter 크레딧에서 나가요.',
   openrouter: 'OpenRouter 계정으로 로그인하면 키를 따로 복사하지 않아도 돼요. 요금은 내 OpenRouter 크레딧에서 나가고, 로그인 화면에서 사용 한도를 정할 수 있어요.'
 };
 const shown = new Set();
@@ -100,12 +100,13 @@ async function say(text) {
 
 function renderSettings() {
   const box = $('#kinds'); box.replaceChildren();
-  selectedKind ??= state.provider.kind;
+  selectedKind ??= state.provider.via ?? state.provider.kind;
   for (const k of state.kinds) {
-    const on = state.provider.kind === k.kind;
-    const how = state.provider.auth === 'oauth' ? '계정 로그인' : `키 ${state.provider.key}`;
+    const on = state.provider.via ? state.provider.via === k.kind : state.provider.kind === k.kind;
+    const how = state.provider.auth === 'oauth' ? (state.provider.via ? 'OpenRouter 계정 로그인' : '계정 로그인') : `키 ${state.provider.key}`;
     const sub = k.kind === 'demo' ? '키 없이 화면과 승인 흐름 체험'
       : on && state.provider.key ? `${state.provider.model ?? ''} · ${how}`
+      : k.kind === 'claude' || k.kind === 'openai' ? '계정 로그인(OpenRouter) 또는 API 키'
       : k.auth.includes('oauth') ? '계정 로그인 또는 API 키'
       : k.kind === 'custom' ? 'OpenAI 호환 주소와 키' : `API 키로 연결${k.defaultModel ? ` · 기본 ${k.defaultModel}` : ''}`;
     box.append(el('button', { type: 'button', class: 'opt', role: 'radio', 'aria-checked': String(selectedKind === k.kind), onclick: () => { selectedKind = k.kind; selectedEffort = null; renderSettings(); } },
@@ -115,6 +116,11 @@ function renderSettings() {
   const isDemo = selectedKind === 'demo', sameAsNow = selectedKind === state.provider.kind;
   $('#oauth-box').hidden = !kind?.auth.includes('oauth');
   $('#oauth-help').textContent = KIND_NOTE[selectedKind] ?? '';
+  const via = selectedKind === 'claude' || selectedKind === 'openai';
+  $('#oauth-title').textContent = via ? `${kind.label} 계정 대신 OpenRouter로 로그인` : '계정으로 로그인';
+  $('#oauth-btn').textContent = via ? `OpenRouter로 로그인하고 ${kind.label} 쓰기` : 'OpenRouter로 로그인';
+  $('#oauth-btn').href = via ? `/oauth/openrouter/start?via=${selectedKind}` : '/oauth/openrouter/start';
+  $('#oauth-sub').hidden = !via;
   $('#f-key').hidden = isDemo; $('#f-model').hidden = isDemo; $('#f-baseurl').hidden = selectedKind !== 'custom';
   $('#f-key label').textContent = kind?.auth.includes('oauth') ? 'API 키 (로그인 대신 쓸 때)' : 'API 키';
   $('#key-now').textContent = sameAsNow && state.provider.key ? (state.provider.auth === 'oauth' ? '지금은 계정 로그인으로 연결돼 있어요. 비워 두면 그대로 씁니다.' : `지금 키: ${state.provider.key} (비워 두면 그대로 씁니다)`) : '';
