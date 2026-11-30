@@ -49,6 +49,8 @@ test('ics: 깨진 파일과 개수 제한', () => {
 });
 
 test('캘린더 주소: https만, 내부망·특수 주소 차단', async () => {
+  assert.throws(() => normalizeFeedUrl('https://calendar.google.com/calendar/u/0?cid=bmluYW5v'), /공유 링크/);
+  assert.equal(normalizeFeedUrl('https://calendar.google.com/calendar/ical/a%40gmail.com/private-x/basic.ics').hostname, 'calendar.google.com');
   assert.equal(normalizeFeedUrl('webcal://p01-caldav.icloud.com/x').href, 'https://p01-caldav.icloud.com/x');
   for (const bad of ['http://calendar.google.com/x.ics', 'ftp://a/b', 'https://u:p@calendar.google.com/x', 'https://calendar.google.com:8443/x', 'not a url']) assert.throws(() => normalizeFeedUrl(bad), Error, bad);
   for (const ip of ['127.0.0.1', '10.1.2.3', '172.20.0.1', '192.168.0.1', '169.254.169.254', '100.64.0.1', '0.0.0.0', '::1', 'fc00::1', 'fe80::1', '::ffff:127.0.0.1', 'nonsense']) assert.equal(isPrivateIp(ip), true, ip);
@@ -58,9 +60,9 @@ test('캘린더 주소: https만, 내부망·특수 주소 차단', async () => 
   const fetch = async url => { calls++; if (url.includes('/redirect')) return new Response(null, { status: 302, headers: { location: 'https://evil.example/meta' } }); return new Response('BEGIN:VCALENDAR\nEND:VCALENDAR'); };
   await assert.rejects(fetchFeed('https://evil.example/x', { fetch, lookup }), /연결할 수 없어요/);
   assert.equal(calls, 0); // 내부망이면 요청 자체를 하지 않는다
-  await assert.rejects(fetchFeed('https://calendar.google.com/redirect', { fetch, lookup }), /연결할 수 없어요/); // 리다이렉트도 다시 검사
-  await assert.rejects(fetchFeed('https://calendar.google.com/x', { fetch: async () => new Response('x'.repeat(10), { headers: { 'content-length': String(4e6) } }), lookup }), /3MB/);
-  const ok = await fetchFeed('webcal://calendar.google.com/ok', { fetch, lookup });
+  await assert.rejects(fetchFeed('https://calendar.google.com/calendar/ical/redirect', { fetch, lookup }), /연결할 수 없어요/); // 리다이렉트도 다시 검사
+  await assert.rejects(fetchFeed('https://calendar.google.com/calendar/ical/x', { fetch: async () => new Response('x'.repeat(10), { headers: { 'content-length': String(4e6) } }), lookup }), /3MB/);
+  const ok = await fetchFeed('webcal://calendar.google.com/calendar/ical/ok/basic.ics', { fetch, lookup });
   assert.equal(ok.host, 'calendar.google.com');
   assert.equal(sourceLabel(ok.host), '구글 캘린더');
 });

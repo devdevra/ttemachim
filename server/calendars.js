@@ -41,6 +41,10 @@ export function normalizeFeedUrl(raw) {
   if (u.port && u.port !== '443') throw new CalendarError('기본 포트(443) 주소만 연결할 수 있어요.');
   if (s.length > 2048) throw new CalendarError('주소가 너무 길어요.');
   u.hash = '';
+  // 구글 캘린더 공유 링크(?cid=…)나 화면 주소를 넣는 경우가 많아 바로 안내합니다.
+  if (u.hostname === 'calendar.google.com' && !/^\/calendar\/ical\//.test(u.pathname)) {
+    throw new CalendarError("이건 캘린더 공유 링크예요. 구글 캘린더 설정 > 캘린더 통합의 'iCal 형식의 비공개 주소'(…/calendar/ical/…/basic.ics)를 넣어 주세요.");
+  }
   return u;
 }
 

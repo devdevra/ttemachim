@@ -43,7 +43,7 @@ const clean = s => String(s ?? '').replace(/[\u0000-\u001f\u007f]+/g, ' ').trim(
  * 반환: { name, events: [{ extId, title, start, end, allDay, busy }], truncated }
  */
 export function parseIcs(text, { from, to, max = MAX_EVENTS } = {}) {
-  if (typeof text !== 'string' || !/BEGIN:VCALENDAR/i.test(text)) throw new Error('iCalendar(.ics) 형식이 아니에요.');
+  if (typeof text !== 'string' || !/BEGIN:VCALENDAR/i.test(text)) throw new Error('iCalendar(.ics) 형식이 아니에요. 캘린더 화면 주소가 아니라 iCal(.ics) 주소인지 확인해 주세요.');
   let root;
   try { root = new ICAL.Component(ICAL.parse(text)); } catch { throw new Error('캘린더 파일을 읽지 못했어요.'); }
   const cal = root.name === 'vcalendar' ? root : root.getFirstSubcomponent('vcalendar');
