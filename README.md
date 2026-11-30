@@ -107,9 +107,11 @@ MCP 인증 규격(modelcontextprotocol.io, 2026-07-28판)과 Claude 커넥터 �
 | Cursor | 설치 링크 `cursor://anysphere.cursor-deeplink/mcp/install` (cursor.com/docs/mcp/install-links) |
 | VS Code | 설치 링크 `vscode:mcp/install` (code.visualstudio.com/api/extension-guides/ai/mcp) |
 | Claude Code | `claude mcp add --transport http ttemachim <주소>` |
-| 피클, Instinct | 바깥 MCP 서버 연결 방법이 공개되지 않아 준비 중으로 표시 |
+| 피클, vooy, Instinct | 바깥 MCP 서버를 직접 넣는 방법이 공식 안내되지 않음. 프롬프트 버튼으로 연결을 요청 |
 
-ChatGPT와 Claude는 주소를 미리 채워 주는 링크가 없어서, 버튼을 누르면 설정 화면을 열고 MCP 주소를 클립보드에 복사합니다.
+각 AI 카드의 "프롬프트 복사하고 열기"는 연동 요청 프롬프트(MCP 주소, OAuth, 도구 설명, 직접 못 하면 단계 안내 요청)를 복사하고 그 서비스를 엽니다. Claude는 `claude.ai/new?q=`로 프롬프트를 미리 채웁니다(웹 형식은 비공식, 데스크톱 `claude://claude.ai/new?q=`는 공식). ChatGPT와 Claude는 커넥터 주소를 미리 채우는 링크가 없어서 설정 화면 버튼은 MCP 주소를 복사해 둡니다.
+
+아이콘: Claude, Claude Code, Cursor는 Simple Icons(CC0) 도형을 `public/assets/icons/`에 두었습니다. OpenAI는 로고 사용에 허락이 필요하다고 안내하고(openai.com/brand, partnercomms@openai.com), 나머지는 공식 파일을 받지 못해 글자 배지로 두었습니다. 공식 파일을 `public/assets/icons/<id>.svg`로 넣고 `app.js`의 `icon`을 지정하면 바뀝니다.
 
 ## 라이선스 주의
 

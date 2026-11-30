@@ -93,42 +93,66 @@ async function say(text) {
 // 연동할 앱. 연결 방법은 각 앱의 공식 문서 기준(2026-11-30 확인).
 //  ChatGPT: help.openai.com/en/articles/12584461  ·  Claude: support.claude.com/en/articles/11175166
 //  Cursor: cursor.com/docs/mcp/install-links  ·  VS Code: code.visualstudio.com/api/extension-guides/ai/mcp
+// 아이콘: Claude·Claude Code·Cursor는 Simple Icons(CC0) 도형. 나머지는 공식 파일을 받기 전까지 글자 배지.
 const b64 = s => btoa(String.fromCharCode(...new TextEncoder().encode(s)));
+// AI 비서에게 붙여 넣을 연동 프롬프트. 직접 연결할 수 있으면 연결하고, 아니면 사용자에게 단계를 안내하게 합니다.
+const agentPrompt = (url, app) => `때마침(사주 기반 일정 비서)을 MCP로 연결해 줘.
+- MCP 서버 주소: ${url}
+- 방식: Streamable HTTP, OAuth 로그인 (처음 연결할 때 때마침 비밀번호로 한 번 허용)
+- 쓸 수 있는 도구: 일정 보기, 일진 보기, 일정 후보 올리기 (일정은 때마침 앱에서 내가 승인해야 들어가)
+${app}에서 직접 연결할 수 있으면 연결하고, 연결되면 오늘 일진과 이번 주 일정을 보여 줘.
+직접 연결할 수 없으면 내가 어디서 무엇을 눌러야 하는지 단계별로 알려 줘.`;
 const INTEGRATIONS = url => [
-  { id: 'chatgpt', name: 'ChatGPT', href: 'https://chatgpt.com/plugins', cta: 'ChatGPT 플러그인 열기', copy: true,
-    steps: '+ 버튼 > Add custom MCP server를 누르고, 이름은 때마침, 주소는 위 MCP 주소, 인증은 OAuth로 고른 뒤 Create as a plugin을 누르세요. 웹에서만 됩니다.' },
-  { id: 'claude', name: 'Claude', href: 'https://claude.ai/customize/connectors', cta: 'Claude 커넥터 열기', copy: true,
-    steps: '+ Add > 커스텀 커넥터를 고르고, 이름은 때마침, 주소는 위 MCP 주소를 넣은 뒤 Add를 누르세요. 무료 플랜은 커스텀 커넥터를 1개까지 쓸 수 있어요.' },
-  { id: 'cursor', name: 'Cursor', href: `cursor://anysphere.cursor-deeplink/mcp/install?name=ttemachim&config=${encodeURIComponent(b64(JSON.stringify({ url })))}`, cta: 'Cursor에 설치',
+  { id: 'chatgpt', name: 'ChatGPT', letter: 'G', open: 'https://chatgpt.com/',
+    connect: { href: 'https://chatgpt.com/plugins', cta: '플러그인 화면 열기' },
+    steps: '플러그인 화면에서 + > Add custom MCP server를 누르고 주소를 붙여 넣고, 인증은 OAuth로 고르세요. 웹에서만 됩니다.' },
+  { id: 'claude', name: 'Claude', icon: '/assets/icons/claude.svg', open: p => `https://claude.ai/new?q=${encodeURIComponent(p)}`,
+    connect: { href: 'https://claude.ai/customize/connectors', cta: '커넥터 화면 열기' },
+    steps: '커넥터 화면에서 + Add > 커스텀 커넥터를 고르고 주소를 붙여 넣으세요. 무료 플랜은 커스텀 커넥터 1개까지예요.' },
+  { id: 'pickle', name: '피클', letter: '피', open: 'https://pickle.com/',
+    steps: '프롬프트를 피클 채팅에 붙여 넣으세요. 피클은 MCP 연동을 준비 중이라고 밝혔고, 아직 바깥 MCP 주소를 직접 넣는 방법은 공개되지 않았어요.' },
+  { id: 'vooy', name: 'vooy', letter: 'V', open: 'https://app.vooy.com/',
+    steps: '프롬프트를 vooy 채팅에 붙여 넣으세요. vooy도 바깥 MCP 주소를 직접 넣는 방법은 아직 공식 안내가 없어요.' },
+  { id: 'instinct', name: 'Instinct', letter: 'I', open: 'https://instinct.com/',
+    steps: '프롬프트를 Instinct에 보내세요. MCP 직접 연결은 아직 공식 안내가 없어요.' },
+  { id: 'cursor', name: 'Cursor', icon: '/assets/icons/cursor.svg',
+    connect: { href: `cursor://anysphere.cursor-deeplink/mcp/install?name=ttemachim&config=${encodeURIComponent(b64(JSON.stringify({ url })))}`, cta: 'Cursor에 설치', noCopy: true },
     steps: 'Cursor가 설치된 컴퓨터에서 누르면 설치 화면이 열려요.' },
-  { id: 'vscode', name: 'VS Code', href: `vscode:mcp/install?${encodeURIComponent(JSON.stringify({ name: 'ttemachim', type: 'http', url }))}`, cta: 'VS Code에 설치',
+  { id: 'vscode', name: 'VS Code', letter: 'VS',
+    connect: { href: `vscode:mcp/install?${encodeURIComponent(JSON.stringify({ name: 'ttemachim', type: 'http', url }))}`, cta: 'VS Code에 설치', noCopy: true },
     steps: '누르면 VS Code가 열리고, 확인을 누르기 전에는 설치되지 않아요.' },
-  { id: 'claude-code', name: 'Claude Code', command: `claude mcp add --transport http ttemachim ${url}`, cta: '명령 복사',
-    steps: '터미널에 붙여 넣으세요.' },
-  { id: 'pickle', name: '피클', pending: true, steps: '피클은 아직 바깥 MCP 서버 연결 방법을 공개하지 않았어요. 열리면 바로 버튼을 달게요.' },
-  { id: 'instinct', name: 'Instinct', pending: true, steps: 'Instinct도 아직 MCP 연결 방법이 공개되지 않았어요.' }
+  { id: 'claude-code', name: 'Claude Code', icon: '/assets/icons/claudecode.svg', command: `claude mcp add --transport http ttemachim ${url}`,
+    steps: '터미널에 붙여 넣으세요.' }
 ];
 const copy = async (text, st, ok) => {
-  try { await navigator.clipboard.writeText(text); st.textContent = ok; }
-  catch { st.textContent = '복사하지 못했어요. 길게 눌러 복사해 주세요.'; }
+  try { await navigator.clipboard.writeText(text); st.textContent = ok; return true; }
+  catch { st.textContent = '복사하지 못했어요. 주소 칸을 길게 눌러 복사해 주세요.'; return false; }
 };
+const logo = it => it.icon
+  ? el('img', { class: 'integ-logo', src: it.icon, alt: '', width: '28', height: '28' })
+  : el('span', { class: `integ-logo letter l-${it.id}`, 'aria-hidden': 'true' }, it.letter);
 function renderMcp() {
   const url = state.mcp.url;
   $('#mcp-url').textContent = url;
   $('#mcp-help').textContent = state.mcp.oauth
-    ? '아래 앱에 이 주소를 연결하면, 그 앱 안에서 때마침 일정과 일진을 보고 일정 후보를 올릴 수 있어요. 처음 연결할 때 때마침 비밀번호로 한 번 허용합니다.'
-    : '지금은 내 컴퓨터 모드예요. Claude Code·Cursor·VS Code에서만 연결되고, ChatGPT·Claude 웹은 배포판 주소가 필요해요.';
+    ? '아래 AI에 이 주소를 연결하면, 그 AI 안에서 때마침 일정과 일진을 보고 일정 후보를 올릴 수 있어요. 처음 연결할 때 때마침 비밀번호로 한 번 허용합니다.'
+    : '지금은 내 컴퓨터 모드예요. Claude Code·Cursor·VS Code에서만 연결되고, 다른 AI는 배포판 주소가 필요해요.';
   $('#logout-form').hidden = !state.login;
   const list = $('#integrations'); list.replaceChildren();
   for (const it of INTEGRATIONS(url)) {
     const st = el('p', { class: 'status', role: 'status' });
     const actions = el('div', { class: 'row' });
-    if (it.href) actions.append(el('a', { class: 'btn primary linkbtn', href: it.href, ...(it.href.startsWith('https:') ? { target: '_blank', rel: 'noopener' } : {}), onclick: () => { if (it.copy) copy(url, st, 'MCP 주소를 복사해 뒀어요. 열린 화면에 붙여 넣으세요.'); } }, it.cta));
-    if (it.command) actions.append(el('button', { type: 'button', class: 'btn primary', onclick: () => copy(it.command, st, '명령을 복사했어요.') }, it.cta));
-    if (it.copy) actions.append(el('button', { type: 'button', class: 'btn', onclick: () => copy(url, st, '주소를 복사했어요.') }, '주소 복사'));
-    list.append(el('li', { class: `card integ${it.pending ? ' pending' : ''}` },
-      el('div', { class: 'card-head' }, el('p', { class: 'card-title' }, it.name), ...(it.pending ? [el('span', { class: 'tag' }, '준비 중')] : [])),
-      el('p', { class: 'muted small' }, it.steps), ...(it.pending ? [] : [actions, st])));
+    if (it.open) {
+      const prompt = agentPrompt(url, it.name);
+      const href = typeof it.open === 'function' ? it.open(prompt) : it.open;
+      // 링크 기본 동작으로 새 탭을 열고, 그사이 프롬프트를 클립보드에 넣습니다(팝업 차단을 피하려고 window.open 대신 a 태그).
+      actions.append(el('a', { class: 'btn primary linkbtn', href, target: '_blank', rel: 'noopener', onclick: () => { copy(prompt, st, `프롬프트를 복사했어요. ${it.name}에 붙여 넣으세요.`); } }, '프롬프트 복사하고 열기'));
+    }
+    if (it.connect) actions.append(el('a', { class: `btn ${it.open ? '' : 'primary '}linkbtn`, href: it.connect.href, ...(it.connect.href.startsWith('https:') ? { target: '_blank', rel: 'noopener' } : {}), onclick: () => { if (!it.connect.noCopy) copy(url, st, 'MCP 주소를 복사해 뒀어요. 열린 화면에 붙여 넣으세요.'); } }, it.connect.cta));
+    if (it.command) actions.append(el('button', { type: 'button', class: 'btn primary', onclick: () => copy(it.command, st, '명령을 복사했어요.') }, '명령 복사'));
+    list.append(el('li', { class: 'card integ' },
+      el('div', { class: 'integ-head' }, logo(it), el('p', { class: 'card-title' }, it.name)),
+      el('p', { class: 'muted small' }, it.steps), actions, st));
   }
 }
 $('#mcp-copy').addEventListener('click', () => copy(state.mcp.url, $('#mcp-status'), '주소를 복사했어요.'));

@@ -109,3 +109,10 @@ body.chatting .tabs { display: none }
 .integrations { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
 .integ .row { flex-wrap: wrap; }
 .integ.pending { opacity: .7; }
+.integ-head { display: flex; align-items: center; gap: 10px; margin-bottom: 4px }
+.integ-head .card-title { margin: 0 }
+.integ-logo { width: 28px; height: 28px; flex: none; border-radius: 8px }
+.integ-logo.letter { display: inline-flex; align-items: center; justify-content: center; color: #fff; font-weight: 700; font-size: 13px }
+.integ .row { flex-direction: column }
+.integ .linkbtn:not(.primary) { color: inherit }
+.l-chatgpt { background: #10A37F } .l-pickle { background: #3D8B4F } .l-vooy { background: #5B4BDB } .l-instinct { background: #1F2937 } .l-vscode { background: #007ACC }
