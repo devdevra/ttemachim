@@ -8,6 +8,8 @@ import { createSchedule } from '../src/assistant/proposals.js';
 import { chatTurn } from '../src/assistant/agent.js';
 import { createProvider } from '../src/ai/index.js';
 import { fourPillars } from '../src/engine/pillars.js';
+import { natalChart } from '../src/engine/chart.js';
+import { personalToday, compatTaste } from '../src/content/today.js';
 import { createMcpHandler } from './mcp.js';
 import { memoryStore } from './store.js';
 import { createAuth, allowAttempt, escapeHtml, page, PAGE_HEADERS } from './auth.js';
@@ -87,6 +89,7 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
       uid,
       schedule,
       history: (await users.read(uid, 'history')) ?? [],
+      profile: await users.read(uid, 'profile'),
       async persist() {
         const { events, proposals } = schedule.snapshot();
         await users.write(uid, 'schedule', { events, proposals });
@@ -108,12 +111,31 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
 
   const publicProvider = () => ({ kind: providerCfg.kind, label: PROVIDER_LABEL[providerCfg.kind] ?? providerCfg.kind, model: provider.model ?? null, effort: provider.effort ?? null });
   const mcpInfo = () => ({ url: `${publicUrl ?? 'http://127.0.0.1:8787'}/mcp`, oauth: !!oauth });
+  /** 저장된 생년월일 입력값(계산 결과는 저장하지 않고 매번 계산) */
+  const birthOf = profile => (profile?.date ? { date: profile.date, time: profile.time ?? undefined, gender: profile.gender ?? undefined, dayRollover: profile.dayRollover ?? 'midnight' } : null);
+  /** 프로필 입력 확인. 틀리면 오류 문장, 맞으면 저장할 값 */
+  function cleanProfile(body) {
+    const date = typeof body.date === 'string' ? body.date : '';
+    const time = body.time == null || body.time === '' ? null : String(body.time);
+    const gender = body.gender === 'male' || body.gender === 'female' ? body.gender : null;
+    const dayRollover = body.dayRollover === 'zi23' ? 'zi23' : 'midnight';
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { error: '생년월일을 YYYY-MM-DD로 넣어 주세요.' };
+    if (time && !/^\d{2}:\d{2}$/.test(time)) return { error: '태어난 시각을 HH:MM으로 넣어 주세요.' };
+    if (date > today()) return { error: '오늘 이후 날짜는 넣을 수 없어요.' };
+    if (body.consent !== true) return { error: '생년월일 사용에 동의해 주세요.' };
+    try { fourPillars({ date, time: time ?? undefined, dayRollover }); } catch (e) { return { error: e instanceof RangeError && /지원 범위/.test(e.message) ? '1900년 2월 5일부터 2100년까지만 계산할 수 있어요.' : '존재하지 않는 날짜나 시각이에요.' }; }
+    return { value: { date, time, gender, dayRollover, consentAt: new Date().toISOString(), calendar: 'solar', clock: 'civil' } };
+  }
+
   const stateOf = (ctx, account) => {
     const t = today();
+    const birth = birthOf(ctx.profile);
     const from = `${t}T00:00:00+09:00`, to = new Date(Date.parse(from) + 14 * 864e5).toISOString();
     return {
       today: todayInfo(t), events: ctx.schedule.listEvents(from, to), pending: ctx.schedule.pending(), provider: publicProvider(), login: !!auth, mcp: mcpInfo(),
-      account: { name: account?.name ?? null, provider: account?.provider ?? 'local', canDelete: !!auth }
+      account: { name: account?.name ?? null, provider: account?.provider ?? 'local', canDelete: !!auth },
+      profile: birth ? { date: birth.date, time: birth.time ?? null, gender: birth.gender ?? null, dayRollover: birth.dayRollover } : null,
+      personal: birth ? personalToday(birth, t) : null
     };
   };
 
@@ -140,6 +162,24 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
         const msg = { auth: '마침이의 AI 연결에 문제가 생겼어요. 잠시 뒤에 다시 시도해 주세요.', rate_limit: 'AI 사용량이 잠시 몰렸어요. 조금 뒤에 다시 시도해 주세요.', network: 'AI 서버에 닿지 않아요. 연결을 확인해 주세요.' }[err.code] ?? '답을 만들지 못했어요. 다시 시도해 주세요.';
         return [502, { error: msg, code: err.code ?? 'unknown' }];
       } finally { await store.del(lock); }
+    },
+    'GET /api/chart': async ctx => {
+      const birth = birthOf(ctx.profile);
+      return birth ? [200, natalChart(birth)] : [404, { error: '생년월일을 먼저 넣어 주세요.' }];
+    },
+    'POST /api/profile': async (ctx, body) => {
+      const r = cleanProfile(body);
+      if (r.error) return [400, { error: r.error }];
+      await users.write(ctx.uid, 'profile', r.value);
+      ctx.profile = r.value;
+      return [200, stateOf(ctx, await users.get(ctx.uid))];
+    },
+    'POST /api/compat': async (ctx, body) => {
+      const birth = birthOf(ctx.profile);
+      if (!birth) return [400, { error: '내 생년월일을 먼저 넣어 주세요.' }];
+      const date = typeof body.date === 'string' ? body.date : '';
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return [400, { error: '상대 생년월일을 YYYY-MM-DD로 넣어 주세요.' }];
+      try { return [200, compatTaste(birth, date)]; } catch { return [400, { error: '계산할 수 없는 날짜예요(1900년 2월 5일 ~ 2100년).' }]; }
     },
     'POST /api/account/delete': async (ctx, body, res) => {
       if (!auth) return [400, { error: '내 컴퓨터 모드에는 계정이 없어요.' }];

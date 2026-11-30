@@ -13,14 +13,20 @@ const when = iso => `${KO.format(new Date(iso))} ${KO_T.format(new Date(iso))}`;
 const el = (tag, attrs = {}, ...kids) => { const n = document.createElement(tag); for (const [k, v] of Object.entries(attrs)) { if (k === 'class') n.className = v; else if (k.startsWith('on')) n.addEventListener(k.slice(2), v); else n.setAttribute(k, v); } for (const k of kids) n.append(k); return n; };
 
 const COLOR_KO = { wood: '청록', fire: '다홍', earth: '황토', metal: '은백', water: '쪽빛' };
+const MOOD_KO = { calm: '평온한', happy: '기쁜', caution: '조심하는', thinking: '생각하는' };
+/** 받침이 있으면 '이', 없으면 '가' */
+const iga = w => { const c = w.charCodeAt(w.length - 1) - 0xAC00; return c >= 0 && c < 11172 && c % 28 ? '이' : '가'; };
+const EL_KO = { wood: '목', fire: '화', earth: '토', metal: '금', water: '수' };
+const EL_HEX = { wood: '#398477', fire: '#D75D47', earth: '#CC943E', metal: '#9AA1AD', water: '#315B9B' };
 let state = null;
 const shown = new Set();
 
 function go(view) {
-  for (const v of ['today', 'chat', 'settings']) $(`#view-${v}`).hidden = v !== view;
+  for (const v of ['today', 'chat', 'saju', 'settings']) $(`#view-${v}`).hidden = v !== view;
   document.querySelectorAll('.tabs button').forEach(b => { if (b.dataset.go === view) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   document.body.classList.toggle('chatting', view === 'chat');
   if (view === 'chat') { renderPendingInLog(); $('#input').focus({ preventScroll: true }); scrollLog(); }
+  if (view === 'saju') renderSaju();
   try { localStorage.setItem('ttemachim:view', view); } catch {}
 }
 
@@ -30,6 +36,29 @@ function renderToday() {
   $('#today-pillar').textContent = `일진 ${t.day}`;
   $('#today-element').textContent = `${t.hanja}\n오늘의 색 ${t.elementKo}(${COLOR_KO[t.element]})`;
   $('#tie').style.background = t.tie;
+  // 나만의 오늘의 결(생년월일이 있으면). 없으면 공통 일진만 보여 주고 생일 넣기 카드를 띄웁니다.
+  const me = state.personal;
+  $('#profile-cta').hidden = !!me; $('#color-card').hidden = !me;
+  $('#today-headline').hidden = !me; $('#today-sub').hidden = !me?.sub;
+  if (me) {
+    $('#today-headline').textContent = me.headline;
+    $('#today-sub').textContent = me.sub ?? '';
+    $('#today-pillar').textContent = `일진 ${t.day} · ${me.theme}의 날`;
+    $('#today-element').textContent = '';
+    $('#hero-img').src = `/assets/moods/machimi-${me.mood}-${me.color.element}.webp`;
+    $('#hero-img').alt = `마침이, ${MOOD_KO[me.mood]} 표정`;
+    $('#tie').hidden = true;
+    $('#color-swatch').style.background = me.color.hex;
+    $('#color-title').textContent = `오늘의 색 ${me.color.name}(${me.color.elementKo})`;
+    $('#color-tip').textContent = `${me.color.tones} 톤을 ${me.color.items}에 써 보세요. 자리의 격식이 먼저예요.`;
+    const w = me.why;
+    $('#why-list').replaceChildren(...[
+      `오늘 일진은 ${w.dayPillar}(${w.dayHanja})예요.`,
+      `내 일간 ${w.dayMaster}에서 보면 ${w.tenGod}의 날이라 주제가 '${me.theme}'예요.`,
+      w.relation && `${w.relation}이에요.`,
+      `${w.colorReason}. 그래서 그 색을 권해요.`
+    ].filter(Boolean).map(x => el('li', {}, x)));
+  } else { $('#hero-img').src = '/assets/machimi.webp'; $('#hero-img').alt = '마침이'; $('#tie').hidden = false; }
   const ev = $('#events'); ev.replaceChildren();
   if (!state.events.length) ev.append(el('li', {}, el('span', { class: 'muted' }, '앞으로 2주 동안 일정이 없어요.')));
   for (const e of state.events) ev.append(el('li', {}, el('time', { datetime: e.start }, when(e.start)), el('span', {}, e.title)));
@@ -169,6 +198,74 @@ $('#delete-go').addEventListener('click', async () => {
   try { await api('/api/account/delete', { confirm: true }); location.href = '/login'; }
   catch (e) { $('#account-status').textContent = e.message; $('#delete-go').disabled = false; }
 });
+// 내 사주: 생년월일 입력과 명식
+let chart = null, editing = false;
+async function renderSaju() {
+  const has = !!state.profile;
+  $('#profile-form').hidden = has && !editing;
+  $('#chart-box').hidden = !has || editing;
+  $('#pf-cancel').hidden = !has;
+  if (!has || editing) { fillForm(); return; }
+  if (!chart) { try { chart = await api('/api/chart'); } catch (e) { $('#chart-summary').textContent = e.message; return; } }
+  const c = chart, dm = c.dayMaster;
+  const most = c.strongest.map(e => EL_KO[e]).join('·'), none = c.missing.map(e => EL_KO[e]).join('·');
+  $('#chart-summary').textContent = `${dm.ko}${EL_KO[dm.element]} 일간, ${most}${iga(most)} 많고 ${none ? `${none}${iga(none)} 없어요` : '오행이 모두 있어요'}`;
+  const p = state.profile;
+  $('#chart-birth').textContent = `${p.date}${p.time ? ` ${p.time}` : ' (시각 모름)'} 양력 기준`;
+  const LABEL = { hour: '시', day: '일', month: '월', year: '년' };
+  $('#pillars').replaceChildren(...c.pillars.map(x => el('div', { class: 'pcol', role: 'row' },
+    el('span', { class: 'plabel', role: 'columnheader' }, `${LABEL[x.key]}주`),
+    el('span', { class: 'pgod', role: 'cell' }, x.stemGod),
+    el('span', { class: `pchar e-${x.stemElement}`, role: 'cell', 'aria-label': `${x.ko[0]} ${EL_KO[x.stemElement]}` }, el('b', {}, x.hanja[0]), el('small', {}, `${x.ko[0]}${EL_KO[x.stemElement]}`)),
+    el('span', { class: `pchar e-${x.branchElement}`, role: 'cell', 'aria-label': `${x.ko[1]} ${EL_KO[x.branchElement]}` }, el('b', {}, x.hanja[1]), el('small', {}, `${x.ko[1]}${EL_KO[x.branchElement]}`)),
+    el('span', { class: 'pgod', role: 'cell' }, x.branchGod),
+    el('span', { class: 'phidden muted', role: 'cell', title: '지장간' }, x.hidden.map(h => h.hanja).join(' ')))));
+  const max = Math.max(...Object.values(c.elements), 1);
+  $('#bars').replaceChildren(...['wood', 'fire', 'earth', 'metal', 'water'].map(e => {
+    const fill = el('span', { class: 'bar-fill' }); fill.style.width = `${(c.elements[e] / max) * 100}%`; fill.style.background = EL_HEX[e];
+    return el('li', {}, el('span', { class: 'bar-label' }, EL_KO[e]), el('span', { class: 'bar' }, fill), el('span', { class: 'bar-n' }, `${c.elements[e]}`));
+  }));
+  const d = c.daeun;
+  $('#daeun-title').hidden = $('#daeun').hidden = !d;
+  $('#daeun-note').textContent = d ? `${d.forward ? '순행' : '역행'}, ${d.start.date.slice(0, 7).replace('-', '년 ')}월부터 시작${d.approximate ? ' (시각을 몰라 정오 기준 근사)' : ''}` : '성별을 넣으면 대운을 볼 수 있어요.';
+  if (d) {
+    const year = Number(state.today.date.slice(0, 4));
+    $('#daeun').replaceChildren(...d.list.map((x, i) => {
+      const now = year >= x.startYear && (i === d.list.length - 1 || year < d.list[i + 1].startYear);
+      return el('li', { class: now ? 'now' : '', ...(now ? { 'aria-current': 'true' } : {}) }, el('b', {}, x.hanja), el('span', {}, x.ko), el('small', {}, `${x.startYear}년~`), el('small', { class: 'muted' }, x.tenGod));
+    }));
+  }
+}
+function fillForm() {
+  const p = state.profile, f = $('#profile-form');
+  $('#profile-form-title').textContent = p ? '내 정보 고치기' : '생년월일 넣기';
+  $('#pf-date').max = state.today.date;
+  if (p) { $('#pf-date').value = p.date; $('#pf-time').value = p.time ?? ''; f.timeKnown.value = p.time ? 'yes' : 'no'; f.gender.value = p.gender ?? ''; $('#pf-consent').checked = true; }
+  $('#pf-time').hidden = f.timeKnown.value === 'no';
+}
+$('#profile-form').addEventListener('change', e => { if (e.target.name === 'timeKnown') $('#pf-time').hidden = e.target.value === 'no'; });
+$('#profile-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const f = e.target, st = $('#pf-status');
+  st.className = 'status';
+  if (!$('#pf-date').value) { st.textContent = '생년월일을 넣어 주세요.'; st.className = 'status bad'; $('#pf-date').focus(); return; }
+  if (f.timeKnown.value === 'yes' && !$('#pf-time').value) { st.textContent = '태어난 시각을 넣거나 "몰라요"를 골라 주세요.'; st.className = 'status bad'; $('#pf-time').focus(); return; }
+  if (!$('#pf-consent').checked) { st.textContent = '동의에 체크해 주세요.'; st.className = 'status bad'; $('#pf-consent').focus(); return; }
+  try {
+    state = await api('/api/profile', { date: $('#pf-date').value, time: f.timeKnown.value === 'yes' ? $('#pf-time').value : null, gender: f.gender.value || null, consent: true });
+    chart = null; editing = false; st.textContent = '';
+    renderToday(); await renderSaju();
+  } catch (err) { st.textContent = err.message; st.className = 'status bad'; }
+});
+$('#profile-edit').addEventListener('click', () => { editing = true; renderSaju(); $('#pf-date').focus(); });
+$('#pf-cancel').addEventListener('click', () => { editing = false; renderSaju(); });
+$('#compat-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const out = $('#compat-line');
+  try { const r = await api('/api/compat', { date: $('#compat-date').value }); out.replaceChildren(el('span', {}, r.line), el('small', { class: 'muted' }, r.note)); }
+  catch (err) { out.textContent = err.message; }
+});
+
 $('#mcp-copy').addEventListener('click', () => copy(state.mcp.url, $('#mcp-status'), '주소를 복사했어요.'));
 async function refresh() { state = await api('/api/state'); renderToday(); renderMcp(); }
 

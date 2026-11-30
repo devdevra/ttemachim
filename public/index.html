@@ -21,11 +21,23 @@
         </div>
       </header>
       <div class="hero">
-        <div class="hero-char"><img src="/assets/machimi.webp" alt="마침이" width="120" height="120"><span class="tie" id="tie" aria-hidden="true"></span></div>
+        <div class="hero-char"><img id="hero-img" src="/assets/machimi.webp" alt="마침이" width="120" height="120"><span class="tie" id="tie" aria-hidden="true"></span></div>
         <div class="hero-text">
+          <p class="headline" id="today-headline" hidden></p>
+          <p class="sub" id="today-sub" hidden></p>
           <p class="pillar" id="today-pillar"></p>
           <p class="muted" id="today-element"></p>
         </div>
+      </div>
+      <div class="card color-card" id="color-card" hidden>
+        <div class="color-head"><span class="swatch" id="color-swatch" aria-hidden="true"></span><p class="card-title" id="color-title"></p></div>
+        <p class="small" id="color-tip"></p>
+        <details class="why"><summary>왜 이렇게 나왔나요?</summary><ul class="why-list" id="why-list"></ul><p class="muted small">명리 규칙으로 계산한 참고 정보예요.</p></details>
+      </div>
+      <div class="card" id="profile-cta" hidden>
+        <p class="card-title">내 생일을 넣으면 나만의 오늘을 알려 드려요</p>
+        <p class="muted small">생년월일만 있으면 돼요. 30초면 끝나요.</p>
+        <button type="button" class="btn primary" data-go="saju">생일 넣기</button>
       </div>
       <div class="card" id="pending-today" hidden>
         <p class="card-title">승인을 기다리는 일정</p>
@@ -54,6 +66,50 @@
         <input id="input" type="text" autocomplete="off" placeholder="마침이에게 말하기" maxlength="2000">
         <button type="submit" class="send" aria-label="보내기"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
       </form>
+    </section>
+
+    <!-- 내 사주 -->
+    <section id="view-saju" class="view" aria-labelledby="saju-title" hidden>
+      <header class="top"><div><h1 id="saju-title">내 사주</h1><p class="muted small" id="saju-sub">생년월일로 계산한 명식이에요</p></div></header>
+
+      <form class="card profile-form" id="profile-form" hidden novalidate>
+        <p class="card-title" id="profile-form-title">생년월일 넣기</p>
+        <label for="pf-date">생년월일 (양력)</label>
+        <input id="pf-date" name="date" type="date" min="1900-02-05" required>
+        <p class="muted small">음력 생일은 곧 지원해요.</p>
+        <fieldset class="seg">
+          <legend>태어난 시각</legend>
+          <label class="seg-opt"><input type="radio" name="timeKnown" value="yes" checked> 알아요</label>
+          <label class="seg-opt"><input type="radio" name="timeKnown" value="no"> 몰라요</label>
+        </fieldset>
+        <input id="pf-time" name="time" type="time" aria-label="태어난 시각">
+        <fieldset class="seg">
+          <legend>성별 <span class="muted small">(대운 방향 계산에만 써요, 선택)</span></legend>
+          <label class="seg-opt"><input type="radio" name="gender" value="female"> 여성</label>
+          <label class="seg-opt"><input type="radio" name="gender" value="male"> 남성</label>
+          <label class="seg-opt"><input type="radio" name="gender" value="" checked> 안 함</label>
+        </fieldset>
+        <label class="check"><input type="checkbox" id="pf-consent"> 생년월일시를 명식 계산에만 쓰고, 탈퇴하면 지워요. 동의해요.</label>
+        <div class="row"><button type="button" class="btn ghost" id="pf-cancel" hidden>취소</button><button type="submit" class="btn primary">저장하고 보기</button></div>
+        <p class="status" id="pf-status" role="status"></p>
+      </form>
+
+      <div id="chart-box" hidden>
+        <div class="card"><p class="card-title" id="chart-summary"></p><p class="muted small" id="chart-birth"></p></div>
+        <div class="pillars" id="pillars" role="table" aria-label="네 기둥"></div>
+        <h2>오행 분포</h2>
+        <ul class="bars" id="bars"></ul>
+        <h2 id="daeun-title">대운</h2>
+        <p class="muted small" id="daeun-note"></p>
+        <ol class="daeun" id="daeun"></ol>
+        <div class="card">
+          <p class="card-title">궁합 맛보기</p>
+          <p class="muted small">상대 생년월일만 넣어요. 저장하지 않아요.</p>
+          <form class="row" id="compat-form"><label for="compat-date" class="sr">상대 생년월일</label><input id="compat-date" type="date" min="1900-02-05" required><button type="submit" class="btn primary">보기</button></form>
+          <p class="compat-line" id="compat-line" role="status"></p>
+        </div>
+        <button type="button" class="btn ghost" id="profile-edit">내 정보 고치기</button>
+      </div>
     </section>
 
     <!-- 연동 -->
@@ -86,6 +142,7 @@
   <nav class="tabs" aria-label="화면">
     <button type="button" data-go="today" aria-current="page">오늘</button>
     <button type="button" data-go="chat">대화<span class="badge" id="badge" hidden></span></button>
+    <button type="button" data-go="saju">내 사주</button>
     <button type="button" data-go="settings">연동</button>
   </nav>
 </div>
