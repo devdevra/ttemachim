@@ -23,7 +23,8 @@ export function createOpenAICompatibleProvider({ preset = 'custom', baseUrl, api
     id: preset,
     model,
     effort: PRESETS[preset]?.reasoning ? effort : null,
-    async complete({ system, messages, tools = [] }) {
+    async complete({ system: fixed, context, messages, tools = [] }) {
+      const system = [fixed, context].filter(Boolean).join('\n\n');
       const body = {
         model,
         messages: toOpenAIMessages(system, messages),

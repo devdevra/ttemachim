@@ -215,7 +215,7 @@ test('앱 로그인: API는 401, 비밀번호로 들어가면 세션 쿠키, 시
   } finally { await s.close(); }
 });
 
-test('배포 저장소: Redis 명령 형식, 일정과 암호화된 키가 요청 사이에 이어진다', async () => {
+test('배포 저장소: Redis 명령 형식, 일정이 요청 사이에 이어진다', async () => {
   // Upstash REST를 흉내 내는 가짜 서버(명령 배열 -> {result})
   const data = new Map(); const seen = [];
   const fake = async (url, init) => {
@@ -232,16 +232,16 @@ test('배포 저장소: Redis 명령 형식, 일정과 암호화된 키가 요�
     const login = await fetch(`${s.base}/login`, form({ password: PW }));
     const cookie = login.headers.get('set-cookie').split(';')[0];
     const call = (path, body) => fetch(`${s.base}${path}`, { method: 'POST', headers: { cookie, 'content-type': 'application/json', 'x-ttemachim': '1' }, body: JSON.stringify(body) });
-    assert.equal((await call('/api/settings/provider', { kind: 'claude', apiKey: 'sk-ant-secret-9x7q' })).status, 200);
+    const chat = await (await call('/api/chat', { text: '안녕' })).json();
+    assert.equal(chat.reply, '네');
     const doc = JSON.parse(data.get('tm:state'));
-    assert.ok(!JSON.stringify(doc).includes('sk-ant-secret'), '저장소에는 키가 평문으로 없다');
-    assert.equal(createCipher(SECRET).decrypt(doc.provider).apiKey, 'sk-ant-secret-9x7q');
-    // 다른 인스턴스(새 앱)가 같은 저장소에서 이어받는다
+    assert.deepEqual(Object.keys(doc).sort(), ['history', 'schedule']);
+    // 다른 인스턴스(새 앱)가 같은 저장소에서 대화 기록을 이어받는다
     const s2 = await start({ store, providerFactory: fakeProvider });
     try {
+      await s2.app.load();
       const st = await (await fetch(`${s2.base}/api/state`, { headers: { cookie } })).json();
-      assert.equal(st.provider.kind, 'claude');
-      assert.equal(st.provider.key, '····9x7q');
+      assert.equal(st.provider.kind, 'demo');
     } finally { await s2.close(); }
     assert.ok(seen.includes('INCR') && seen.includes('SET') && seen.includes('GET'));
   } finally { await s.close(); }

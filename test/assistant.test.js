@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createSchedule } from '../src/assistant/proposals.js';
 import { chatTurn, TOOLS, runTool } from '../src/assistant/agent.js';
 import { createProvider, maskKey } from '../src/ai/index.js';
-import { toClaudeMessages } from '../src/ai/claude.js';
+import { toClaudeMessages, SERVICE_MODEL } from '../src/ai/claude.js';
 
 const busy = { id: 'e1', title: '내부 회의', start: '2026-12-03T05:00:00.000Z', end: '2026-12-03T06:00:00.000Z' };
 
@@ -94,6 +94,18 @@ test('Claude 어댑터: 요청 형식, 원본 content 보존, 거절 처리', as
   assert.deepEqual(next[2].content[0], { type: 'tool_result', tool_use_id: 'tu1', content: '{"day":"기유"}' });
   const refuse = createProvider({ kind: 'claude', client: { beta: { messages: { create: async () => ({ stop_reason: 'refusal', content: [], usage: {} }) } } } });
   assert.equal((await refuse.complete({ system: 's', messages: [{ role: 'user', text: 'x' }] })).stop, 'refusal');
+});
+
+test('Claude 어댑터: Haiku 5.5는 대체 모델 없이 보내고, 고정 지시문만 캐시한다', async () => {
+  let sent;
+  const client = { beta: { messages: { create: async req => { sent = req; return { stop_reason: 'end_turn', content: [{ type: 'text', text: '네' }], usage: {} }; } } } };
+  const p = createProvider({ kind: 'claude', model: SERVICE_MODEL, client });
+  await p.complete({ system: '고정 지시', context: '오늘은 2026-12-01', messages: [{ role: 'user', text: 'hi' }], tools: TOOLS });
+  assert.equal(sent.model, 'claude-haiku-5-5');
+  assert.equal(sent.fallbacks, undefined);
+  assert.equal(sent.betas, undefined);
+  assert.deepEqual(sent.output_config, { effort: 'medium' });
+  assert.deepEqual(sent.system, [{ type: 'text', text: '고정 지시', cache_control: { type: 'ephemeral' } }, { type: 'text', text: '오늘은 2026-12-01' }]);
 });
 
 test('키는 끝 4자리만 보인다', () => { assert.equal(maskKey('sk-ant-abcdef4f2a'), '····4f2a'); assert.equal(maskKey(''), '····'); });

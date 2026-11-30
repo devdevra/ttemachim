@@ -2,6 +2,10 @@
 import Anthropic from '@anthropic-ai/sdk';
 
 export const CLAUDE_DEFAULT_MODEL = 'claude-sonnet-5-5';
+/** 서비스 기본 모델. 비용 계산(2026-11-30) 뒤 제이크가 정했습니다. */
+export const SERVICE_MODEL = 'claude-haiku-5-5';
+// 서버 쪽 대체 모델(fallbacks)은 Haiku 5.5에서 지원하지 않아 그 외 모델에만 보냅니다.
+const supportsFallback = model => !/^claude-haiku/.test(model);
 export const DEFAULT_EFFORT = 'medium';
 
 /**
@@ -18,17 +22,20 @@ export function createClaudeProvider({ apiKey, model = CLAUDE_DEFAULT_MODEL, eff
     model,
     effort,
     /** 한 번의 모델 호출. messages는 때마침 공통 형식(src/ai/messages.js)입니다. */
-    async complete({ system, messages, tools = [] }) {
+    async complete({ system, context, messages, tools = [] }) {
+      // 도구 목록과 고정 지시문까지 캐시합니다(cache_control). 날짜처럼 바뀌는 내용은 그 뒤에 둡니다.
+      const sys = [];
+      if (system) sys.push({ type: 'text', text: system, cache_control: { type: 'ephemeral' } });
+      if (context) sys.push({ type: 'text', text: context });
       let res;
       try {
         res = await sdk.beta.messages.create({
           model,
           max_tokens: 16000,
-          betas: ['server-side-fallback-2026-07-01'],
-          fallbacks: 'default', // 안전 분류기가 거절하면 서버가 대체 모델로 다시 실행합니다.
+          ...(supportsFallback(model) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } : {}), // 안전 분류기가 거절하면 서버가 대체 모델로 다시 실행합니다.
           thinking: { type: 'adaptive' },
           output_config: { effort },
-          system,
+          system: sys,
           tools: tools.map(t => ({ name: t.name, description: t.description, input_schema: t.parameters, strict: true })),
           messages: toClaudeMessages(messages)
         });

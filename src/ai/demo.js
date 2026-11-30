@@ -32,8 +32,8 @@ export function createDemoProvider({ slots = ['10:00', '14:00', '16:00'] } = {})
   return {
     id: 'demo',
     model: '체험 모드',
-    async complete({ system, messages }) {
-      const today = /오늘은 (\d{4}-\d{2}-\d{2})/.exec(system ?? '')?.[1];
+    async complete({ system, context, messages }) {
+      const today = /오늘은 (\d{4}-\d{2}-\d{2})/.exec(`${system ?? ''}\n${context ?? ''}`)?.[1];
       const text = lastUserText(messages);
       const turn = lastTurn(messages);
       const results = turn.filter(m => m.role === 'tool').flatMap(m => m.results);

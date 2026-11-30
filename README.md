@@ -6,13 +6,13 @@
 
 | 위치 | 내용 |
 |---|---|
-| `server/` | 웹 서버(의존성 없음). 대화, 승인, AI 연결 설정 API와 화면 제공. |
+| `server/` | 웹 서버(의존성 없음). 대화, 승인 API와 화면 제공. |
 | `server/mcp.js` | MCP 서버(`/mcp`, Streamable HTTP). Claude 같은 AI 앱에서 때마침 일정을 다룹니다. |
 | `server/oauth.js` | MCP용 OAuth 2.1 권한 서버(메타데이터, 동적 등록, PKCE, 토큰 교체). |
 | `server/auth.js` | 주인 비밀번호 로그인, 세션 쿠키, 키 암호화. |
 | `server/store.js` | 저장소. 내 컴퓨터는 메모리와 파일, 배포는 Upstash Redis. |
 | `api/index.js`, `vercel.json` | Vercel 배포 입구. |
-| `public/` | 화면: 오늘, 마침이 대화와 승인 카드, AI 연결. |
+| `public/` | 화면: 오늘, 마침이 대화와 승인 카드, 연동(MCP 연결 버튼). |
 | `src/engine/` | 계산 엔진 v4. 연주·월주·일주·시주, 1900-02-05부터 2100-12-31까지. |
 | `src/ai/` | 모델 연결. 체험 모드(키 없음), Claude(공식 SDK), OpenAI 호환 주소(OpenAI, Gemini, OpenRouter, 직접 추가). |
 | `src/assistant/` | 비서 루프와 제안 → 승인 → 적용 규칙. |
@@ -29,9 +29,9 @@ npm test
 npm start          # http://127.0.0.1:8787
 ```
 
-처음에는 체험 모드로 켜집니다. "다음 주에 김 대표님이랑 미팅 잡아 줘"처럼 말하면 승인 카드가 뜨고, 고른 시간만 일정에 들어갑니다. AI 연결 화면에서 Claude나 다른 모델의 API 키를 넣으면 자유롭게 대화할 수 있습니다.
+처음에는 체험 모드로 켜집니다. "다음 주에 김 대표님이랑 미팅 잡아 줘"처럼 말하면 승인 카드가 뜨고, 고른 시간만 일정에 들어갑니다. 서버에 `ANTHROPIC_API_KEY`를 넣고 켜면 마침이가 Claude Haiku 5.5로 자유롭게 대화합니다.
 
-- 일정과 제안은 `.data/state.json`에 저장됩니다(`TTEMACHIM_DATA`로 위치 변경). 내 컴퓨터에서는 API 키를 메모리에만 두고 파일에 쓰지 않습니다(배포판은 암호화해서 Redis에 둡니다).
+- 일정과 제안은 `.data/state.json`에 저장됩니다(`TTEMACHIM_DATA`로 위치 변경). AI 키는 환경 변수로만 받고 저장하지 않습니다.
 - `TTEMACHIM_TODAY=2026-11-29`로 날짜를 고정할 수 있습니다(시연·테스트용).
 - 기본으로 `127.0.0.1`에만 열립니다. `TTEMACHIM_OWNER_PASSWORD`를 설정하지 않았다면 `HOST`를 바꿔 외부에 열지 마세요.
 
@@ -81,10 +81,12 @@ MCP 인증 규격(modelcontextprotocol.io, 2026-07-28판)과 Claude 커넥터 �
 | 이름 | 값 |
 |---|---|
 | `TTEMACHIM_OWNER_PASSWORD` | 로그인 비밀번호. 저장소가 Redis면 필수 |
-| `TTEMACHIM_SECRET` | 32자 이상 무작위 문자열(`openssl rand -base64 48`). 세션 서명과 AI 키 암호화에 씀. 바꾸면 모두 로그아웃되고 AI 키를 다시 넣어야 함 |
+| `TTEMACHIM_SECRET` | 32자 이상 무작위 문자열(`openssl rand -base64 48`). 세션 서명에 씀. 바꾸면 모두 로그아웃됨 |
+| `ANTHROPIC_API_KEY` | 서비스 AI(운영자 키). 없으면 체험 모드 |
+| `TTEMACHIM_AI_MODEL` | 선택. 기본 `claude-haiku-5-5` |
 | `TTEMACHIM_PUBLIC_URL` | 예: `https://ttemachim.vercel.app`. 커넥터 주소의 기준이라 고정 도메인을 쓰세요. 없으면 `VERCEL_PROJECT_PRODUCTION_URL`을 씀 |
 
-4. 배포 후 `<공개 주소>/login`에서 들어가고, AI 연결 화면의 "내 AI 앱에서 때마침 쓰기" 주소를 Claude(설정 > 커넥터 > 커스텀 커넥터 추가)나 ChatGPT(개발자 모드)에 넣습니다.
+4. 배포 후 `<공개 주소>/login`에서 들어가고, 연동 화면에서 쓰는 앱(ChatGPT, Claude, Cursor, VS Code, Claude Code)의 버튼을 누릅니다.
 
 주의: Vercel 배포 보호(Deployment Protection)가 켜진 미리보기 주소는 Claude 서버가 들어올 수 없습니다. 커넥터는 프로덕션 주소로 연결하세요. 지금 구조는 주인 한 사람용이라 두 곳에서 동시에 고치면 나중 저장이 이깁니다.
 
@@ -92,22 +94,22 @@ MCP 인증 규격(modelcontextprotocol.io, 2026-07-28판)과 Claude 커넥터 �
 
 모델이 쓸 수 있는 도구는 `list_events`, `get_day_pillars`, `propose_event` 세 가지뿐입니다. 일정 추가는 사용자가 승인 카드에서 고를 때만 일어나고(`schedule.approve`), 이 동작은 모델에게 열려 있지 않습니다.
 
-## 모델 연결
+## 서비스 AI
 
-`createProvider({ kind, apiKey, model, effort, baseUrl })`. 키는 서버에서만 다루고, 화면에는 끝 4자리만 보여 줍니다(`maskKey`).
+마침이는 운영자 키로 **Claude Haiku 5.5**(`claude-haiku-5-5`, 생각 깊이 medium)를 씁니다. 사용자가 AI를 따로 연결하지 않습니다. 고정 지시문과 도구 목록은 프롬프트 캐시(`cache_control`)로 다시 쓰고, 날짜처럼 바뀌는 내용은 그 뒤에 붙입니다. Haiku 5.5는 서버 쪽 대체 모델(`fallbacks`)을 지원하지 않아 Sonnet·Opus일 때만 보냅니다. `src/ai/`의 다른 어댑터(OpenAI, OpenAI 호환)는 나중 비교용으로 남겨 두었습니다.
 
-| 연결 | 로그인 | 기본 모델 | 생각 깊이(effort) 기본값 |
-|---|---|---|---|
-| `claude` | API 키 | `claude-sonnet-5-5` | `medium` |
-| `openai` (Responses API) | API 키 | `gpt-6.1-terra` | `medium` |
-| `openrouter` | **OAuth(PKCE)** 또는 API 키 | `openai/gpt-6.1-terra` | `medium` |
-| `gemini`, `custom` | API 키 | 직접 입력 | 없음 |
+## 연동 (내 AI 앱에서 때마침 쓰기)
 
-OAuth 로그인 현황(2026-11-30 확인):
+| 앱 | 연결 방법 (2026-11-30 공식 문서 기준) |
+|---|---|
+| ChatGPT | chatgpt.com/plugins > + > Add custom MCP server, 인증 OAuth (help.openai.com/en/articles/12584461) |
+| Claude | claude.ai/customize/connectors > + Add > 커스텀 커넥터 (support.claude.com/en/articles/11175166) |
+| Cursor | 설치 링크 `cursor://anysphere.cursor-deeplink/mcp/install` (cursor.com/docs/mcp/install-links) |
+| VS Code | 설치 링크 `vscode:mcp/install` (code.visualstudio.com/api/extension-guides/ai/mcp) |
+| Claude Code | `claude mcp add --transport http ttemachim <주소>` |
+| 피클, Instinct | 바깥 MCP 서버 연결 방법이 공개되지 않아 준비 중으로 표시 |
 
-- **OpenRouter**: 공식 OAuth PKCE로 사용자 소유 키를 받습니다. `/oauth/openrouter/start`에서 시작하고, 배포할 때는 `TTEMACHIM_PUBLIC_URL`에 공개 주소를 넣어야 합니다. 근거: openrouter.ai/docs/guides/overview/auth/oauth
-- **ChatGPT 계정(Sign in with ChatGPT)**: OpenAI가 승인한 파트너만 쓸 수 있고 Plus·Pro 요금제만 사용량을 나눠 줍니다. 상용 서비스는 관심 신청서로 신청해야 합니다. 근거: help.openai.com/en/articles/20001542
-- **Claude 계정**: 제3자 앱에서 Claude.ai 로그인을 제공하거나 구독 자격으로 요청을 대신 보내는 것이 금지돼 있습니다. API 키를 써야 합니다. 근거: code.claude.com/docs/en/legal-and-compliance
+ChatGPT와 Claude는 주소를 미리 채워 주는 링크가 없어서, 버튼을 누르면 설정 화면을 열고 MCP 주소를 클립보드에 복사합니다.
 
 ## 라이선스 주의
 

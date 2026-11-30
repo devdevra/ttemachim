@@ -14,14 +14,6 @@ const el = (tag, attrs = {}, ...kids) => { const n = document.createElement(tag)
 
 const COLOR_KO = { wood: '청록', fire: '다홍', earth: '황토', metal: '은백', water: '쪽빛' };
 let state = null;
-let selectedKind = null;
-let selectedEffort = null;
-const EFFORT_KO = { low: '얕게', medium: '보통', high: '깊게', xhigh: '더 깊게', max: '최대' };
-const KIND_NOTE = {
-  claude: 'Anthropic은 다른 앱에서 Claude 계정으로 직접 로그인하는 걸 막아 두었어요. 대신 OpenRouter 계정으로 로그인하면 키를 복사하지 않고 같은 Claude Sonnet 5.5를 쓸 수 있어요. 요금은 OpenRouter 크레딧에서 나가요.',
-  openai: 'ChatGPT 계정 로그인은 OpenAI 승인을 받은 앱만 쓸 수 있어요. 대신 OpenRouter 계정으로 로그인하면 키를 복사하지 않고 같은 GPT-6.1 Terra를 쓸 수 있어요. 요금은 OpenRouter 크레딧에서 나가요.',
-  openrouter: 'OpenRouter 계정으로 로그인하면 키를 따로 복사하지 않아도 돼요. 요금은 내 OpenRouter 크레딧에서 나가고, 로그인 화면에서 사용 한도를 정할 수 있어요.'
-};
 const shown = new Set();
 
 function go(view) {
@@ -44,7 +36,7 @@ function renderToday() {
   const n = state.pending.length;
   $('#pending-today').hidden = !n; $('#pending-count').textContent = `${n}건이 승인을 기다려요.`;
   $('#badge').hidden = !n; $('#badge').textContent = String(n);
-  $('#provider-chip').textContent = state.provider.kind === 'demo' ? '체험 모드' : `${state.provider.label} 연결됨`;
+  $('#provider-chip').textContent = state.provider.kind === 'demo' ? '체험 모드' : 'Claude Haiku';
 }
 
 function scrollLog() { const l = $('#log'); l.scrollTop = l.scrollHeight; }
@@ -98,73 +90,51 @@ async function say(text) {
   finally { send.disabled = false; }
 }
 
-function renderSettings() {
-  const box = $('#kinds'); box.replaceChildren();
-  selectedKind ??= state.provider.via ?? state.provider.kind;
-  for (const k of state.kinds) {
-    const on = state.provider.via ? state.provider.via === k.kind : state.provider.kind === k.kind;
-    const how = state.provider.auth === 'oauth' ? (state.provider.via ? 'OpenRouter 계정 로그인' : '계정 로그인') : `키 ${state.provider.key}`;
-    const sub = k.kind === 'demo' ? '키 없이 화면과 승인 흐름 체험'
-      : on && state.provider.key ? `${state.provider.model ?? ''} · ${how}`
-      : k.kind === 'claude' || k.kind === 'openai' ? '계정 로그인(OpenRouter) 또는 API 키'
-      : k.auth.includes('oauth') ? '계정 로그인 또는 API 키'
-      : k.kind === 'custom' ? 'OpenAI 호환 주소와 키' : `API 키로 연결${k.defaultModel ? ` · 기본 ${k.defaultModel}` : ''}`;
-    box.append(el('button', { type: 'button', class: 'opt', role: 'radio', 'aria-checked': String(selectedKind === k.kind), onclick: () => { selectedKind = k.kind; selectedEffort = null; renderSettings(); } },
-      el('b', {}, `${k.label}${on ? ' · 사용 중' : ''}`), el('span', {}, sub)));
-  }
-  const kind = state.kinds.find(k => k.kind === selectedKind);
-  const isDemo = selectedKind === 'demo', sameAsNow = selectedKind === state.provider.kind;
-  $('#oauth-box').hidden = !kind?.auth.includes('oauth');
-  $('#oauth-help').textContent = KIND_NOTE[selectedKind] ?? '';
-  const via = selectedKind === 'claude' || selectedKind === 'openai';
-  $('#oauth-title').textContent = via ? `${kind.label} 계정 대신 OpenRouter로 로그인` : '계정으로 로그인';
-  $('#oauth-btn').textContent = via ? `OpenRouter로 로그인하고 ${kind.label} 쓰기` : 'OpenRouter로 로그인';
-  $('#oauth-btn').href = via ? `/oauth/openrouter/start?via=${selectedKind}` : '/oauth/openrouter/start';
-  $('#oauth-sub').hidden = !via;
-  $('#f-key').hidden = isDemo; $('#f-model').hidden = isDemo; $('#f-baseurl').hidden = selectedKind !== 'custom';
-  $('#f-key label').textContent = kind?.auth.includes('oauth') ? 'API 키 (로그인 대신 쓸 때)' : 'API 키';
-  $('#key-now').textContent = sameAsNow && state.provider.key ? (state.provider.auth === 'oauth' ? '지금은 계정 로그인으로 연결돼 있어요. 비워 두면 그대로 씁니다.' : `지금 키: ${state.provider.key} (비워 두면 그대로 씁니다)`) : '';
-  const model = $('#model');
-  if (!model.dataset.kind || model.dataset.kind !== selectedKind) { model.value = sameAsNow ? (state.provider.model ?? '') : (kind?.defaultModel ?? ''); model.dataset.kind = selectedKind; }
-  model.placeholder = selectedKind === 'openrouter' ? '예: 공급자/모델 이름' : '사용할 모델 이름';
-  // 생각 깊이
-  $('#f-effort').hidden = !kind?.efforts;
-  if (kind?.efforts) {
-    selectedEffort ??= sameAsNow && state.provider.effort ? state.provider.effort : kind.defaultEffort;
-    const seg = $('#effort'); seg.replaceChildren();
-    for (const e of kind.efforts) seg.append(el('button', { type: 'button', role: 'radio', 'aria-checked': String(selectedEffort === e), onclick: () => { selectedEffort = e; renderSettings(); } }, EFFORT_KO[e] ?? e));
-  }
-  $('#kind-help').textContent = isDemo ? '체험 모드는 정해진 말만 알아듣습니다.' : kind?.auth.includes('oauth') ? '' : (KIND_NOTE[selectedKind] ?? '');
-  const o = state.oauth;
-  if (o && Date.now() - o.at < 60000 && !$('#oauth-status').dataset.shown) { $('#oauth-status').textContent = o.message; $('#oauth-status').className = `status ${o.ok ? 'good' : 'bad'}`; $('#oauth-status').dataset.shown = '1'; }
-}
-
+// 연동할 앱. 연결 방법은 각 앱의 공식 문서 기준(2026-11-30 확인).
+//  ChatGPT: help.openai.com/en/articles/12584461  ·  Claude: support.claude.com/en/articles/11175166
+//  Cursor: cursor.com/docs/mcp/install-links  ·  VS Code: code.visualstudio.com/api/extension-guides/ai/mcp
+const b64 = s => btoa(String.fromCharCode(...new TextEncoder().encode(s)));
+const INTEGRATIONS = url => [
+  { id: 'chatgpt', name: 'ChatGPT', href: 'https://chatgpt.com/plugins', cta: 'ChatGPT 플러그인 열기', copy: true,
+    steps: '+ 버튼 > Add custom MCP server를 누르고, 이름은 때마침, 주소는 위 MCP 주소, 인증은 OAuth로 고른 뒤 Create as a plugin을 누르세요. 웹에서만 됩니다.' },
+  { id: 'claude', name: 'Claude', href: 'https://claude.ai/customize/connectors', cta: 'Claude 커넥터 열기', copy: true,
+    steps: '+ Add > 커스텀 커넥터를 고르고, 이름은 때마침, 주소는 위 MCP 주소를 넣은 뒤 Add를 누르세요. 무료 플랜은 커스텀 커넥터를 1개까지 쓸 수 있어요.' },
+  { id: 'cursor', name: 'Cursor', href: `cursor://anysphere.cursor-deeplink/mcp/install?name=ttemachim&config=${encodeURIComponent(b64(JSON.stringify({ url })))}`, cta: 'Cursor에 설치',
+    steps: 'Cursor가 설치된 컴퓨터에서 누르면 설치 화면이 열려요.' },
+  { id: 'vscode', name: 'VS Code', href: `vscode:mcp/install?${encodeURIComponent(JSON.stringify({ name: 'ttemachim', type: 'http', url }))}`, cta: 'VS Code에 설치',
+    steps: '누르면 VS Code가 열리고, 확인을 누르기 전에는 설치되지 않아요.' },
+  { id: 'claude-code', name: 'Claude Code', command: `claude mcp add --transport http ttemachim ${url}`, cta: '명령 복사',
+    steps: '터미널에 붙여 넣으세요.' },
+  { id: 'pickle', name: '피클', pending: true, steps: '피클은 아직 바깥 MCP 서버 연결 방법을 공개하지 않았어요. 열리면 바로 버튼을 달게요.' },
+  { id: 'instinct', name: 'Instinct', pending: true, steps: 'Instinct도 아직 MCP 연결 방법이 공개되지 않았어요.' }
+];
+const copy = async (text, st, ok) => {
+  try { await navigator.clipboard.writeText(text); st.textContent = ok; }
+  catch { st.textContent = '복사하지 못했어요. 길게 눌러 복사해 주세요.'; }
+};
 function renderMcp() {
-  $('#mcp-url').textContent = state.mcp.url;
+  const url = state.mcp.url;
+  $('#mcp-url').textContent = url;
   $('#mcp-help').textContent = state.mcp.oauth
-    ? 'Claude(설정 > 커넥터 > 커스텀 커넥터 추가)나 ChatGPT(개발자 모드 > 앱 만들기)에 아래 주소를 넣으세요. 연결할 때 때마침 비밀번호로 한 번 허용하면, 그 앱이 일정을 보고 후보를 올려요. 추가는 여기서 승인할 때만 됩니다.'
-    : '내 컴퓨터의 Claude Code에서 claude mcp add --transport http ttemachim 뒤에 아래 주소를 붙여 연결하세요. claude.ai나 ChatGPT에서 쓰려면 배포판(비밀번호 로그인)이 필요해요.';
+    ? '아래 앱에 이 주소를 연결하면, 그 앱 안에서 때마침 일정과 일진을 보고 일정 후보를 올릴 수 있어요. 처음 연결할 때 때마침 비밀번호로 한 번 허용합니다.'
+    : '지금은 내 컴퓨터 모드예요. Claude Code·Cursor·VS Code에서만 연결되고, ChatGPT·Claude 웹은 배포판 주소가 필요해요.';
   $('#logout-form').hidden = !state.login;
-  $('#key-note').textContent = state.keysStored
-    ? '키는 암호화해서 보관하고, 화면에는 끝 4자리만 보여 드려요. 어떤 AI를 쓰든 일정은 승인한 뒤에만 바뀝니다.'
-    : '키는 이 서버의 메모리에만 두고, 화면에는 끝 4자리만 보여 드려요. 서버를 다시 켜면 다시 넣어야 합니다. 어떤 AI를 쓰든 일정은 승인한 뒤에만 바뀝니다.';
+  const list = $('#integrations'); list.replaceChildren();
+  for (const it of INTEGRATIONS(url)) {
+    const st = el('p', { class: 'status', role: 'status' });
+    const actions = el('div', { class: 'row' });
+    if (it.href) actions.append(el('a', { class: 'btn primary linkbtn', href: it.href, ...(it.href.startsWith('https:') ? { target: '_blank', rel: 'noopener' } : {}), onclick: () => { if (it.copy) copy(url, st, 'MCP 주소를 복사해 뒀어요. 열린 화면에 붙여 넣으세요.'); } }, it.cta));
+    if (it.command) actions.append(el('button', { type: 'button', class: 'btn primary', onclick: () => copy(it.command, st, '명령을 복사했어요.') }, it.cta));
+    if (it.copy) actions.append(el('button', { type: 'button', class: 'btn', onclick: () => copy(url, st, '주소를 복사했어요.') }, '주소 복사'));
+    list.append(el('li', { class: `card integ${it.pending ? ' pending' : ''}` },
+      el('div', { class: 'card-head' }, el('p', { class: 'card-title' }, it.name), ...(it.pending ? [el('span', { class: 'tag' }, '준비 중')] : [])),
+      el('p', { class: 'muted small' }, it.steps), ...(it.pending ? [] : [actions, st])));
+  }
 }
-$('#mcp-copy').addEventListener('click', async () => {
-  try { await navigator.clipboard.writeText(state.mcp.url); $('#mcp-status').textContent = '주소를 복사했어요.'; }
-  catch { $('#mcp-status').textContent = '복사하지 못했어요. 주소를 길게 눌러 복사해 주세요.'; }
-});
-async function refresh() { state = await api('/api/state'); renderToday(); renderSettings(); renderMcp(); }
+$('#mcp-copy').addEventListener('click', () => copy(state.mcp.url, $('#mcp-status'), '주소를 복사했어요.'));
+async function refresh() { state = await api('/api/state'); renderToday(); renderMcp(); }
 
 document.addEventListener('click', e => { const g = e.target.closest('[data-go]'); if (g) go(g.dataset.go); const s = e.target.closest('[data-say]'); if (s) say(s.dataset.say); });
 $('#composer').addEventListener('submit', e => { e.preventDefault(); say($('#input').value); });
-$('#provider-form').addEventListener('submit', async e => {
-  e.preventDefault();
-  const st = $('#settings-status'); st.className = 'status'; st.textContent = '연결하는 중…';
-  try {
-    await api('/api/settings/provider', { kind: selectedKind, apiKey: $('#apiKey').value, model: $('#model').value, baseUrl: $('#baseUrl').value, effort: selectedEffort });
-    $('#apiKey').value = ''; await refresh(); st.className = 'status good'; st.textContent = `${state.provider.label}로 바꿨어요. 대화 기록은 새로 시작합니다.`;
-  } catch (err) { st.className = 'status bad'; st.textContent = err.message; }
-});
-
 refresh().then(() => { let v = 'today'; try { v = localStorage.getItem('ttemachim:view') || v; } catch {} if (location.hash === '#settings') { v = 'settings'; history.replaceState(null, '', '/'); } go(v); })
   .catch(() => { $('#today-pillar').textContent = '서버에 연결하지 못했어요.'; });

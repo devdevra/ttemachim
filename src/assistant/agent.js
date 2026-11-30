@@ -49,12 +49,14 @@ export function runTool(schedule, call) {
  * @returns {{ reply: string, messages: object[], proposals: object[], stop: string }}
  */
 export async function chatTurn({ provider, schedule, history = [], userText, today, maxSteps = 6 }) {
-  const system = `${SYSTEM_PROMPT}\n\n오늘은 ${today}(한국 시간)입니다.`;
+  // 바뀌지 않는 지시(system)와 날마다 바뀌는 내용(context)을 나눠서, 앞부분을 캐시로 다시 쓸 수 있게 합니다.
+  const system = SYSTEM_PROMPT;
+  const context = `오늘은 ${today}(한국 시간)입니다.`;
   const messages = [...history, { role: 'user', text: userText }];
   const before = new Set(schedule.pending().map(p => p.id));
   let reply = '', stop = 'end';
   for (let step = 0; step < maxSteps; step++) {
-    const r = await provider.complete({ system, messages, tools: TOOLS });
+    const r = await provider.complete({ system, context, messages, tools: TOOLS });
     messages.push({ role: 'assistant', text: r.text, toolCalls: r.toolCalls, providerContent: r.providerContent });
     stop = r.stop;
     if (r.stop === 'refusal') { reply = '이 요청은 도와드리기 어려워요. 다른 방식으로 말씀해 주시겠어요?'; break; }

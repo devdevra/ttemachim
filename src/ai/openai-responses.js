@@ -17,7 +17,8 @@ export function createOpenAIResponsesProvider({ apiKey, model = OPENAI_DEFAULT_M
     id: 'openai',
     model,
     effort,
-    async complete({ system, messages, tools = [] }) {
+    async complete({ system: fixed, context, messages, tools = [] }) {
+      const system = [fixed, context].filter(Boolean).join('\n\n');
       const body = {
         model,
         ...(system ? { instructions: system } : {}),

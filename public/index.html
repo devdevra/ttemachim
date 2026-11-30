@@ -42,7 +42,7 @@
       <header class="top chat-top">
         <img src="/assets/machimi.webp" alt="" width="44" height="44">
         <div class="grow"><h1 id="chat-title" class="name">마침이</h1><p class="muted small">내 일정 비서</p></div>
-        <button type="button" class="chip" id="provider-chip" data-go="settings"></button>
+        <span class="chip" id="provider-chip"></span>
       </header>
       <div class="log" id="log" aria-live="polite"></div>
       <div class="quick" id="quick">
@@ -56,33 +56,17 @@
       </form>
     </section>
 
-    <!-- AI 연결 -->
+    <!-- 연동 -->
     <section id="view-settings" class="view" aria-labelledby="settings-title" hidden>
-      <header class="top"><div><h1 id="settings-title">AI 연결</h1><p class="muted small">마침이가 쓸 AI를 고르세요</p></div></header>
-      <div class="kinds" id="kinds" role="radiogroup" aria-label="연결할 AI"></div>
-      <div class="card" id="oauth-box" hidden>
-        <p class="card-title" id="oauth-title">계정으로 로그인</p>
-        <p class="muted small" id="oauth-help"></p>
-        <a class="btn primary linkbtn" id="oauth-btn" href="/oauth/openrouter/start">OpenRouter로 로그인</a>
-        <p class="muted small" id="oauth-sub" hidden>이미 내고 있는 Claude·ChatGPT 구독을 그대로 쓰고 싶다면 아래 <a href="#mcp-box">내 AI 앱에서 때마침 쓰기</a>로 연결하세요. 그 앱 안에서 때마침 일정을 다룰 수 있어요.</p>
-      </div>
-      <p class="status" id="oauth-status" role="status"></p>
-      <form class="card form" id="provider-form">
-        <div class="field" id="f-baseurl" hidden><label for="baseUrl">주소 (OpenAI 호환)</label><input id="baseUrl" type="url" placeholder="https://.../v1" autocomplete="off"></div>
-        <div class="field" id="f-key"><label for="apiKey">API 키</label><input id="apiKey" type="password" autocomplete="off" placeholder="키 붙여넣기"><p class="muted small" id="key-now"></p></div>
-        <div class="field" id="f-model"><label for="model">모델 이름</label><input id="model" type="text" autocomplete="off"></div>
-        <div class="field" id="f-effort"><span class="label" id="effort-label">생각 깊이</span><div class="seg" id="effort" role="radiogroup" aria-labelledby="effort-label"></div><p class="muted small">깊을수록 답이 꼼꼼하지만 느리고 비용이 늘어요. 기본은 보통(medium)입니다.</p></div>
-        <p class="muted small" id="kind-help"></p>
-        <button type="submit" class="btn primary">이 AI로 연결</button>
-        <p class="status" id="settings-status" role="status"></p>
-      </form>
+      <header class="top"><div><h1 id="settings-title">연동</h1><p class="muted small">쓰고 있는 AI 앱에서 때마침 일정을 다뤄 보세요</p></div></header>
       <div class="card" id="mcp-box">
-        <p class="card-title">내 AI 앱에서 때마침 쓰기</p>
+        <p class="card-title">때마침 MCP 주소</p>
         <p class="muted small" id="mcp-help"></p>
         <div class="copyrow"><code id="mcp-url"></code><button type="button" class="btn" id="mcp-copy">주소 복사</button></div>
         <p class="status" id="mcp-status" role="status"></p>
       </div>
-      <p class="muted small" id="key-note"></p>
+      <ul class="integrations" id="integrations"></ul>
+      <p class="muted small">어느 앱에서 연결해도 일정은 이 앱에서 승인한 것만 들어갑니다. 마침이는 Claude Haiku 5.5로 답해요.</p>
       <form method="post" action="/logout" id="logout-form" hidden><button type="submit" class="btn ghost">로그아웃</button></form>
     </section>
   </main>
@@ -90,7 +74,7 @@
   <nav class="tabs" aria-label="화면">
     <button type="button" data-go="today" aria-current="page">오늘</button>
     <button type="button" data-go="chat">대화<span class="badge" id="badge" hidden></span></button>
-    <button type="button" data-go="settings">AI 연결</button>
+    <button type="button" data-go="settings">연동</button>
   </nav>
 </div>
 </body>

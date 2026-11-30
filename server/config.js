@@ -2,6 +2,7 @@
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { storeFromEnv } from './store.js';
+import { SERVICE_MODEL } from '../src/ai/claude.js';
 
 export function configFromEnv(env = process.env, { defaultUrl, vercel = false } = {}) {
   const store = storeFromEnv(env);
@@ -15,6 +16,8 @@ export function configFromEnv(env = process.env, { defaultUrl, vercel = false } 
     secret: env.TTEMACHIM_SECRET,
     mcpToken: env.TTEMACHIM_MCP_TOKEN || undefined,
     trustProxy: vercel,
+    // 서비스 AI: 운영자 키(ANTHROPIC_API_KEY)가 있으면 Claude Haiku 5.5, 없으면 체험 모드. 키는 SDK가 환경 변수에서 직접 읽습니다.
+    ai: env.ANTHROPIC_API_KEY ? { kind: 'claude', model: env.TTEMACHIM_AI_MODEL || SERVICE_MODEL, effort: env.TTEMACHIM_AI_EFFORT || 'medium' } : { kind: 'demo' },
     ...(env.TTEMACHIM_TODAY ? { today: () => env.TTEMACHIM_TODAY } : {})
   };
 }
