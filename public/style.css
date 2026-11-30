@@ -219,3 +219,26 @@ body.chatting .tabs { display: none }
 .person-pick select { flex: 1; min-width: 0 }
 .check { display: flex; gap: 8px; align-items: flex-start; font-weight: 400 !important; font-size: 14px !important }
 .people details[open] .p-sum { display: none; }
+
+/* 4단계: 타로·신년운세 */
+.tarot-card { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; text-align: center; width: 100%; min-height: 150px; padding: 16px; border-radius: 14px; border: 1px solid var(--line); }
+.tarot-card.back { background: repeating-linear-gradient(45deg, var(--soft) 0 10px, transparent 10px 20px), var(--surface); color: var(--muted); font: inherit; cursor: pointer; }
+.tarot-card.face { background: var(--surface); }
+.tarot-card.rev .tarot-kw { color: var(--mark); }
+.tarot-name { font-family: var(--display); font-size: 1.4rem; font-weight: 400; }
+.tarot-kw { font-weight: 700; font-size: .95rem; }
+.tarot-line { margin: 4px 0 0; }
+.tarot-pos { font-size: .8rem; color: var(--muted); letter-spacing: .04em; }
+.tarot-three { display: grid; gap: 8px; margin-top: 8px; }
+.tarot-three .tarot-card { min-height: 0; }
+.mt-tarot { margin: 12px 0; }
+.fy-areas { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; margin: 12px 0; }
+.fy-areas dt { font-weight: 700; color: var(--muted); }
+.fy-areas dd { margin: 0; }
+.fy-months { list-style: none; padding: 0; margin: 6px 0 10px; display: grid; gap: 4px; }
+.fy-months li { display: grid; grid-template-columns: 3.4em 2.6em 1fr auto; gap: 8px; align-items: center; font-size: .92rem; padding: 4px 8px; border-radius: 8px; }
+.fy-months li.good { background: color-mix(in srgb, var(--ok) 14%, transparent); }
+.fy-months li.caution { background: color-mix(in srgb, var(--mark) 14%, transparent); }
+.fm-when { color: var(--muted); font-variant-numeric: tabular-nums; }
+.fm-tag { font-size: .75rem; padding: 1px 6px; border-radius: 999px; border: 1px solid currentColor; color: var(--mark); }
+.fm-tag.good { color: var(--ok); }

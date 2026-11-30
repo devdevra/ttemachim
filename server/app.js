@@ -13,6 +13,8 @@ import { personalToday, compatTaste } from '../src/content/today.js';
 import { meetingAdvice, dailyBriefing, birthFromProfile, KINDS, DRESSES, KIND_KO as KIND_KO_SERVER } from '../src/content/meeting.js';
 import { compatCard, findTimes, dayPillarIndex, pillarOf, MAX_PEOPLE } from '../src/content/people.js';
 import { randomBytes } from 'node:crypto';
+import { dailyTarot, meetingTarot } from '../src/content/tarot.js';
+import { yearlyFortune, fortuneYearFor } from '../src/content/fortune.js';
 import { createMcpHandler } from './mcp.js';
 import { memoryStore } from './store.js';
 import { createAuth, allowAttempt, escapeHtml, page, PAGE_HEADERS } from './auth.js';
@@ -159,7 +161,7 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
           const used = await store.incr(users.key(ctx.uid, `usage:ai:${today()}`), 2 * 86400);
           if (used > aiDailyLimit) return [429, { error: `오늘은 마침이와 ${aiDailyLimit}번 대화해서 쉬는 중이에요. 내일 다시 만나요.`, code: 'daily_limit' }];
         }
-        const r = await chatTurn({ provider, schedule: ctx.schedule, history: ctx.history, userText: text, today: today(), birth: birthOf(ctx.profile), people: ctx.people });
+        const r = await chatTurn({ provider, schedule: ctx.schedule, history: ctx.history, userText: text, today: today(), birth: birthOf(ctx.profile), people: ctx.people, uid: ctx.uid });
         // 다음 턴에 쓸 기록. 사용자 말 경계에서 잘라 도구 호출과 결과가 짝을 잃지 않게 합니다.
         const starts = r.messages.map((m, i) => (m.role === 'user' ? i : -1)).filter(i => i >= 0);
         ctx.history = r.messages.slice(starts.length > 6 ? starts[starts.length - 6] : 0);
@@ -196,6 +198,15 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
       const from = `${date}T00:00:00+09:00`;
       try { return [200, dailyBriefing(birthOf(ctx.profile), ctx.schedule.listEvents(from, new Date(Date.parse(from) + 864e5).toISOString()), date, e => personOf(ctx, e.personId))]; }
       catch { return [400, { error: '계산할 수 없는 날짜예요.' }]; }
+    },
+    'GET /api/tarot/today': async ctx => [200, dailyTarot(ctx.uid, today())],
+    'GET /api/fortune': async (ctx, body, res, url) => {
+      const birth = birthOf(ctx.profile);
+      if (!birth) return [400, { error: '내 생년월일을 먼저 넣어 주세요.', needsProfile: true }];
+      const t = today(), now = Number(t.slice(0, 4));
+      const year = url.searchParams.has('year') ? Number(url.searchParams.get('year')) : fortuneYearFor(t);
+      if (!Number.isInteger(year) || year < now || year > now + 1) return [400, { error: '올해와 다음 해만 볼 수 있어요.' }];
+      return [200, yearlyFortune(birth, year)];
     },
     'GET /api/people': async ctx => {
       const birth = birthOf(ctx.profile);
@@ -338,10 +349,11 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
           }
           return send(405, { error: '지원하지 않는 방식입니다.' });
         }
-        const ev = /^\/api\/events\/([\w-]+)\/(advice|meta)$/.exec(url.pathname);
+        const ev = /^\/api\/events\/([\w-]+)\/(advice|meta|tarot)$/.exec(url.pathname);
         if (ev) {
           const event = ctx.schedule.get(ev[1]);
           if (!event) return send(404, { error: '일정을 찾을 수 없어요.' });
+          if (ev[2] === 'tarot' && req.method === 'GET') return send(200, meetingTarot(ctx.uid, event));
           if (ev[2] === 'advice' && req.method === 'GET') return send(200, meetingAdvice(birthOf(ctx.profile), event, birthOf(ctx.profile) ? personOf(ctx, event.personId) : null));
           if (ev[2] === 'meta' && req.method === 'POST') {
             try { const e = ctx.schedule.setMeta(ev[1], { kind: body.kind, dress: body.dress, personId: body.personId }, { kinds: KINDS, dresses: DRESSES, people: ctx.people.map(p => p.id) }); await ctx.persist(); return send(200, meetingAdvice(birthOf(ctx.profile), e, birthOf(ctx.profile) ? personOf(ctx, e.personId) : null)); }

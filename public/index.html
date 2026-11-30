@@ -40,6 +40,12 @@
         <ul class="brief-alerts" id="brief-alerts"></ul>
         <p class="small muted" id="brief-free"></p>
       </div>
+      <div class="card tarot" id="tarot-today">
+        <p class="card-title">오늘의 타로 한 장</p>
+        <button type="button" class="tarot-card back" id="tarot-flip" aria-label="카드 뒤집기"><span>눌러서 뒤집기</span></button>
+        <div class="tarot-face" id="tarot-face" hidden></div>
+        <p class="muted small" id="tarot-note" hidden></p>
+      </div>
       <div class="card" id="profile-cta" hidden>
         <p class="card-title">내 생일을 넣으면 나만의 오늘을 알려 드려요</p>
         <p class="muted small">생년월일만 있으면 돼요. 30초면 끝나요.</p>
@@ -74,6 +80,7 @@
         <div class="adv-row" id="mt-time-row" hidden><span class="adv-label">시간</span><p class="adv-body" id="mt-timing"></p></div>
       </div>
       <div class="note" id="mt-cta" hidden>생년월일을 넣으면 내 사주에 맞는 색과 대화 팁이 나와요. <button type="button" class="link-btn" data-go="saju">생일 넣기</button></div>
+      <div class="mt-tarot"><button type="button" class="btn sm" id="mt-tarot-btn">미팅 전 타로 세 장 보기</button><div class="tarot-three" id="mt-tarot" hidden></div></div>
       <details class="why" id="mt-why-box"><summary>왜 이렇게 나왔나요?</summary><ul class="why-list" id="mt-why"></ul><p class="muted small">명리 규칙으로 계산한 참고 정보예요. 색이 결과를 바꾸지는 않아요.</p></details>
     </dialog>
 
@@ -123,6 +130,16 @@
       </form>
 
       <div id="chart-box" hidden>
+        <div class="card fortune" id="fortune-card" hidden>
+          <p class="eyebrow" id="fy-eyebrow"></p>
+          <p class="card-title" id="fy-theme"></p>
+          <p class="small" id="fy-relation" hidden></p>
+          <dl class="fy-areas" id="fy-areas"></dl>
+          <p class="small muted">절기 기준 12달</p>
+          <ol class="fy-months" id="fy-months"></ol>
+          <p class="small" id="fy-good"></p>
+          <details class="why"><summary>왜 이렇게 나왔나요?</summary><p class="small" id="fy-why"></p></details>
+        </div>
         <div class="card"><p class="card-title" id="chart-summary"></p><p class="muted small" id="chart-birth"></p></div>
         <div class="pillars" id="pillars" role="table" aria-label="네 기둥"></div>
         <h2>오행 분포</h2>

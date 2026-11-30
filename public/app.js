@@ -10,7 +10,7 @@ const api = async (path, body) => {
 const KO = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'long', day: 'numeric', weekday: 'short' });
 const KO_T = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', hour: 'numeric', minute: '2-digit' });
 const when = iso => `${KO.format(new Date(iso))} ${KO_T.format(new Date(iso))}`;
-const el = (tag, attrs = {}, ...kids) => { const n = document.createElement(tag); for (const [k, v] of Object.entries(attrs)) { if (k === 'class') n.className = v; else if (k.startsWith('on')) n.addEventListener(k.slice(2), v); else n.setAttribute(k, v); } for (const k of kids) n.append(k); return n; };
+const el = (tag, attrs = {}, ...kids) => { const n = document.createElement(tag); for (const [k, v] of Object.entries(attrs)) { if (k === 'class') n.className = v; else if (k.startsWith('on')) n.addEventListener(k.slice(2), v); else n.setAttribute(k, v); } for (const k of kids) if (k != null && k !== false) n.append(k); return n; };
 
 const COLOR_KO = { wood: '청록', fire: '다홍', earth: '황토', metal: '은백', water: '쪽빛' };
 const MOOD_KO = { calm: '평온한', happy: '기쁜', caution: '조심하는', thinking: '생각하는' };
@@ -232,6 +232,7 @@ async function renderSaju() {
     return el('li', {}, el('span', { class: 'bar-label' }, EL_KO[e]), el('span', { class: 'bar' }, fill), el('span', { class: 'bar-n' }, `${c.elements[e]}`));
   }));
   renderPeople();
+  renderFortune();
   const d = c.daeun;
   $('#daeun-title').hidden = $('#daeun').hidden = !d;
   $('#daeun-note').textContent = d ? `${d.forward ? '순행' : '역행'}, ${d.start.date.slice(0, 7).replace('-', '년 ')}월부터 시작${d.approximate ? ' (시각을 몰라 정오 기준 근사)' : ''}` : '성별을 넣으면 대운을 볼 수 있어요.';
@@ -276,6 +277,40 @@ $('#compat-form').addEventListener('submit', async e => {
 $('#mcp-copy').addEventListener('click', () => copy(state.mcp.url, $('#mcp-status'), '주소를 복사했어요.'));
 async function refresh() { state = await api('/api/state'); renderToday(); renderMcp(); renderBriefing(); }
 
+// 타로
+const tarotFace = c => el('div', { class: `tarot-card face${c.reversed ? ' rev' : ''}` },
+  c.position ? el('span', { class: 'tarot-pos' }, c.position) : null,
+  el('b', { class: 'tarot-name' }, c.ko), el('span', { class: 'tarot-en muted small' }, c.en),
+  el('span', { class: 'tarot-kw' }, `${c.reversed ? '뒤집힌 카드 · ' : ''}${c.keyword}`),
+  el('p', { class: 'tarot-line' }, c.line));
+$('#tarot-flip').addEventListener('click', async () => {
+  let t; try { t = await api('/api/tarot/today'); } catch (e) { $('#tarot-note').hidden = false; $('#tarot-note').textContent = e.message; return; }
+  $('#tarot-flip').hidden = true;
+  $('#tarot-face').replaceChildren(tarotFace(t.card)); $('#tarot-face').hidden = false;
+  $('#tarot-note').textContent = t.note; $('#tarot-note').hidden = false;
+});
+$('#mt-tarot-btn').addEventListener('click', async () => {
+  let t; try { t = await api(`/api/events/${encodeURIComponent(openId)}/tarot`); } catch (e) { alertBubble(e.message); return; }
+  $('#mt-tarot').replaceChildren(...t.cards.map(tarotFace), el('p', { class: 'muted small' }, t.note));
+  $('#mt-tarot').hidden = false; $('#mt-tarot-btn').hidden = true;
+});
+
+// 신년운세
+async function renderFortune() {
+  let f; try { f = await api('/api/fortune'); } catch { $('#fortune-card').hidden = true; return; }
+  $('#fortune-card').hidden = false;
+  $('#fy-eyebrow').textContent = `${f.year} ${f.pillar}(${f.hanja})년 신년운세`;
+  $('#fy-theme').textContent = f.theme;
+  $('#fy-relation').hidden = !f.relationLine; $('#fy-relation').textContent = f.relationLine ?? '';
+  $('#fy-areas').replaceChildren(...f.areas.flatMap(a => [el('dt', {}, a.ko), el('dd', {}, a.line)]));
+  const md = d => `${Number(d.slice(5, 7))}/${Number(d.slice(8))}`;
+  const good = new Set(f.goodMonths.map(g => g.name));
+  $('#fy-months').replaceChildren(...f.months.map(m => el('li', { class: m.caution ? 'caution' : good.has(m.name) ? 'good' : '' },
+    el('span', { class: 'fm-when' }, `${md(m.start)}~`), el('b', {}, m.hanja), el('span', {}, m.word), m.caution ? el('span', { class: 'fm-tag' }, '충 주의') : good.has(m.name) ? el('span', { class: 'fm-tag good' }, '미팅 좋음') : '')));
+  $('#fy-good').textContent = f.goodMonths.length ? `미팅 잡기 좋은 달: ${f.goodMonths.map(g => `${md(g.start)}~${md(g.end)}`).join(', ')}` : '';
+  $('#fy-why').textContent = `${f.why} ${f.note}`;
+}
+
 // 오늘 브리핑: 오늘 일정이 있을 때만 보여 줍니다.
 async function renderBriefing() {
   let b; try { b = await api('/api/briefing'); } catch { return; }
@@ -294,6 +329,7 @@ const DRESS_KO = { formal: '정장', smart: '비즈니스 캐주얼', casual: '�
 let openId = null;
 async function openMeeting(id) {
   openId = id;
+  $('#mt-tarot').hidden = true; $('#mt-tarot-btn').hidden = false;
   try { fillMeeting(await api(`/api/events/${encodeURIComponent(id)}/advice`)); $('#meeting').showModal(); }
   catch (err) { alertBubble(err.message); }
 }

@@ -2,6 +2,8 @@
 import { fourPillars } from '../engine/pillars.js';
 import { meetingAdvice, dailyBriefing, KINDS } from '../content/meeting.js';
 import { findTimes, compatCard } from '../content/people.js';
+import { dailyTarot, meetingTarot } from '../content/tarot.js';
+import { yearlyFortune, fortuneYearFor } from '../content/fortune.js';
 
 export const SYSTEM_PROMPT = `당신은 '마침이'입니다. 사용자의 일정을 돕는 사주 기반 비서입니다.
 
@@ -11,6 +13,7 @@ export const SYSTEM_PROMPT = `당신은 '마침이'입니다. 사용자의 일�
 - 일정을 직접 추가하거나 바꿀 수 없습니다. propose_event로 후보를 올리면 사용자가 화면에서 승인합니다. 승인 전에는 "추가했어요"처럼 끝난 일로 말하지 마세요.
 - 시간을 제안하기 전에 list_events로 그 기간의 일정을 확인하고, 겹치는 시간은 피하세요.
 - 미팅 복장·대화 조언과 하루 브리핑은 get_meeting_advice, get_daily_briefing 결과만 전하세요. 색이나 옷이 결과를 바꾼다고 말하지 마세요.
+- 타로와 신년운세는 get_tarot, get_yearly_fortune 결과만 전하고, 재미로 보는 참고라고 말하세요. 예언처럼 단정하지 마세요.
 - 간지는 get_day_pillars 결과만 쓰세요. 직접 계산하거나 기억으로 답하지 마세요.
 - 운세는 참고용 조언입니다. 결과를 장담하거나 불안을 키우는 표현, 건강·법률·투자 판단을 대신하는 말은 하지 않습니다.
 - 답은 한국어로, 두세 문장 안에서 먼저 결론을 말하세요.`;
@@ -39,6 +42,14 @@ export const TOOLS = Object.freeze([
   {
     name: 'find_times_with', description: '등록된 사람과 함께 만날 시간 후보(서로 다른 날 최대 3개)와 이유를 돌려줍니다. 앞으로 10일 평일 9~18시, 내 일정과 겹치지 않는 시간만. 읽기 전용이며, 올리려면 propose_event에 personId와 함께 넘기세요.',
     parameters: { type: 'object', additionalProperties: false, required: ['personId'], properties: { personId: { type: 'string' }, kind: { type: 'string', enum: KINDS }, durationMinutes: { type: 'integer' } } }
+  },
+  {
+    name: 'get_tarot', description: '타로 카드. eventId가 없으면 오늘의 한 장, 있으면 그 일정의 미팅 전 세 장(상황·조언·주의). 같은 날·같은 일정은 늘 같은 카드입니다. 읽기 전용입니다.',
+    parameters: { type: 'object', additionalProperties: false, properties: { eventId: { type: 'string' } } }
+  },
+  {
+    name: 'get_yearly_fortune', description: '신년운세 카드(한 해 주제, 일·재물·사람·컨디션 네 줄, 절기 기준 12달 흐름, 미팅 잡기 좋은 달). year를 비우면 12월부터는 다음 해, 그 전에는 올해. 읽기 전용입니다.',
+    parameters: { type: 'object', additionalProperties: false, properties: { year: { type: 'integer' } } }
   },
   {
     name: 'propose_event', description: '일정 후보를 승인 카드로 올립니다. 캘린더는 바뀌지 않고, 사용자가 카드에서 고른 뒤에만 추가됩니다. 후보는 추천 순서로 1~5개.',
@@ -79,6 +90,20 @@ export function runTool(schedule, call, extra = {}) {
       const options = findTimes(extra.birth, person, { kind: KINDS.includes(i.kind) ? i.kind : 'first', durationMinutes: Number.isInteger(i.durationMinutes) && i.durationMinutes >= 15 && i.durationMinutes <= 240 ? i.durationMinutes : 60, from: t, events: schedule.listEvents(from, new Date(Date.parse(from) + 30 * 864e5).toISOString()) });
       return { person: { id: person.id, name: person.name }, compat: compatCard(extra.birth, person).lines, options: options.map(o => ({ start: o.start, reason: o.reason })) };
     }
+    case 'get_tarot': {
+      const uid = extra.uid ?? 'local';
+      if (!i.eventId) return dailyTarot(uid, extra.today);
+      const ev = schedule.get(i.eventId);
+      if (!ev) throw new RangeError('일정을 찾을 수 없습니다.');
+      return meetingTarot(uid, ev);
+    }
+    case 'get_yearly_fortune': {
+      if (!extra.birth) throw new RangeError('사용자 생년월일이 없어 신년운세를 볼 수 없습니다. 내 사주 탭에서 넣도록 안내하세요.');
+      const year = Number.isInteger(i.year) ? i.year : fortuneYearFor(extra.today);
+      const now = Number(extra.today.slice(0, 4));
+      if (year < now || year > now + 1) throw new RangeError('올해와 다음 해만 볼 수 있습니다.');
+      return yearlyFortune(extra.birth, year);
+    }
     case 'propose_event': { const person = i.personId ? (extra.people ?? []).find(x => x.id === i.personId) : null; const p = schedule.propose({ ...i, personId: person?.id ?? null, counterpart: person?.name ?? null }); return { proposalId: p.id, status: 'pending', options: p.options, note: '사용자 승인 대기 중. 아직 캘린더에 추가되지 않았습니다.' }; }
     default: throw new RangeError(`없는 도구: ${call.name}`);
   }
@@ -88,7 +113,7 @@ export function runTool(schedule, call, extra = {}) {
  * 사용자 말 한 번을 처리합니다.
  * @returns {{ reply: string, messages: object[], proposals: object[], stop: string }}
  */
-export async function chatTurn({ provider, schedule, history = [], userText, today, birth = null, people = [], maxSteps = 6 }) {
+export async function chatTurn({ provider, schedule, history = [], userText, today, birth = null, people = [], uid = 'local', maxSteps = 6 }) {
   // 바뀌지 않는 지시(system)와 날마다 바뀌는 내용(context)을 나눠서, 앞부분을 캐시로 다시 쓸 수 있게 합니다.
   const system = SYSTEM_PROMPT;
   const context = `오늘은 ${today}(한국 시간)입니다.`;
@@ -102,7 +127,7 @@ export async function chatTurn({ provider, schedule, history = [], userText, tod
     if (r.stop === 'refusal') { reply = '이 요청은 도와드리기 어려워요. 다른 방식으로 말씀해 주시겠어요?'; break; }
     if (r.stop !== 'tool_use' || !r.toolCalls.length) { reply = r.text; break; }
     const results = r.toolCalls.map(c => {
-      try { return { id: c.id, output: runTool(schedule, c, { birth, people, today }) }; }
+      try { return { id: c.id, output: runTool(schedule, c, { birth, people, today, uid }) }; }
       catch (err) { return { id: c.id, output: { error: err.message }, isError: true }; }
     });
     messages.push({ role: 'tool', results });

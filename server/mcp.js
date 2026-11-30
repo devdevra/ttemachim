@@ -10,11 +10,11 @@ const json = obj => ({ content: [{ type: 'text', text: JSON.stringify(obj) }], s
 const fail = err => ({ content: [{ type: 'text', text: err.message }], isError: true });
 const ISO = z.string().describe('ISO 8601 시각, 한국 시간대 포함. 예: 2026-12-01T14:00:00+09:00');
 
-export function buildMcpServer({ schedule, today, persist, appUrl, profile = null, people = [] }) {
+export function buildMcpServer({ schedule, today, persist, appUrl, profile = null, people = [], uid = 'local' }) {
   const server = new McpServer({ name: 'ttemachim', version: '0.1.0' }, {
     instructions: `때마침은 사주 흐름을 참고하는 일정 비서입니다. 시간을 제안하기 전에 list_events로 빈 시간을 확인하고, get_day_pillars 결과만 간지 근거로 쓰세요. propose_event는 후보를 올릴 뿐이고, 실제 추가는 사용자가 때마침 앱(${appUrl})에서 승인해야 일어납니다. 승인 전에는 일정이 잡혔다고 말하지 마세요. 운세는 참고용이며 결과를 장담하지 마세요.`
   });
-  const call = (name, input) => runTool(schedule, { name, input }, { birth: birthFromProfile(profile), people, today: today() });
+  const call = (name, input) => runTool(schedule, { name, input }, { birth: birthFromProfile(profile), people, today: today(), uid });
 
   server.registerTool('today', {
     title: '오늘 날짜와 일진',
@@ -36,6 +36,20 @@ export function buildMcpServer({ schedule, today, persist, appUrl, profile = nul
     inputSchema: { date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe('YYYY-MM-DD') },
     annotations: { readOnlyHint: true, openWorldHint: false }
   }, async ({ date }) => { try { return json(call('get_day_pillars', { date })); } catch (e) { return fail(e); } });
+
+  server.registerTool('get_tarot', {
+    title: '타로',
+    description: 'eventId가 없으면 오늘의 타로 한 장, 있으면 그 일정의 미팅 전 세 장(상황·조언·주의). 같은 날·같은 일정은 늘 같은 카드. 재미로 보는 참고입니다.',
+    inputSchema: { eventId: z.string().optional() },
+    annotations: { readOnlyHint: true, openWorldHint: false }
+  }, async input => { try { return json(call('get_tarot', input)); } catch (e) { return fail(e); } });
+
+  server.registerTool('get_yearly_fortune', {
+    title: '신년운세',
+    description: '한 해 주제, 일·재물·사람·컨디션 네 줄, 절기 기준 12달 흐름, 미팅 잡기 좋은 달. year를 비우면 12월부터는 다음 해. 올해와 다음 해만.',
+    inputSchema: { year: z.number().int().optional() },
+    annotations: { readOnlyHint: true, openWorldHint: false }
+  }, async input => { try { return json(call('get_yearly_fortune', input)); } catch (e) { return fail(e); } });
 
   server.registerTool('get_meeting_advice', {
     title: '미팅 조언',
@@ -128,7 +142,7 @@ export function createMcpHandler({ open, today, appUrl, authenticate, resourceMe
     } else uid = 'local';
     if (req.method !== 'POST') return send(405, 'POST만 받습니다(무상태 모드).', { allow: 'POST' });
     const ctx = await open(uid);
-    const server = buildMcpServer({ schedule: ctx.schedule, today, persist: () => ctx.persist(), appUrl, profile: ctx.profile, people: ctx.people });
+    const server = buildMcpServer({ schedule: ctx.schedule, today, persist: () => ctx.persist(), appUrl, profile: ctx.profile, people: ctx.people, uid });
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
       enableJsonResponse: true,
