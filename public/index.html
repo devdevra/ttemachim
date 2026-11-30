@@ -34,6 +34,12 @@
         <p class="small" id="color-tip"></p>
         <details class="why"><summary>왜 이렇게 나왔나요?</summary><ul class="why-list" id="why-list"></ul><p class="muted small">명리 규칙으로 계산한 참고 정보예요.</p></details>
       </div>
+      <div class="card briefing" id="briefing" hidden>
+        <p class="card-title">오늘 브리핑</p>
+        <div class="brief-outfit"><span class="swatch" id="brief-swatch" aria-hidden="true"></span><p id="brief-outfit"></p></div>
+        <ul class="brief-alerts" id="brief-alerts"></ul>
+        <p class="small muted" id="brief-free"></p>
+      </div>
       <div class="card" id="profile-cta" hidden>
         <p class="card-title">내 생일을 넣으면 나만의 오늘을 알려 드려요</p>
         <p class="muted small">생년월일만 있으면 돼요. 30초면 끝나요.</p>
@@ -48,6 +54,26 @@
       <ul class="events" id="events"></ul>
       <p class="muted small">일진은 참고용입니다. 일정은 마침이가 제안하고, 승인한 것만 들어갑니다.</p>
     </section>
+
+    <dialog class="sheet" id="meeting" aria-labelledby="mt-title">
+      <div class="sheet-head">
+        <img id="mt-img" src="/assets/machimi.webp" alt="" width="72" height="72">
+        <div><p class="eyebrow" id="mt-when"></p><h2 id="mt-title"></h2></div>
+        <button type="button" class="icon-btn" id="mt-close" aria-label="닫기">✕</button>
+      </div>
+      <p class="small muted">자리 성격</p>
+      <div class="pick" role="radiogroup" aria-label="자리 성격" id="mt-kind"></div>
+      <p class="small muted">격식</p>
+      <div class="pick" role="radiogroup" aria-label="격식" id="mt-dress"></div>
+      <div class="advice">
+        <div class="adv-row"><span class="adv-label">입을 옷</span><div class="adv-body"><span class="swatch sm" id="mt-swatch" aria-hidden="true"></span><p id="mt-outfit"></p></div></div>
+        <div class="adv-row" id="mt-att-row"><span class="adv-label">대화</span><p class="adv-body" id="mt-attitude"></p></div>
+        <div class="adv-row"><span class="adv-label">준비</span><p class="adv-body" id="mt-prep"></p></div>
+        <div class="adv-row" id="mt-time-row" hidden><span class="adv-label">시간</span><p class="adv-body" id="mt-timing"></p></div>
+      </div>
+      <div class="note" id="mt-cta" hidden>생년월일을 넣으면 내 사주에 맞는 색과 대화 팁이 나와요. <button type="button" class="link-btn" data-go="saju">생일 넣기</button></div>
+      <details class="why" id="mt-why-box"><summary>왜 이렇게 나왔나요?</summary><ul class="why-list" id="mt-why"></ul><p class="muted small">명리 규칙으로 계산한 참고 정보예요. 색이 결과를 바꾸지는 않아요.</p></details>
+    </dialog>
 
     <!-- 대화 -->
     <section id="view-chat" class="view" aria-labelledby="chat-title" hidden>

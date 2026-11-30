@@ -22,7 +22,7 @@ test('MCP: 실제 클라이언트로 접속, 도구 목록에 승인 도구는 �
   const c = await connect(s.base);
   try {
     const names = (await c.listTools()).tools.map(t => t.name).sort();
-    assert.deepEqual(names, ['get_day_pillars', 'list_events', 'list_pending_proposals', 'propose_event', 'today']);
+    assert.deepEqual(names, ['get_daily_briefing', 'get_day_pillars', 'get_meeting_advice', 'list_events', 'list_pending_proposals', 'propose_event', 'today']);
     const t = await c.callTool({ name: 'today', arguments: {} });
     assert.equal(t.structuredContent.day, '정미');
     const p = await c.callTool({ name: 'get_day_pillars', arguments: { date: '2026-12-01' } });

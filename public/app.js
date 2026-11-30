@@ -61,7 +61,13 @@ function renderToday() {
   } else { $('#hero-img').src = '/assets/machimi.webp'; $('#hero-img').alt = '마침이'; $('#tie').hidden = false; }
   const ev = $('#events'); ev.replaceChildren();
   if (!state.events.length) ev.append(el('li', {}, el('span', { class: 'muted' }, '앞으로 2주 동안 일정이 없어요.')));
-  for (const e of state.events) ev.append(el('li', {}, el('time', { datetime: e.start }, when(e.start)), el('span', {}, e.title)));
+  for (const e of state.events) {
+    const a = e.advice ?? {};
+    const dot = el('span', { class: 'ev-dot', 'aria-hidden': 'true' }); if (a.hex) dot.style.background = a.hex;
+    ev.append(el('li', { class: 'ev' }, el('button', { type: 'button', class: 'ev-btn', onclick: () => openMeeting(e.id) },
+      el('span', { class: 'ev-main' }, el('time', { datetime: e.start }, when(e.start)), el('span', { class: 'ev-title' }, e.title), el('span', { class: 'ev-tip' }, `${a.kindKo ?? ''} · ${a.dressKo ?? ''}${a.attitude ? ` · ${a.attitude}` : ''}`)),
+      dot)));
+  }
   const n = state.pending.length;
   $('#pending-today').hidden = !n; $('#pending-count').textContent = `${n}건이 승인을 기다려요.`;
   $('#badge').hidden = !n; $('#badge').textContent = String(n);
@@ -267,7 +273,61 @@ $('#compat-form').addEventListener('submit', async e => {
 });
 
 $('#mcp-copy').addEventListener('click', () => copy(state.mcp.url, $('#mcp-status'), '주소를 복사했어요.'));
-async function refresh() { state = await api('/api/state'); renderToday(); renderMcp(); }
+async function refresh() { state = await api('/api/state'); renderToday(); renderMcp(); renderBriefing(); }
+
+// 오늘 브리핑: 오늘 일정이 있을 때만 보여 줍니다.
+async function renderBriefing() {
+  let b; try { b = await api('/api/briefing'); } catch { return; }
+  $('#briefing').hidden = b.empty;
+  if (b.empty) return;
+  const o = b.outfit;
+  $('#brief-swatch').hidden = !o.accent; if (o.accent) $('#brief-swatch').style.background = o.accent.hex;
+  $('#brief-outfit').textContent = o.line;
+  $('#brief-alerts').replaceChildren(...b.alerts.map(a => el('li', {}, a.text)));
+  $('#brief-free').textContent = b.free.length ? `빈 시간 ${b.free.map(f => `${f.from}~${f.to}`).join(', ')}${b.freeTip ? `. ${b.freeTip}` : ''}` : '';
+}
+
+// 미팅 카드(아래에서 올라오는 시트)
+const KIND_KO = { first: '첫 만남', negotiation: '협상', presentation: '발표', internal: '내부 회의', meal: '식사' };
+const DRESS_KO = { formal: '정장', smart: '비즈니스 캐주얼', casual: '캐주얼' };
+let openId = null;
+async function openMeeting(id) {
+  openId = id;
+  try { fillMeeting(await api(`/api/events/${encodeURIComponent(id)}/advice`)); $('#meeting').showModal(); }
+  catch (err) { alertBubble(err.message); }
+}
+function alertBubble(msg) { const n = el('p', { class: 'status bad', role: 'alert' }, msg); $('#events').before(n); setTimeout(() => n.remove(), 4000); }
+function pickRow(box, map, current, key) {
+  box.replaceChildren(...Object.entries(map).map(([v, label]) => el('button', { type: 'button', role: 'radio', 'aria-checked': String(v === current), onclick: async () => {
+    try { fillMeeting(await api(`/api/events/${encodeURIComponent(openId)}/meta`, { [key]: v })); refresh(); } catch (err) { alertBubble(err.message); }
+  } }, label)));
+}
+function fillMeeting(c) {
+  $('#mt-title').textContent = c.title;
+  $('#mt-when').textContent = when(c.start);
+  $('#mt-img').src = c.outfit.accent ? `/assets/moods/machimi-${c.mood}-${c.outfit.accent.element}.webp` : '/assets/machimi.webp';
+  pickRow($('#mt-kind'), KIND_KO, c.kind, 'kind');
+  pickRow($('#mt-dress'), DRESS_KO, c.dress, 'dress');
+  $('#mt-swatch').hidden = !c.outfit.accent; if (c.outfit.accent) $('#mt-swatch').style.background = c.outfit.accent.hex;
+  $('#mt-outfit').textContent = c.outfit.line;
+  $('#mt-att-row').hidden = !c.attitude; $('#mt-attitude').textContent = c.attitude ?? '';
+  $('#mt-prep').textContent = c.prep;
+  $('#mt-time-row').hidden = !c.timing; $('#mt-timing').textContent = c.timing ?? '';
+  $('#mt-cta').hidden = !c.needsProfile;
+  $('#mt-why-box').hidden = !c.why;
+  if (c.why) {
+    const w = c.why;
+    $('#mt-why').replaceChildren(...[
+      `미팅 날 일진은 ${w.dayPillar}(${w.dayHanja}), 내 일간에서 보면 ${w.tenGod}(${w.group})의 날이에요.`,
+      `${KIND_KO[c.kind]} 자리와 ${w.group}의 날을 맞춰 대화 팁을 골랐어요.`,
+      w.relation && `${w.relation}이에요.`,
+      `${w.colorReason}.`,
+      (c.kindInferred || c.dressInferred) && '자리 성격과 격식은 일정 제목으로 짐작했어요. 위에서 바꿀 수 있어요.'
+    ].filter(Boolean).map(x => el('li', {}, x)));
+  }
+}
+$('#mt-close').addEventListener('click', () => $('#meeting').close());
+$('#meeting').addEventListener('click', e => { if (e.target.closest('[data-go]')) $('#meeting').close(); });
 
 document.addEventListener('click', e => { const g = e.target.closest('[data-go]'); if (g) go(g.dataset.go); const s = e.target.closest('[data-say]'); if (s) say(s.dataset.say); });
 $('#composer').addEventListener('submit', e => { e.preventDefault(); say($('#input').value); });

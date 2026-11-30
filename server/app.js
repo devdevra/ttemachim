@@ -10,6 +10,7 @@ import { createProvider } from '../src/ai/index.js';
 import { fourPillars } from '../src/engine/pillars.js';
 import { natalChart } from '../src/engine/chart.js';
 import { personalToday, compatTaste } from '../src/content/today.js';
+import { meetingAdvice, dailyBriefing, birthFromProfile, KINDS, DRESSES } from '../src/content/meeting.js';
 import { createMcpHandler } from './mcp.js';
 import { memoryStore } from './store.js';
 import { createAuth, allowAttempt, escapeHtml, page, PAGE_HEADERS } from './auth.js';
@@ -112,7 +113,7 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
   const publicProvider = () => ({ kind: providerCfg.kind, label: PROVIDER_LABEL[providerCfg.kind] ?? providerCfg.kind, model: provider.model ?? null, effort: provider.effort ?? null });
   const mcpInfo = () => ({ url: `${publicUrl ?? 'http://127.0.0.1:8787'}/mcp`, oauth: !!oauth });
   /** 저장된 생년월일 입력값(계산 결과는 저장하지 않고 매번 계산) */
-  const birthOf = profile => (profile?.date ? { date: profile.date, time: profile.time ?? undefined, gender: profile.gender ?? undefined, dayRollover: profile.dayRollover ?? 'midnight' } : null);
+  const birthOf = birthFromProfile;
   /** 프로필 입력 확인. 틀리면 오류 문장, 맞으면 저장할 값 */
   function cleanProfile(body) {
     const date = typeof body.date === 'string' ? body.date : '';
@@ -132,7 +133,7 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
     const birth = birthOf(ctx.profile);
     const from = `${t}T00:00:00+09:00`, to = new Date(Date.parse(from) + 14 * 864e5).toISOString();
     return {
-      today: todayInfo(t), events: ctx.schedule.listEvents(from, to), pending: ctx.schedule.pending(), provider: publicProvider(), login: !!auth, mcp: mcpInfo(),
+      today: todayInfo(t), events: ctx.schedule.listEvents(from, to).map(e => { const a = meetingAdvice(birth, e); return { ...e, advice: { kindKo: a.kindKo, dressKo: a.dressKo, attitude: a.attitude, mood: a.mood, hex: a.outfit.accent?.hex ?? null } }; }), pending: ctx.schedule.pending(), provider: publicProvider(), login: !!auth, mcp: mcpInfo(),
       account: { name: account?.name ?? null, provider: account?.provider ?? 'local', canDelete: !!auth },
       profile: birth ? { date: birth.date, time: birth.time ?? null, gender: birth.gender ?? null, dayRollover: birth.dayRollover } : null,
       personal: birth ? personalToday(birth, t) : null
@@ -152,7 +153,7 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
           const used = await store.incr(users.key(ctx.uid, `usage:ai:${today()}`), 2 * 86400);
           if (used > aiDailyLimit) return [429, { error: `오늘은 마침이와 ${aiDailyLimit}번 대화해서 쉬는 중이에요. 내일 다시 만나요.`, code: 'daily_limit' }];
         }
-        const r = await chatTurn({ provider, schedule: ctx.schedule, history: ctx.history, userText: text, today: today() });
+        const r = await chatTurn({ provider, schedule: ctx.schedule, history: ctx.history, userText: text, today: today(), birth: birthOf(ctx.profile) });
         // 다음 턴에 쓸 기록. 사용자 말 경계에서 잘라 도구 호출과 결과가 짝을 잃지 않게 합니다.
         const starts = r.messages.map((m, i) => (m.role === 'user' ? i : -1)).filter(i => i >= 0);
         ctx.history = r.messages.slice(starts.length > 6 ? starts[starts.length - 6] : 0);
@@ -180,6 +181,13 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
       const date = typeof body.date === 'string' ? body.date : '';
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return [400, { error: '상대 생년월일을 YYYY-MM-DD로 넣어 주세요.' }];
       try { return [200, compatTaste(birth, date)]; } catch { return [400, { error: '계산할 수 없는 날짜예요(1900년 2월 5일 ~ 2100년).' }]; }
+    },
+    'GET /api/briefing': async (ctx, body, res, url) => {
+      const date = url.searchParams.get('date') ?? today();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return [400, { error: '날짜를 YYYY-MM-DD로 넣어 주세요.' }];
+      const from = `${date}T00:00:00+09:00`;
+      try { return [200, dailyBriefing(birthOf(ctx.profile), ctx.schedule.listEvents(from, new Date(Date.parse(from) + 864e5).toISOString()), date)]; }
+      catch { return [400, { error: '계산할 수 없는 날짜예요.' }]; }
     },
     'POST /api/account/delete': async (ctx, body, res) => {
       if (!auth) return [400, { error: '내 컴퓨터 모드에는 계정이 없어요.' }];
@@ -274,9 +282,20 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
             ctx.schedule.decline(m[1]); await ctx.persist(); return send(200, { ok: true });
           } catch (err) { return send(err instanceof RangeError ? 404 : 409, { error: err.message }); }
         }
+        const ev = /^\/api\/events\/([\w-]+)\/(advice|meta)$/.exec(url.pathname);
+        if (ev) {
+          const event = ctx.schedule.get(ev[1]);
+          if (!event) return send(404, { error: '일정을 찾을 수 없어요.' });
+          if (ev[2] === 'advice' && req.method === 'GET') return send(200, meetingAdvice(birthOf(ctx.profile), event));
+          if (ev[2] === 'meta' && req.method === 'POST') {
+            try { const e = ctx.schedule.setMeta(ev[1], { kind: body.kind, dress: body.dress }, { kinds: KINDS, dresses: DRESSES }); await ctx.persist(); return send(200, meetingAdvice(birthOf(ctx.profile), e)); }
+            catch (err) { return send(400, { error: '자리 성격이나 격식 값이 올바르지 않아요.' }); }
+          }
+          return send(405, { error: '지원하지 않는 방식입니다.' });
+        }
         const route = routes[`${req.method} ${url.pathname}`];
         if (!route) return send(404, { error: '없는 주소입니다.' });
-        const [code, obj] = await route(ctx, body, res);
+        const [code, obj] = await route(ctx, body, res, url);
         return send(code, obj);
       }
       // 첫 화면: 로그인 안 했으면 로그인으로(배포에서는 CDN이 주므로 화면 쪽에서도 401을 보고 이동).

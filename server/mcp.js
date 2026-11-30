@@ -4,16 +4,17 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { z } from 'zod';
 import { runTool } from '../src/assistant/agent.js';
+import { birthFromProfile } from '../src/content/meeting.js';
 
 const json = obj => ({ content: [{ type: 'text', text: JSON.stringify(obj) }], structuredContent: obj });
 const fail = err => ({ content: [{ type: 'text', text: err.message }], isError: true });
 const ISO = z.string().describe('ISO 8601 시각, 한국 시간대 포함. 예: 2026-12-01T14:00:00+09:00');
 
-export function buildMcpServer({ schedule, today, persist, appUrl }) {
+export function buildMcpServer({ schedule, today, persist, appUrl, profile = null }) {
   const server = new McpServer({ name: 'ttemachim', version: '0.1.0' }, {
     instructions: `때마침은 사주 흐름을 참고하는 일정 비서입니다. 시간을 제안하기 전에 list_events로 빈 시간을 확인하고, get_day_pillars 결과만 간지 근거로 쓰세요. propose_event는 후보를 올릴 뿐이고, 실제 추가는 사용자가 때마침 앱(${appUrl})에서 승인해야 일어납니다. 승인 전에는 일정이 잡혔다고 말하지 마세요. 운세는 참고용이며 결과를 장담하지 마세요.`
   });
-  const call = (name, input) => runTool(schedule, { name, input });
+  const call = (name, input) => runTool(schedule, { name, input }, { birth: birthFromProfile(profile) });
 
   server.registerTool('today', {
     title: '오늘 날짜와 일진',
@@ -35,6 +36,20 @@ export function buildMcpServer({ schedule, today, persist, appUrl }) {
     inputSchema: { date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe('YYYY-MM-DD') },
     annotations: { readOnlyHint: true, openWorldHint: false }
   }, async ({ date }) => { try { return json(call('get_day_pillars', { date })); } catch (e) { return fail(e); } });
+
+  server.registerTool('get_meeting_advice', {
+    title: '미팅 조언',
+    description: '일정 하나의 미팅 카드(복장, 포인트 색, 대화 태도, 준비, 시간 주의)를 돌려줍니다. 일정 id를 주거나, 아직 없는 일정이면 title과 start를 주세요. 사용자가 때마침에 생년월일을 넣었으면 사주에 맞춘 색과 대화 팁이 붙습니다.',
+    inputSchema: { eventId: z.string().optional(), title: z.string().max(100).optional(), start: ISO.optional(), kind: z.enum(['first', 'negotiation', 'presentation', 'internal', 'meal']).optional().describe('자리 성격: 첫 만남, 협상, 발표, 내부 회의, 식사') },
+    annotations: { readOnlyHint: true, openWorldHint: false }
+  }, async input => { try { return json(call('get_meeting_advice', input)); } catch (e) { return fail(e); } });
+
+  server.registerTool('get_daily_briefing', {
+    title: '하루 브리핑',
+    description: '한국 날짜(YYYY-MM-DD)의 하루 브리핑: 그날 입을 옷 한 벌, 일정별 한 줄 조언, 빠듯한 이동, 빈 시간.',
+    inputSchema: { date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe('YYYY-MM-DD') },
+    annotations: { readOnlyHint: true, openWorldHint: false }
+  }, async ({ date }) => { try { return json(call('get_daily_briefing', { date })); } catch (e) { return fail(e); } });
 
   server.registerTool('propose_event', {
     title: '일정 후보 올리기',
@@ -98,7 +113,7 @@ export function createMcpHandler({ open, today, appUrl, authenticate, resourceMe
     } else uid = 'local';
     if (req.method !== 'POST') return send(405, 'POST만 받습니다(무상태 모드).', { allow: 'POST' });
     const ctx = await open(uid);
-    const server = buildMcpServer({ schedule: ctx.schedule, today, persist: () => ctx.persist(), appUrl });
+    const server = buildMcpServer({ schedule: ctx.schedule, today, persist: () => ctx.persist(), appUrl, profile: ctx.profile });
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
       enableJsonResponse: true,

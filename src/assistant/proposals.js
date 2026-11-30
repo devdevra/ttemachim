@@ -43,6 +43,19 @@ export function createSchedule({ events = [], proposals = [], now = () => new Da
       if (p.status !== 'pending') throw new Error('이미 처리된 제안입니다.');
       p.status = 'declined'; p.decidedAt = now().toISOString();
     },
-    pending: () => structuredClone(state.proposals.filter(p => p.status === 'pending'))
+    pending: () => structuredClone(state.proposals.filter(p => p.status === 'pending')),
+    get(id) { const e = state.events.find(x => x.id === id); return e ? structuredClone(e) : null; },
+    /** 자리 성격·격식 저장. 사용자가 화면에서 고른 값만 받습니다. null이면 추정으로 되돌림 */
+    setMeta(id, { kind, dress }, allowed) {
+      const e = state.events.find(x => x.id === id);
+      if (!e) throw new RangeError('일정을 찾을 수 없습니다.');
+      for (const [k, v, ok] of [['kind', kind, allowed.kinds], ['dress', dress, allowed.dresses]]) {
+        if (v === undefined) continue;
+        if (v === null) delete e[k];
+        else if (ok.includes(v)) e[k] = v;
+        else throw new TypeError(`${k} 값이 올바르지 않습니다.`);
+      }
+      return structuredClone(e);
+    }
   };
 }
