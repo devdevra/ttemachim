@@ -22,6 +22,7 @@ import { createAuth, allowAttempt, escapeHtml, page, PAGE_HEADERS } from './auth
 import { createUsers } from './users.js';
 import { createPlans, AI_LIMITS, MCP_PER_MINUTE } from './plans.js';
 import { createBilling, billingMode } from './billing.js';
+import { createCalendars } from './calendars.js';
 import { createSocialLogin } from './social.js';
 import { createOAuthServer, SCOPE } from './oauth.js';
 
@@ -70,6 +71,7 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
   const social = auth ? createSocialLogin({ base: publicUrl, store, config: socialConfig, secure, ...(fetchImpl ? { fetch: fetchImpl } : {}) }) : null;
   const users = createUsers(store);
   const plans = createPlans(store, users);
+  const calendars = createCalendars({ users, secret, fetch: fetchImpl, today });
   const billing = createBilling({ store, plans, mode: billingMode(billingConfig), toss: billingConfig.toss ?? {}, secret, fetch: fetchImpl });
   const limits = typeof aiDailyLimit === 'number' ? { free: aiDailyLimit, paid: aiDailyLimit } : aiLimits;
   const clientIp = req => (trustProxy ? (req.headers['x-real-ip'] ?? String(req.headers['x-forwarded-for'] ?? '').split(',')[0].trim()) : '') || req.socket?.remoteAddress || 'unknown';
@@ -171,7 +173,15 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
     try { return [200, await fn()]; }
     catch (e) { if (!e.status) console.error('[billing]', e.code ?? '', e.message); return [e.status ?? 502, { error: e.status ? e.message : '결제 처리 중 문제가 생겼어요. 잠시 뒤에 다시 시도해 주세요.' }]; }
   };
+  const calCall = async fn => {
+    try { return [200, await fn()]; }
+    catch (e) { if (e instanceof calendars.CalendarError) return [e.status, { error: e.message }]; console.error('[calendar]', e?.name ?? '', e?.message ?? ''); return [500, { error: '캘린더를 처리하지 못했어요.' }]; }
+  };
   const routes = {
+    'GET /api/calendars': async ctx => [200, { feeds: await calendars.list(ctx.uid) }],
+    'POST /api/calendars': (ctx, body) => calCall(() => calendars.addUrl(ctx, { url: body.url, consent: body.consent })),
+    'POST /api/calendars/file': (ctx, body) => calCall(() => calendars.addFile(ctx, { text: body.text, name: body.name, consent: body.consent })),
+    'POST /api/calendars/sync-stale': ctx => calCall(() => calendars.syncStale(ctx)),
     'GET /api/state': async ctx => [200, stateOf(ctx, await users.get(ctx.uid))],
     'POST /api/chat': async (ctx, body) => {
       const text = typeof body.text === 'string' ? body.text.trim() : '';
@@ -375,8 +385,12 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
         }
         let body = {};
         if (req.method === 'POST') {
-          let raw = '';
-          for await (const chunk of req) { raw += chunk; if (raw.length > 16384) return send(413, { error: '요청이 너무 큽니다.' }); }
+          // .ics 파일 올리기만 크게(3MB 파일 + JSON 여유, Vercel 요청 한도 4.5MB 안).
+          // 조각을 모아 한 번에 풀어야 한글이 조각 경계에서 깨지지 않습니다.
+          const cap = url.pathname === '/api/calendars/file' ? 4_400_000 : 16384;
+          const parts = []; let size = 0;
+          for await (const chunk of req) { size += chunk.length; if (size > cap) return send(413, { error: '요청이 너무 큽니다.' }); parts.push(Buffer.from(chunk)); }
+          const raw = Buffer.concat(parts).toString('utf8');
           try { body = raw ? JSON.parse(raw) : {}; } catch { return send(400, { error: 'JSON 형식이 아닙니다.' }); }
         }
         const ctx = await openUser(uid);
@@ -386,6 +400,11 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
             if (m[2] === 'approve') { const event = ctx.schedule.approve(m[1], Number(body.option)); await ctx.persist(); return send(200, { event }); }
             ctx.schedule.decline(m[1]); await ctx.persist(); return send(200, { ok: true });
           } catch (err) { return send(err instanceof RangeError ? 404 : 409, { error: err.message }); }
+        }
+        const cm = /^\/api\/calendars\/(cal_[\w-]+)\/(sync|delete)$/.exec(url.pathname);
+        if (cm && req.method === 'POST') {
+          const [code, obj] = await calCall(() => cm[2] === 'sync' ? calendars.sync(ctx, cm[1]) : calendars.remove(ctx, cm[1]));
+          return send(code, obj);
         }
         const pm = /^\/api\/people\/([\w-]+)(?:\/(delete|times))?$/.exec(url.pathname);
         if (pm) {

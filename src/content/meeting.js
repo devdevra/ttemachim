@@ -173,7 +173,8 @@ export function meetingAdvice(birth, event, person = null) {
  * @param {string} date YYYY-MM-DD
  */
 export function dailyBriefing(birth, events, date, personFor = () => null) {
-  const list = events.filter(e => kstParts(e.start).date === date).sort((a, b) => a.start.localeCompare(b.start));
+  // 하루 종일·'한가함' 일정은 브리핑의 자리·빈 시간 계산에서 뺍니다.
+  const list = events.filter(e => e.busy !== false && kstParts(e.start).date === date).sort((a, b) => a.start.localeCompare(b.start));
   const personal = birth ? personalToday(birth, date) : null;
   if (!list.length) return { date, empty: true, personal, cards: [], outfit: null, alerts: [], free: [] };
   const cards = list.map(e => meetingAdvice(birth, e, birth ? personFor(e) : null));

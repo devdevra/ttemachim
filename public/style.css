@@ -284,3 +284,18 @@ body.chatting .tabs { display: none }
 .lf-row input, .lf-row select { height: 48px; padding: 0 10px; border-radius: 14px; border: 1.5px solid var(--line); background: var(--bg); color: inherit; font: inherit }
 .people .people-empty { border: 0; background: none }
 .chat-top .chip { align-self: center }
+
+/* 내 캘린더 가져오기 */
+.cal-feeds { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px }
+.cal-feed { padding: 10px 12px; border-radius: 14px; background: var(--soft) }
+.cal-feed .row { margin-top: 6px }
+.cal-name { font-weight: 700 }
+.cal-help { margin: 4px 0 8px }
+.cal-help summary { cursor: pointer; color: var(--accent); font-size: 14px }
+.cal-help dl { margin: 8px 0 0; font-size: 14px }
+.cal-help dt { font-weight: 700; margin-top: 8px }
+.cal-help dd { margin: 2px 0 0; color: var(--muted) }
+.small.bad { color: var(--mark) }
+.ev-src { display: block; font-size: 12px; color: var(--muted) }
+.events li.ev-plain { padding: 0 14px }
+.ev-plain .ev-main { padding: 10px 0 }

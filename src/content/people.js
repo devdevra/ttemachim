@@ -63,7 +63,7 @@ export function findTimes(birth, person, { kind, durationMinutes, from, days = 1
   const chart = natalChart(birth);
   const myStem = chart.dayMaster.stem, myBranch = chart.pillars.find(p => p.key === 'day').branch;
   const other = pillarOf(person.pillar);
-  const busy = events.map(e => [Date.parse(e.start), Date.parse(e.end ?? e.start)]);
+  const busy = events.filter(e => e.busy !== false).map(e => [Date.parse(e.start), Date.parse(e.end ?? e.start)]);
   const dur = durationMinutes * 60000;
   const all = [];
   let checked = 0;

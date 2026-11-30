@@ -62,12 +62,21 @@ function renderToday() {
   // 마침이: 오늘의 결이 기본 표정, 넥타이는 오늘의 색(생일이 없으면 오늘 일진의 오행)
   mascot.setBase(me?.mood ?? 'calm', me?.color.element ?? t.element);
   const ev = $('#events'); ev.replaceChildren();
-  if (!state.events.length) ev.append(el('li', {}, el('span', { class: 'muted' }, '앞으로 2주 동안 일정이 없어요.')));
+  if (!state.events.length) ev.append(el('li', { class: 'ev-empty' }, el('span', { class: 'muted' }, '앞으로 2주 동안 일정이 없어요. '), el('button', { type: 'button', class: 'link-btn', 'data-go': 'settings' }, '내 캘린더 가져오기')));
   for (const e of state.events) {
+    // 하루 종일·'한가함' 일정은 미팅 카드 없이 한 줄로만
+    if (e.allDay || e.busy === false) {
+      ev.append(el('li', { class: 'ev ev-plain' }, el('span', { class: 'ev-main' },
+        el('time', { datetime: e.start }, e.allDay ? `${KO.format(new Date(e.start))} 하루 종일` : when(e.start)),
+        el('span', { class: 'ev-title' }, e.title),
+        e.source ? el('span', { class: 'ev-src' }, `${e.source.name}에서`) : null)));
+      continue;
+    }
     const a = e.advice ?? {};
     const dot = el('span', { class: 'ev-dot', 'aria-hidden': 'true' }); if (a.hex) dot.style.background = a.hex;
     ev.append(el('li', { class: 'ev' }, el('button', { type: 'button', class: 'ev-btn', onclick: () => openMeeting(e.id) },
-      el('span', { class: 'ev-main' }, el('time', { datetime: e.start }, when(e.start)), el('span', { class: 'ev-title' }, e.title), el('span', { class: 'ev-tip' }, `${a.kindKo ?? ''} · ${a.dressKo ?? ''}${a.attitude ? ` · ${a.attitude}` : ''}`)),
+      el('span', { class: 'ev-main' }, el('time', { datetime: e.start }, when(e.start)), el('span', { class: 'ev-title' }, e.title), el('span', { class: 'ev-tip' }, `${a.kindKo ?? ''} · ${a.dressKo ?? ''}${a.attitude ? ` · ${a.attitude}` : ''}`),
+        e.source ? el('span', { class: 'ev-src' }, `${e.source.name}에서`) : null),
       dot)));
   }
   const n = state.pending.length;
@@ -177,6 +186,7 @@ function renderMcp() {
     ? '아래 AI에 이 주소를 연결하면, 그 AI 안에서 때마침 일정과 일진을 보고 일정 후보를 올릴 수 있어요. 처음 연결할 때 때마침 계정으로 한 번 허용하고, 그 AI는 내 일정만 볼 수 있어요.'
     : '지금은 내 컴퓨터 모드예요. Claude Code·Cursor·VS Code에서만 연결되고, 다른 AI는 배포판 주소가 필요해요.';
   renderAccount();
+  renderCalendars();
   renderPlan().then(renderMcpNote);
   const list = $('#integrations'); list.replaceChildren();
   for (const it of INTEGRATIONS(url)) {
@@ -287,6 +297,60 @@ function renderMcpNote() {
   note.hidden = !free;
   note.textContent = '연결은 지금도 할 수 있지만, AI 앱이 때마침 도구를 쓰려면 유료 플랜이 필요해요.';
 }
+// 내 캘린더 가져오기(iCal 주소 연결, .ics 파일). 읽기만 하고 원래 캘린더는 바꾸지 않아요.
+const TIME_KO = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+async function renderCalendars() {
+  let r; try { r = await api('/api/calendars'); } catch { return; }
+  const list = $('#cal-feeds');
+  $('#cal-add').open = $('#cal-add').open || !r.feeds.length;
+  list.replaceChildren(...r.feeds.map(f => {
+    const st = el('p', { class: 'small', role: 'status' });
+    const sync = f.kind === 'url' ? el('button', { type: 'button', class: 'btn sm', onclick: async () => {
+      sync.disabled = true; st.className = 'small'; st.textContent = '가져오는 중이에요…';
+      try { await api(`/api/calendars/${f.id}/sync`, {}); await refresh(); } catch (e) { st.className = 'small bad'; st.textContent = e.message; sync.disabled = false; }
+    } }, '지금 가져오기') : null;
+    const del = el('button', { type: 'button', class: 'btn sm danger-ghost', onclick: async () => {
+      if (del.dataset.confirm !== '1') { del.dataset.confirm = '1'; del.textContent = '한 번 더 누르면 끊고 가져온 일정도 지워요'; return; }
+      try { await api(`/api/calendars/${f.id}/delete`, {}); await refresh(); } catch (e) { st.className = 'small bad'; st.textContent = e.message; }
+    } }, '연결 끊기');
+    const meta = `${f.kind === 'url' ? f.source : `파일 · ${f.source}`} · 일정 ${f.count}개${f.truncated ? '(최대 500개까지)' : ''}${f.lastSync ? ` · ${TIME_KO.format(new Date(f.lastSync))}에 가져옴` : ''}`;
+    return el('li', { class: 'cal-feed' }, el('p', { class: 'cal-name' }, f.name ?? f.source), el('p', { class: 'muted small' }, meta),
+      f.error ? el('p', { class: 'small bad' }, f.error) : null, el('div', { class: 'row' }, sync, del), st);
+  }));
+}
+function calBusy(on) { for (const b of $('#cal-form').querySelectorAll('button')) b.disabled = on; }
+$('#cal-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const st = $('#cal-status'), url = $('#cal-url').value.trim();
+  st.className = 'status';
+  if (!url) { st.className = 'status bad'; st.textContent = '캘린더 주소를 붙여 넣어 주세요.'; $('#cal-url').focus(); return; }
+  if (!$('#cal-consent').checked) { st.className = 'status bad'; st.textContent = '안내를 확인하고 체크해 주세요.'; $('#cal-consent').focus(); return; }
+  calBusy(true); st.textContent = '캘린더를 읽는 중이에요…';
+  try {
+    const f = await api('/api/calendars', { url, consent: true });
+    $('#cal-url').value = ''; st.textContent = `${f.name ?? f.source}에서 일정 ${f.count}개를 가져왔어요.`;
+    await refresh();
+  } catch (err) { st.className = 'status bad'; st.textContent = err.message; }
+  finally { calBusy(false); }
+});
+$('#cal-file-btn').addEventListener('click', () => {
+  const st = $('#cal-status');
+  if (!$('#cal-consent').checked) { st.className = 'status bad'; st.textContent = '안내를 확인하고 체크해 주세요.'; $('#cal-consent').focus(); return; }
+  $('#cal-file').click();
+});
+$('#cal-file').addEventListener('change', async () => {
+  const file = $('#cal-file').files[0], st = $('#cal-status'); $('#cal-file').value = '';
+  if (!file) return;
+  st.className = 'status';
+  if (file.size > 3 * 1024 * 1024) { st.className = 'status bad'; st.textContent = '파일이 너무 커요(3MB까지).'; return; }
+  calBusy(true); st.textContent = '파일을 읽는 중이에요…';
+  try {
+    const f = await api('/api/calendars/file', { text: await file.text(), name: file.name, consent: true });
+    st.textContent = `${f.source}에서 일정 ${f.count}개를 가져왔어요.`;
+    await refresh();
+  } catch (err) { st.className = 'status bad'; st.textContent = err.message; }
+  finally { calBusy(false); }
+});
 const VIA = { google: 'Google', kakao: '카카오', password: '운영자 비밀번호' };
 function renderAccount() {
   $('#account-box').hidden = !state.login;
@@ -583,6 +647,8 @@ document.addEventListener('click', e => { const g = e.target.closest('[data-go]'
 $('#composer').addEventListener('submit', e => { e.preventDefault(); say($('#input').value); });
 refresh().then(async () => {
   later(() => mascot.upgrade());
+  // 연결한 캘린더가 1시간 넘게 지났으면 뒤에서 다시 가져와요.
+  later(() => api('/api/calendars/sync-stale', {}).then(r => { if (r.synced) refresh(); }).catch(() => {}));
   if (await billingReturn()) return;
   let v = 'today'; try { v = localStorage.getItem('ttemachim:view') || v; } catch {}
   if (location.hash === '#settings') { v = 'settings'; history.replaceState(null, '', '/'); }

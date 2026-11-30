@@ -5,7 +5,8 @@ const newId = p => `${p}_${Date.now().toString(36)}_${(++seq).toString(36)}`;
 export function createSchedule({ events = [], proposals = [], now = () => new Date() } = {}) {
   const state = { events: [...events], proposals: [...proposals] };
   const overlaps = (a0, a1, b0, b1) => a0 < b1 && b0 < a1;
-  const conflictsFor = (start, end) => state.events.filter(e => overlaps(Date.parse(start), Date.parse(end), Date.parse(e.start), Date.parse(e.end)));
+  // 하루 종일·'한가함' 일정(busy:false)은 겹침으로 치지 않습니다.
+  const conflictsFor = (start, end) => state.events.filter(e => e.busy !== false && overlaps(Date.parse(start), Date.parse(end), Date.parse(e.start), Date.parse(e.end)));
 
   return {
     snapshot: () => structuredClone(state),
@@ -43,6 +44,21 @@ export function createSchedule({ events = [], proposals = [], now = () => new Da
       if (p.status !== 'pending') throw new Error('이미 처리된 제안입니다.');
       p.status = 'declined'; p.decidedAt = now().toISOString();
     },
+    /**
+     * 바깥 캘린더(feed)에서 가져온 일정을 통째로 바꿉니다. 사용자가 고른 자리 성격·격식·만나는 사람은 extId로 이어 붙입니다.
+     * 가져온 일정은 { source: { feed, name } }가 붙고, 때마침에서 지울 수 없습니다.
+     */
+    replaceImported(feedId, sourceName, events) {
+      const keep = new Map(state.events.filter(e => e.source?.feed === feedId).map(e => [e.extId, e]));
+      state.events = state.events.filter(e => e.source?.feed !== feedId);
+      for (const x of events) {
+        const old = keep.get(x.extId);
+        state.events.push({ id: old?.id ?? newId('ext'), title: x.title, start: x.start, end: x.end, extId: x.extId, allDay: !!x.allDay, busy: x.busy !== false, source: { feed: feedId, name: sourceName },
+          ...(old?.kind ? { kind: old.kind } : {}), ...(old?.dress ? { dress: old.dress } : {}), ...(old?.personId ? { personId: old.personId } : {}) });
+      }
+      return events.length;
+    },
+    removeImported(feedId) { const n = state.events.length; state.events = state.events.filter(e => e.source?.feed !== feedId); return n - state.events.length; },
     pending: () => structuredClone(state.proposals.filter(p => p.status === 'pending')),
     get(id) { const e = state.events.find(x => x.id === id); return e ? structuredClone(e) : null; },
     /** 자리 성격·격식 저장. 사용자가 화면에서 고른 값만 받습니다. null이면 추정으로 되돌림 */

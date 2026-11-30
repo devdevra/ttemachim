@@ -173,6 +173,28 @@
     <!-- 연동 -->
     <section id="view-settings" class="view" aria-labelledby="settings-title" hidden>
       <header class="top"><div><h1 id="settings-title">연동</h1><p class="muted small">쓰고 있는 AI 앱에서 때마침 일정을 다뤄 보세요</p></div></header>
+      <div class="card" id="cal-card">
+        <p class="card-title">내 캘린더 가져오기</p>
+        <p class="muted small">구글·애플·아웃룩 캘린더 일정을 읽어 와서 미팅 조언, 오늘 브리핑, 겹치는 시간 확인에 써요. 원래 캘린더는 바꾸지 않아요.</p>
+        <ul class="cal-feeds" id="cal-feeds"></ul>
+        <details class="why" id="cal-add"><summary>캘린더 연결하기</summary>
+          <form class="form" id="cal-form" novalidate>
+            <div class="field"><label for="cal-url">캘린더 iCal 주소</label><input id="cal-url" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://calendar.google.com/calendar/ical/…/basic.ics"></div>
+            <details class="cal-help"><summary>주소 찾는 법</summary>
+              <dl>
+                <dt>구글 캘린더</dt><dd>컴퓨터에서 calendar.google.com을 열고 설정 &gt; 내 캘린더의 설정에서 캘린더를 고른 뒤, 캘린더 통합의 'iCal 형식의 비공개 주소'를 복사하세요. 이 주소를 아는 사람은 일정을 볼 수 있으니 다른 곳에 올리지 마세요. 회사·학교 계정은 관리자가 막아 두었을 수 있어요.</dd>
+                <dt>애플 캘린더</dt><dd>컴퓨터나 태블릿에서 icloud.com/calendar를 열고 캘린더 정보 버튼 &gt; 공개 캘린더를 켠 뒤 링크를 복사하세요. 공개 캘린더라 링크를 가진 사람은 볼 수 있어요.</dd>
+                <dt>아웃룩</dt><dd>outlook.com 캘린더에서 설정 &gt; 캘린더 &gt; 공유 캘린더 &gt; 캘린더 게시에서 캘린더와 보여 줄 범위를 고르고 게시한 뒤 ICS 링크를 복사하세요.</dd>
+                <dt>그 밖의 캘린더</dt><dd>.ics 파일로 내보낼 수 있으면 아래에서 파일을 올려 주세요. 파일은 한 번만 가져와요.</dd>
+              </dl>
+            </details>
+            <label class="check"><input type="checkbox" id="cal-consent"> 가져온 일정의 제목과 시간을 때마침에 저장하고, 마침이 대화와 연결한 AI 앱이 읽을 수 있다는 것을 확인했어요. 설명·장소·참석자는 저장하지 않고, 연결을 끊거나 탈퇴하면 지워요.</label>
+            <div class="row"><button type="submit" class="btn primary">주소 연결하기</button><button type="button" class="btn" id="cal-file-btn">.ics 파일 올리기</button></div>
+            <input id="cal-file" type="file" accept=".ics,text/calendar" hidden>
+            <p class="status" id="cal-status" role="status"></p>
+          </form>
+        </details>
+      </div>
       <div class="card plan" id="plan-card" hidden>
         <p class="eyebrow">때마침 유료 플랜</p>
         <p class="card-title" id="plan-title"></p>
