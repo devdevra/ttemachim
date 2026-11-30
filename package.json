@@ -6,12 +6,15 @@
     "test": "node --test",
     "gen:terms": "node scripts/gen-terms.mjs",
     "start": "node server/index.js",
-    "gen:lunar": "node scripts/gen-lunar.mjs"
+    "gen:lunar": "node scripts/gen-lunar.mjs",
+    "build:machimi": "node scripts/build-machimi.mjs"
   },
   "devDependencies": {
     "astronomy-engine": "2.1.19",
+    "esbuild": "^0.24.0",
     "korean-lunar-calendar": "0.4.0",
-    "lunar-javascript": "1.7.8"
+    "lunar-javascript": "1.7.8",
+    "three": "^0.128.0"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",

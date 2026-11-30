@@ -1,4 +1,5 @@
 // 때마침 화면. 서버 API만 부르고, 키나 캘린더 쓰기 권한은 화면에 두지 않습니다.
+import { createMascot } from '/mascot.js';
 const $ = s => document.querySelector(s);
 const api = async (path, body) => {
   const res = await fetch(path, body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json', 'x-ttemachim': '1' }, body: JSON.stringify(body) });
@@ -13,12 +14,14 @@ const when = iso => `${KO.format(new Date(iso))} ${KO_T.format(new Date(iso))}`;
 const el = (tag, attrs = {}, ...kids) => { const n = document.createElement(tag); for (const [k, v] of Object.entries(attrs)) { if (k === 'class') n.className = v; else if (k.startsWith('on')) n.addEventListener(k.slice(2), v); else n.setAttribute(k, v); } for (const k of kids) if (k != null && k !== false) n.append(k); return n; };
 
 const COLOR_KO = { wood: '청록', fire: '다홍', earth: '황토', metal: '은백', water: '쪽빛' };
-const MOOD_KO = { calm: '평온한', happy: '기쁜', caution: '조심하는', thinking: '생각하는' };
 /** 받침이 있으면 '이', 없으면 '가' */
 const iga = w => { const c = w.charCodeAt(w.length - 1) - 0xAC00; return c >= 0 && c < 11172 && c % 28 ? '이' : '가'; };
 const EL_KO = { wood: '목', fire: '화', earth: '토', metal: '금', water: '수' };
 const EL_HEX = { wood: '#398477', fire: '#D75D47', earth: '#CC943E', metal: '#9AA1AD', water: '#315B9B' };
 let state = null;
+const mascot = createMascot({ hero: $('#mascot-hero'), chat: $('#mascot-chat') });
+/** 화면이 다 뜬 뒤 쉬는 시간에 */
+const later = fn => (window.requestIdleCallback ? requestIdleCallback(fn, { timeout: 3000 }) : setTimeout(fn, 1500));
 const shown = new Set();
 
 function go(view) {
@@ -27,6 +30,7 @@ function go(view) {
   document.body.classList.toggle('chatting', view === 'chat');
   if (view === 'chat') { renderPendingInLog(); $('#input').focus({ preventScroll: true }); scrollLog(); }
   if (view === 'saju') renderSaju();
+  mascot.show(view === 'chat' ? 'chat' : 'hero');
   try { localStorage.setItem('ttemachim:view', view); } catch {}
 }
 
@@ -35,7 +39,6 @@ function renderToday() {
   $('#today-date').textContent = KO.format(new Date(`${t.date}T12:00:00+09:00`));
   $('#today-pillar').textContent = `일진 ${t.day}`;
   $('#today-element').textContent = `${t.hanja}\n오늘의 색 ${t.elementKo}(${COLOR_KO[t.element]})`;
-  $('#tie').style.background = t.tie;
   // 나만의 오늘의 결(생년월일이 있으면). 없으면 공통 일진만 보여 주고 생일 넣기 카드를 띄웁니다.
   const me = state.personal;
   $('#profile-cta').hidden = !!me; $('#color-card').hidden = !me;
@@ -45,9 +48,6 @@ function renderToday() {
     $('#today-sub').textContent = me.sub ?? '';
     $('#today-pillar').textContent = `일진 ${t.day} · ${me.theme}의 날`;
     $('#today-element').textContent = '';
-    $('#hero-img').src = `/assets/moods/machimi-${me.mood}-${me.color.element}.webp`;
-    $('#hero-img').alt = `마침이, ${MOOD_KO[me.mood]} 표정`;
-    $('#tie').hidden = true;
     $('#color-swatch').style.background = me.color.hex;
     $('#color-title').textContent = `오늘의 색 ${me.color.name}(${me.color.elementKo})`;
     $('#color-tip').textContent = `${me.color.tones} 톤을 ${me.color.items}에 써 보세요. 자리의 격식이 먼저예요.`;
@@ -58,7 +58,9 @@ function renderToday() {
       w.relation && `${w.relation}이에요.`,
       `${w.colorReason}. 그래서 그 색을 권해요.`
     ].filter(Boolean).map(x => el('li', {}, x)));
-  } else { $('#hero-img').src = '/assets/machimi.webp'; $('#hero-img').alt = '마침이'; $('#tie').hidden = false; }
+  }
+  // 마침이: 오늘의 결이 기본 표정, 넥타이는 오늘의 색(생일이 없으면 오늘 일진의 오행)
+  mascot.setBase(me?.mood ?? 'calm', me?.color.element ?? t.element);
   const ev = $('#events'); ev.replaceChildren();
   if (!state.events.length) ev.append(el('li', {}, el('span', { class: 'muted' }, '앞으로 2주 동안 일정이 없어요.')));
   for (const e of state.events) {
@@ -97,12 +99,12 @@ function approvalCard(p) {
   const done = (text, ok) => { card.querySelector('.tag').textContent = ok ? '추가됨' : '닫음'; card.querySelector('.tag').classList.toggle('ok', ok); opts.querySelectorAll('button').forEach(b => (b.disabled = true)); add.disabled = other.disabled = true; status.textContent = text; };
   add.addEventListener('click', async () => {
     add.disabled = other.disabled = true;
-    try { const { event } = await api(`/api/proposals/${p.id}/approve`, { option: pick }); done(`${when(event.start)}에 넣었어요.`, true); await refresh(); }
+    try { const { event } = await api(`/api/proposals/${p.id}/approve`, { option: pick }); done(`${when(event.start)}에 넣었어요.`, true); mascot.react('approved'); await refresh(); }
     catch (err) { status.textContent = err.message; status.className = 'status bad'; add.disabled = other.disabled = false; }
   });
   other.addEventListener('click', async () => {
     add.disabled = other.disabled = true;
-    try { await api(`/api/proposals/${p.id}/decline`, {}); done('이 후보는 닫았어요. 원하는 날짜나 시간대를 말씀해 주세요.', false); await refresh(); $('#input').focus(); }
+    try { await api(`/api/proposals/${p.id}/decline`, {}); done('이 후보는 닫았어요. 원하는 날짜나 시간대를 말씀해 주세요.', false); mascot.react('declined'); await refresh(); $('#input').focus(); }
     catch (err) { status.textContent = err.message; add.disabled = other.disabled = false; }
   });
   $('#log').append(card); scrollLog();
@@ -115,13 +117,15 @@ async function say(text) {
   bubble('me', text); $('#input').value = '';
   const wait = bubble('bot wait', '마침이가 생각하는 중이에요…');
   const send = $('#composer button'); send.disabled = true;
+  mascot.react('chatWait');
   try {
     const r = await api('/api/chat', { text });
     wait.remove();
     if (r.reply) bubble('bot', r.reply);
     for (const p of r.proposals) approvalCard(p);
+    mascot.react(r.proposals.length ? 'chatProposal' : 'chatReply');
     await refresh();
-  } catch (err) { wait.remove(); bubble('err', err.message); }
+  } catch (err) { wait.remove(); bubble('err', err.message); mascot.react(err.data?.code === 'daily_limit' ? 'limit' : 'error'); }
   finally { send.disabled = false; }
 }
 
@@ -413,7 +417,7 @@ $('#profile-form').addEventListener('submit', async e => {
   try {
     state = await api('/api/profile', { ...birthVal, time: f.timeKnown.value === 'yes' ? $('#pf-time').value : null, gender: f.gender.value || null, consent: true });
     chart = null; editing = false; st.textContent = '';
-    renderToday(); await renderSaju();
+    renderToday(); mascot.react('profileSaved'); await renderSaju();
   } catch (err) { st.textContent = err.message; st.className = 'status bad'; }
 });
 $('#profile-edit').addEventListener('click', () => { editing = true; renderSaju(); $('#pf-date').focus(); });
@@ -440,6 +444,7 @@ $('#tarot-flip').addEventListener('click', async () => {
   $('#tarot-flip').hidden = true;
   $('#tarot-face').replaceChildren(tarotFace(t.card)); $('#tarot-face').hidden = false;
   $('#tarot-note').textContent = t.note; $('#tarot-note').hidden = false;
+  mascot.react('tarotFlip'); setTimeout(() => mascot.react(t.card.reversed ? 'tarotReversed' : 'tarotUp'), 1200);
 });
 $('#mt-tarot-btn').addEventListener('click', async () => {
   let t; try { t = await api(`/api/events/${encodeURIComponent(openId)}/tarot`); } catch (e) { alertBubble(e.message); return; }
@@ -576,5 +581,13 @@ $('#meeting').addEventListener('click', e => { if (e.target.closest('[data-go]')
 
 document.addEventListener('click', e => { const g = e.target.closest('[data-go]'); if (g) go(g.dataset.go); const s = e.target.closest('[data-say]'); if (s) say(s.dataset.say); });
 $('#composer').addEventListener('submit', e => { e.preventDefault(); say($('#input').value); });
-refresh().then(async () => { if (await billingReturn()) return; let v = 'today'; try { v = localStorage.getItem('ttemachim:view') || v; } catch {} if (location.hash === '#settings') { v = 'settings'; history.replaceState(null, '', '/'); } go(v); })
+refresh().then(async () => {
+  later(() => mascot.upgrade());
+  if (await billingReturn()) return;
+  let v = 'today'; try { v = localStorage.getItem('ttemachim:view') || v; } catch {}
+  if (location.hash === '#settings') { v = 'settings'; history.replaceState(null, '', '/'); }
+  go(v);
+  // 그날 처음 볼 때 한 번 손 인사
+  try { if (localStorage.getItem('ttemachim:greeted') !== state.today.date) { localStorage.setItem('ttemachim:greeted', state.today.date); setTimeout(() => mascot.react('greet'), 600); } } catch {}
+})
   .catch(() => { $('#today-pillar').textContent = '서버에 연결하지 못했어요.'; });

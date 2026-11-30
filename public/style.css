@@ -26,9 +26,30 @@ p { margin: 0 }
 .small { font-size: 14px }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
 .hero { display: flex; align-items: center; gap: 16px; padding: 16px; border-radius: 24px; background: var(--surface); border: 1px solid var(--line-soft) }
-.hero-char { position: relative; flex-shrink: 0 }
-.hero-char img { display: block; width: 120px; height: 120px; object-fit: contain }
-.tie { position: absolute; right: 4px; bottom: 6px; width: 22px; height: 22px; border-radius: 999px; border: 3px solid var(--surface) }
+.mascot { position: relative; flex-shrink: 0; display: block; width: 120px; height: 120px; padding: 0; border: 0; border-radius: 20px; background: none; cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: pan-y }
+.mascot.sm { width: 56px; height: 56px; border-radius: 14px }
+.mascot img { display: block; width: 100%; height: 100%; object-fit: contain; transform-origin: 50% 90% }
+.mascot:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px }
+.mascot .machimi-canvas { position: absolute; inset: 0; width: 100%; height: 100% }
+.mascot.is-3d img { visibility: hidden }
+.mascot:not(.is-3d) .machimi-canvas { display: none }
+/* 3D를 못 쓸 때 그림으로 하는 모션 */
+.mascot.mm-wave img { animation: mm-wave 1.2s ease-in-out }
+.mascot.mm-nod img { animation: mm-nod .9s ease-in-out }
+.mascot.mm-tilt img { animation: mm-tilt 1.2s ease-in-out }
+.mascot.mm-shake img { animation: mm-shake .9s ease-in-out }
+.mascot.mm-jump img, .mascot.mm-cheer img { animation: mm-jump .8s cubic-bezier(.3,.7,.4,1) }
+.mascot.mm-cheer img { animation-iteration-count: 2 }
+.mascot.mm-bow img { animation: mm-bow 1.4s ease-in-out }
+.mascot.mm-spin img { animation: mm-spin 1s ease-in-out }
+@keyframes mm-wave { 25% { transform: rotate(-6deg) } 50% { transform: rotate(5deg) } 75% { transform: rotate(-3deg) } }
+@keyframes mm-nod { 30% { transform: translateY(4px) scaleY(.96) } 60% { transform: none } 80% { transform: translateY(2px) } }
+@keyframes mm-tilt { 30%, 70% { transform: rotate(10deg) } }
+@keyframes mm-shake { 20% { transform: translateX(-5px) } 40% { transform: translateX(5px) } 60% { transform: translateX(-4px) } 80% { transform: translateX(3px) } }
+@keyframes mm-jump { 40% { transform: translateY(-16%) } 70% { transform: translateY(0) scaleY(.94) } }
+@keyframes mm-bow { 30%, 60% { transform: rotateX(28deg) translateY(4px) } }
+@keyframes mm-spin { to { transform: rotateY(360deg) } }
+@media (prefers-reduced-motion: reduce) { .mascot img { animation: none !important } }
 .hero-text .muted { white-space: pre-line }
 .pillar { font: 400 26px/1.25 var(--display) }
 .card { display: flex; flex-direction: column; gap: 10px; padding: 16px; border-radius: 20px; background: var(--surface); border: 1px solid var(--line-soft) }
@@ -52,7 +73,6 @@ p { margin: 0 }
 .opt .warn { color: var(--mark) }
 .chip { min-height: 44px; padding: 0 14px; border-radius: 999px; border: 1.5px solid var(--line); background: var(--surface); cursor: pointer; font-size: 14px; font-weight: 500 }
 .chat-top { margin: -16px -16px 0; padding: 12px 16px; background: var(--surface); border-bottom: 1px solid var(--line-soft) }
-.chat-top img { width: 44px; height: 44px; object-fit: contain }
 .log { flex: 1; min-height: 240px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding-top: 4px }
 .bubble { max-width: 85%; padding: 12px 16px; border-radius: 20px; white-space: pre-wrap; overflow-wrap: anywhere }
 .bubble.me { align-self: flex-end; background: var(--accent); color: var(--on-accent); border-bottom-right-radius: 4px }
@@ -263,3 +283,4 @@ body.chatting .tabs { display: none }
 .cal-seg .seg-opt { min-height: 40px; padding: 0 14px; font-weight: 400 }
 .lf-row input, .lf-row select { height: 48px; padding: 0 10px; border-radius: 14px; border: 1.5px solid var(--line); background: var(--bg); color: inherit; font: inherit }
 .people .people-empty { border: 0; background: none }
+.chat-top .chip { align-self: center }
