@@ -173,6 +173,7 @@ function renderMcp() {
     ? '아래 AI에 이 주소를 연결하면, 그 AI 안에서 때마침 일정과 일진을 보고 일정 후보를 올릴 수 있어요. 처음 연결할 때 때마침 계정으로 한 번 허용하고, 그 AI는 내 일정만 볼 수 있어요.'
     : '지금은 내 컴퓨터 모드예요. Claude Code·Cursor·VS Code에서만 연결되고, 다른 AI는 배포판 주소가 필요해요.';
   renderAccount();
+  renderPlan().then(renderMcpNote);
   const list = $('#integrations'); list.replaceChildren();
   for (const it of INTEGRATIONS(url)) {
     const st = el('p', { class: 'status', role: 'status' });
@@ -189,6 +190,98 @@ function renderMcp() {
       el('div', { class: 'integ-head' }, logo(it), el('p', { class: 'card-title' }, it.name)),
       el('p', { class: 'muted small' }, it.steps), actions, st));
   }
+}
+// 유료 플랜(5단계): 고지·동의 한 번으로 가입, 확인 한 번으로 해지. 가입과 해지 모두 이 카드에서.
+const WON = n => `${n.toLocaleString('ko-KR')}원`;
+const DATE_KO = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', year: 'numeric', month: 'long', day: 'numeric' });
+const dateKo = iso => DATE_KO.format(new Date(iso));
+const PERIOD_KO = { month: '1개월', year: '1년' };
+let plan = null;
+async function renderPlan() {
+  const card = $('#plan-card'), body = $('#plan-body'), st = $('#plan-status');
+  try { plan = await api('/api/billing'); } catch { card.hidden = true; return; }
+  card.hidden = !state.login || plan.always;
+  if (card.hidden) return;
+  body.replaceChildren(); st.textContent = '';
+  const act = async (path, payload, done) => {
+    st.className = 'status'; st.textContent = '처리 중이에요…';
+    try { const r = await api(path, payload); if (done) return done(r); await renderPlan(); renderMcpNote(); }
+    catch (e) { st.className = 'status bad'; st.textContent = e.message; }
+  };
+  if (plan.status === 'free') {
+    $('#plan-title').textContent = '바깥 AI 앱에서 때마침 쓰기';
+    $('#plan-desc').textContent = `ChatGPT, Claude, Cursor 같은 AI 앱에서 내 일정과 일진을 다루고, 마침이와 하루 ${50}번까지 대화할 수 있어요. 운세와 사주는 지금처럼 무료예요.`;
+    if (plan.mode === 'off') { body.append(el('p', { class: 'muted small' }, '결제 준비 중이에요. 곧 열릴 거예요.')); return; }
+    const prices = el('div', { class: 'plan-prices' });
+    for (const p of ['month', 'year']) {
+      prices.append(el('button', { type: 'button', class: `plan-price${p === 'month' ? ' on' : ''}`, 'aria-pressed': String(p === 'month'), 'data-period': p, onclick: e => {
+        prices.querySelectorAll('.plan-price').forEach(b => { const on = b === e.currentTarget; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
+        terms.textContent = termsText(p);
+      } }, el('span', { class: 'pp-amt' }, WON(plan.prices[p])), el('span', { class: 'pp-per' }, p === 'month' ? '매달' : `매년 · 한 달 ${WON(Math.round(plan.prices.year / 12 / 10) * 10)}꼴`)));
+    }
+    const termsText = p => {
+      const next = new Date(); if (p === 'month') next.setMonth(next.getMonth() + 1); else next.setFullYear(next.getFullYear() + 1);
+      return `오늘 ${WON(plan.prices[p])}을 결제하고, ${p === 'month' ? '매달' : '매년'} 같은 날 자동으로 결제해요. 다음 결제일은 ${dateKo(next.toISOString())}이에요. 이 카드에서 언제든 해지할 수 있고, 해지해도 이번 기간 끝까지 쓸 수 있어요. 결제 후 7일 안에 AI 앱 연동을 한 번도 쓰지 않았다면 전액 환불해 드려요.`;
+    };
+    const terms = el('p', { class: 'small plan-terms' }, termsText('month'));
+    const agree = el('input', { type: 'checkbox', id: 'plan-agree' });
+    const pay = el('button', { type: 'button', class: 'btn primary', disabled: 'true', onclick: () => {
+      const period = prices.querySelector('.plan-price.on').dataset.period;
+      act('/api/billing/start', { period }, r => r.clientKey ? openToss(r) : renderPlan().then(renderMcpNote));
+    } }, '동의하고 결제하기');
+    agree.addEventListener('change', () => { pay.disabled = !agree.checked; });
+    body.append(prices, terms, el('label', { class: 'check', for: 'plan-agree' }, agree, ' 위 내용을 확인했고 자동결제에 동의해요.'), pay);
+    if (plan.mode === 'fake') body.append(el('p', { class: 'muted small' }, '시험 모드예요. 실제로 결제되지 않아요.'));
+    return;
+  }
+  const until = plan.until ? dateKo(plan.until) : '';
+  const card4 = plan.card?.last4 ? ` · 카드 끝 ${plan.card.last4}` : '';
+  if (plan.status === 'active') {
+    $('#plan-title').textContent = '유료 플랜 이용 중';
+    $('#plan-desc').textContent = `${PERIOD_KO[plan.period] ?? ''} ${WON(plan.prices[plan.period] ?? 0)} · 다음 결제 ${plan.periodEnd ? dateKo(plan.periodEnd) : ''}${card4}`;
+    const confirmBox = el('div', { class: 'delete-confirm', hidden: 'true' },
+      el('p', { class: 'small' }, `해지하면 다음 결제가 되지 않고, ${plan.periodEnd ? dateKo(plan.periodEnd) : '이번 기간 끝'}까지는 계속 쓸 수 있어요.`),
+      el('div', { class: 'row' }, el('button', { type: 'button', class: 'btn ghost', onclick: () => { confirmBox.hidden = true; start.hidden = false; } }, '취소'),
+        el('button', { type: 'button', class: 'btn danger-solid', onclick: () => act('/api/billing/cancel', {}) }, '해지하기')));
+    const start = el('button', { type: 'button', class: 'btn ghost', onclick: () => { confirmBox.hidden = false; start.hidden = true; } }, '해지하기');
+    body.append(start, confirmBox);
+  } else if (plan.status === 'canceled') {
+    $('#plan-title').textContent = '해지 예정';
+    $('#plan-desc').textContent = `${until}까지 유료 기능을 쓸 수 있어요. 그 뒤로는 자동결제가 되지 않아요.`;
+    body.append(el('button', { type: 'button', class: 'btn primary', onclick: () => act('/api/billing/resume', {}) }, '계속 쓰기'));
+  } else if (plan.status === 'past_due') {
+    $('#plan-title').textContent = '카드 결제가 안 됐어요';
+    $('#plan-desc').textContent = `${until}까지 다시 결제되지 않으면 무료로 바뀌어요. 매일 한 번 다시 시도해요. 카드를 바꾸려면 해지한 뒤 새 카드로 구독해 주세요.`;
+    body.append(el('button', { type: 'button', class: 'btn ghost', onclick: () => act('/api/billing/cancel', {}) }, '해지하기'));
+  }
+}
+const TOSS_SDK = 'https://js.tosspayments.com/v2/standard';
+async function openToss(r) {
+  if (!window.TossPayments) await new Promise((ok, no) => document.head.append(el('script', { src: TOSS_SDK, onload: ok, onerror: () => no(new Error('결제창을 불러오지 못했어요.')) })));
+  const back = `${location.origin}/?billing=`;
+  await window.TossPayments(r.clientKey).payment({ customerKey: r.customerKey }).requestBillingAuth({ method: 'CARD', successUrl: `${back}success`, failUrl: `${back}fail` });
+}
+/** 카드 등록 창에서 돌아왔을 때: 성공이면 서버에서 빌링키 발급과 첫 결제. */
+async function billingReturn() {
+  const q = new URLSearchParams(location.search), r = q.get('billing');
+  if (!r) return false;
+  history.replaceState(null, '', '/');
+  go('settings');
+  const st = $('#plan-status');
+  if (r === 'success') {
+    st.className = 'status'; st.textContent = '결제하는 중이에요…';
+    try { await api('/api/billing/confirm', { authKey: q.get('authKey'), customerKey: q.get('customerKey') }); await renderPlan(); renderMcpNote(); st.textContent = '구독했어요. 이제 아래 AI 앱에서 때마침을 쓸 수 있어요.'; }
+    catch (e) { await renderPlan(); st.className = 'status bad'; st.textContent = e.message; }
+  } else { await renderPlan(); st.className = 'status bad'; st.textContent = q.get('message') ?? '카드 등록을 마치지 못했어요.'; }
+  return true;
+}
+function renderMcpNote() {
+  const free = plan && !plan.paid;
+  $('#mcp-box').classList.toggle('locked', free);
+  let note = $('#mcp-lock');
+  if (!note) { note = el('p', { class: 'small mcp-lock', id: 'mcp-lock' }); $('#mcp-help').after(note); }
+  note.hidden = !free;
+  note.textContent = '연결은 지금도 할 수 있지만, AI 앱이 때마침 도구를 쓰려면 유료 플랜이 필요해요.';
 }
 const VIA = { google: 'Google', kakao: '카카오', password: '운영자 비밀번호' };
 function renderAccount() {
@@ -423,5 +516,5 @@ $('#meeting').addEventListener('click', e => { if (e.target.closest('[data-go]')
 
 document.addEventListener('click', e => { const g = e.target.closest('[data-go]'); if (g) go(g.dataset.go); const s = e.target.closest('[data-say]'); if (s) say(s.dataset.say); });
 $('#composer').addEventListener('submit', e => { e.preventDefault(); say($('#input').value); });
-refresh().then(() => { let v = 'today'; try { v = localStorage.getItem('ttemachim:view') || v; } catch {} if (location.hash === '#settings') { v = 'settings'; history.replaceState(null, '', '/'); } go(v); })
+refresh().then(async () => { if (await billingReturn()) return; let v = 'today'; try { v = localStorage.getItem('ttemachim:view') || v; } catch {} if (location.hash === '#settings') { v = 'settings'; history.replaceState(null, '', '/'); } go(v); })
   .catch(() => { $('#today-pillar').textContent = '서버에 연결하지 못했어요.'; });

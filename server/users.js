@@ -5,13 +5,14 @@
 //   user:<id>:history    마침이 대화 기록(최근 6턴)
 //   user:<id>:profile    생년월일시·출생지·야자시 선택·동의 기록 (1단계)
 //   user:<id>:people     상대 정보(3단계, 동의한 경우만)
+//   user:<id>:plan       유료 플랜 상태(5단계, plans.js)
 //   user:<id>:usage:ai:<날짜>  하루 AI 사용 횟수(이틀 뒤 저절로 지워짐)
 //   idp:<google|kakao>:<sub 해시>  로그인 계정 -> 사용자 아이디
 // 이메일은 받지 않습니다. 구글·카카오가 주는 고유 번호(sub, id)를 해시로 연결합니다.
 // 카카오 번호만 계정에 그대로 둡니다: 탈퇴할 때 카카오 연결 끊기(unlink)에 필요해서입니다.
 import { randomToken, sha256hex } from './auth.js';
 
-export const USER_KINDS = ['schedule', 'history', 'profile', 'people'];
+export const USER_KINDS = ['schedule', 'history', 'profile', 'people', 'plan'];
 const ID = /^[\w-]{1,40}$/;
 
 export function createUsers(store) {

@@ -242,3 +242,13 @@ body.chatting .tabs { display: none }
 .fm-when { color: var(--muted); font-variant-numeric: tabular-nums; }
 .fm-tag { font-size: .75rem; padding: 1px 6px; border-radius: 999px; border: 1px solid currentColor; color: var(--mark); }
 .fm-tag.good { color: var(--ok); }
+
+/* 5단계: 유료 플랜 카드 */
+.plan { border: 1.5px solid var(--accent) }
+.plan-prices { display: grid; grid-template-columns: 1fr 1fr; gap: 8px }
+.plan-price { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 12px; border-radius: 14px; border: 1.5px solid var(--line); background: var(--surface); color: inherit; font: inherit; text-align: left; cursor: pointer; min-height: 44px }
+.plan-price.on { border-color: var(--accent); background: var(--soft) }
+.pp-amt { font-size: 18px; font-weight: 700 }
+.pp-per { font-size: 13px; color: var(--muted) }
+.plan-terms { padding: 10px 12px; border-radius: 12px; background: var(--soft); line-height: 1.55 }
+.mcp-lock { padding: 8px 10px; border-radius: 10px; background: var(--soft); color: var(--muted) }

@@ -149,7 +149,7 @@ test('격리: 두 사람의 일정·승인 대기·대화 기록은 서로 보�
 });
 
 test('MCP: 토큰은 허락한 사람의 일정만 연다', async () => {
-  const s = await start();
+  const s = await start({ billing: { fake: true } });
   try {
     const aCookie = (await socialLogin(s, 'google')).cookie;
     const b = api(s, (await socialLogin(s, 'kakao')).cookie);
@@ -172,6 +172,16 @@ test('MCP: 토큰은 허락한 사람의 일정만 연다', async () => {
 
     const c = new Client({ name: 't', version: '1' });
     await c.connect(new StreamableHTTPClientTransport(new URL(`${s.base}/mcp`), { requestInit: { headers: { authorization: `Bearer ${tok.access_token}` } } }));
+    // 무료 계정: 연결과 도구 목록은 되지만 도구를 부르면 유료 안내
+    assert.ok((await c.listTools()).tools.length > 0);
+    const blocked = await c.callTool({ name: 'propose_event', arguments: { title: 'A의 미팅', durationMinutes: 30, options: [{ start: '2026-12-01T14:00:00+09:00', reason: '빈 시간' }] } });
+    assert.equal(blocked.isError, true);
+    assert.match(blocked.content[0].text, /유료 플랜/);
+    assert.equal((await api(s, aCookie).get('/api/state')).body.pending.length, 0);
+    // 가짜 결제로 구독하면 바로 열린다
+    const sub = await api(s, aCookie).post('/api/billing/start', { period: 'month' });
+    assert.equal(sub.status, 200);
+    assert.equal(sub.body.status, 'active');
     await c.callTool({ name: 'propose_event', arguments: { title: 'A의 미팅', durationMinutes: 30, options: [{ start: '2026-12-01T14:00:00+09:00', reason: '빈 시간' }] } });
     await c.close();
     assert.equal((await api(s, aCookie).get('/api/state')).body.pending[0].title, 'A의 미팅');
@@ -216,6 +226,28 @@ test('하루 AI 한도: 사람마다 따로 세고, 넘으면 429 (체험 모드
     assert.equal(third.status, 429);
     assert.equal(third.body.code, 'daily_limit');
     assert.equal((await b.post('/api/chat', { text: '1' })).status, 200);
+  } finally { await s.close(); }
+});
+
+test('플랜별 AI 한도와 결제 API: 무료 1번, 유료 2번, 크론은 비밀값이 있어야 돈다', async () => {
+  const fake = cfg => ({ id: cfg.kind, model: 'm', complete: async () => ({ text: '네', toolCalls: [], stop: 'end' }) });
+  const s = await start({ ai: { kind: 'claude' }, providerFactory: fake, aiLimits: { free: 1, paid: 2 }, billing: { fake: true }, cronSecret: 'cron-1' });
+  try {
+    const a = api(s, (await socialLogin(s, 'google')).cookie);
+    assert.equal((await a.get('/api/billing')).body.mode, 'fake');
+    assert.equal((await a.post('/api/chat', { text: '1' })).status, 200);
+    const over = await a.post('/api/chat', { text: '2' });
+    assert.equal(over.status, 429);
+    assert.match(over.body.error, /유료 플랜은 하루 2번/);
+    assert.equal((await a.post('/api/billing/start', { period: 'week' })).status, 400);
+    assert.equal((await a.post('/api/billing/start', { period: 'month' })).body.paid, true);
+    assert.equal((await a.post('/api/chat', { text: '3' })).status, 429); // 오늘 이미 2번(1번은 막힌 시도)
+    assert.equal((await a.post('/api/billing/cancel', {})).body.status, 'canceled');
+    assert.equal((await fetch(`${s.base}/api/cron/billing`)).status, 401);
+    const cron = await fetch(`${s.base}/api/cron/billing`, { headers: { authorization: 'Bearer cron-1' } });
+    assert.deepEqual(await cron.json(), { charged: 0, failed: 0, ended: 0 });
+    // 웹훅은 보안 키가 없으면 없는 주소
+    assert.equal((await fetch(`${s.base}/api/billing/webhook`, { method: 'POST', body: '{}' })).status, 404);
   } finally { await s.close(); }
 });
 

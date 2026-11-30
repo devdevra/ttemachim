@@ -19,6 +19,8 @@ import { createMcpHandler } from './mcp.js';
 import { memoryStore } from './store.js';
 import { createAuth, allowAttempt, escapeHtml, page, PAGE_HEADERS } from './auth.js';
 import { createUsers } from './users.js';
+import { createPlans, AI_LIMITS, MCP_PER_MINUTE } from './plans.js';
+import { createBilling, billingMode } from './billing.js';
 import { createSocialLogin } from './social.js';
 import { createOAuthServer, SCOPE } from './oauth.js';
 
@@ -49,11 +51,14 @@ export function todayInfo(date) {
  * @param {string} [opts.ownerPassword] 운영자 비밀번호 로그인(사용자 아이디 'owner').
  * @param {object} [opts.social] { google:{clientId,clientSecret}, kakao:{clientId,clientSecret,adminKey} }
  * @param {string} [opts.secret] 세션 서명용 비밀값(32자 이상).
- * @param {number} [opts.aiDailyLimit] 한 사람이 하루에 AI 대화를 할 수 있는 횟수(체험 모드는 제한 없음).
+ * @param {number} [opts.aiDailyLimit] 무료·유료 구분 없이 하루 AI 대화 횟수를 하나로 고정(체험 모드는 제한 없음).
+ * @param {{free:number, paid:number}} [opts.aiLimits] 플랜별 하루 AI 대화 횟수.
+ * @param {{toss?:{clientKey,secretKey,webhookSecret}, fake?:boolean, production?:boolean}} [opts.billing] 결제(billing.js).
+ * @param {string} [opts.cronSecret] 매일 결제 크론(/api/cron/billing)이 보내는 Bearer 값.
  * @param {boolean} [opts.trustProxy] 앞단 프록시(Vercel)가 넣은 x-real-ip/x-forwarded-for를 믿을지.
  * @param {typeof fetch} [opts.fetch] 소셜 로그인 서버 호출(테스트용).
  */
-export async function createApp({ dataFile, today = () => kstToday(), ai = { kind: 'demo' }, providerFactory = createProvider, publicUrl, mcpToken, store = memoryStore(), ownerPassword, social: socialConfig = {}, secret, aiDailyLimit = 30, trustProxy = false, fetch: fetchImpl } = {}) {
+export async function createApp({ dataFile, today = () => kstToday(), ai = { kind: 'demo' }, providerFactory = createProvider, publicUrl, mcpToken, store = memoryStore(), ownerPassword, social: socialConfig = {}, secret, aiDailyLimit, aiLimits = AI_LIMITS, billing: billingConfig = {}, cronSecret, trustProxy = false, fetch: fetchImpl } = {}) {
   const remote = !!store.persistent;
   const socialOn = Object.values(socialConfig).some(c => c?.clientId);
   const loginOn = !!ownerPassword || socialOn;
@@ -63,6 +68,9 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
   const auth = loginOn ? createAuth({ password: ownerPassword, secret, secure }) : null;
   const social = auth ? createSocialLogin({ base: publicUrl, store, config: socialConfig, secure, ...(fetchImpl ? { fetch: fetchImpl } : {}) }) : null;
   const users = createUsers(store);
+  const plans = createPlans(store, users);
+  const billing = createBilling({ store, plans, mode: billingMode(billingConfig), toss: billingConfig.toss ?? {}, secret, fetch: fetchImpl });
+  const limits = typeof aiDailyLimit === 'number' ? { free: aiDailyLimit, paid: aiDailyLimit } : aiLimits;
   const clientIp = req => (trustProxy ? (req.headers['x-real-ip'] ?? String(req.headers['x-forwarded-for'] ?? '').split(',')[0].trim()) : '') || req.socket?.remoteAddress || 'unknown';
   const oauth = auth ? createOAuthServer({ base: publicUrl, auth, store, clientIp, users, social }) : null;
 
@@ -148,6 +156,10 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
     };
   };
 
+  const billingCall = async fn => {
+    try { return [200, await fn()]; }
+    catch (e) { if (!e.status) console.error('[billing]', e.code ?? '', e.message); return [e.status ?? 502, { error: e.status ? e.message : '결제 처리 중 문제가 생겼어요. 잠시 뒤에 다시 시도해 주세요.' }]; }
+  };
   const routes = {
     'GET /api/state': async ctx => [200, stateOf(ctx, await users.get(ctx.uid))],
     'POST /api/chat': async (ctx, body) => {
@@ -157,9 +169,13 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
       const lock = `lock:chat:${ctx.uid}`;
       if ((await store.incr(lock, 90)) > 1) return [409, { error: '앞의 말에 답하는 중이에요. 잠시 뒤에 다시 보내 주세요.' }];
       try {
-        if (providerCfg.kind !== 'demo' && aiDailyLimit > 0) {
+        const limit = await plans.aiLimit(ctx.uid, limits);
+        if (providerCfg.kind !== 'demo' && limit > 0) {
           const used = await store.incr(users.key(ctx.uid, `usage:ai:${today()}`), 2 * 86400);
-          if (used > aiDailyLimit) return [429, { error: `오늘은 마침이와 ${aiDailyLimit}번 대화해서 쉬는 중이에요. 내일 다시 만나요.`, code: 'daily_limit' }];
+          if (used > limit) {
+            const paid = await plans.isPaid(ctx.uid);
+            return [429, { error: `오늘은 마침이와 ${limit}번 대화해서 쉬는 중이에요. 내일 다시 만나요.${paid ? '' : ` 유료 플랜은 하루 ${limits.paid}번까지 대화할 수 있어요.`}`, code: 'daily_limit' }];
+          }
         }
         const r = await chatTurn({ provider, schedule: ctx.schedule, history: ctx.history, userText: text, today: today(), birth: birthOf(ctx.profile), people: ctx.people, uid: ctx.uid });
         // 다음 턴에 쓸 기록. 사용자 말 경계에서 잘라 도구 호출과 결과가 짝을 잃지 않게 합니다.
@@ -228,9 +244,16 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
       const birth = birthOf(ctx.profile);
       return [200, { person: { id: person.id, name, pillar: pillarOf(pillar).ko }, compat: birth ? compatCard(birth, person) : null }];
     },
+    // 유료 플랜(5단계). 해지는 확인 한 번으로 끝나고(화면), 가입한 같은 화면에서 합니다.
+    'GET /api/billing': async ctx => [200, await billing.view(ctx.uid)],
+    'POST /api/billing/start': async (ctx, body) => billingCall(() => billing.start(ctx.uid, body.period)),
+    'POST /api/billing/confirm': async (ctx, body) => billingCall(() => billing.confirm(ctx.uid, { authKey: String(body.authKey ?? ''), customerKey: String(body.customerKey ?? '') })),
+    'POST /api/billing/cancel': async ctx => billingCall(() => billing.cancel(ctx.uid)),
+    'POST /api/billing/resume': async ctx => billingCall(() => billing.resume(ctx.uid)),
     'POST /api/account/delete': async (ctx, body, res) => {
       if (!auth) return [400, { error: '내 컴퓨터 모드에는 계정이 없어요.' }];
       if (body.confirm !== true) return [400, { error: '탈퇴를 확인해 주세요.' }];
+      await billing.forget(ctx.uid);
       const u = await users.remove(ctx.uid);
       if (u?.provider === 'kakao') await social.unlink('kakao', u.sub);
       res.setHeader('set-cookie', auth.clearCookie());
@@ -241,6 +264,12 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
   // MCP 토큰의 주인 찾기: OAuth 토큰이면 그 토큰을 허락한 사람, 고정 토큰이면 운영자(로그인이 없으면 local).
   const mcp = createMcpHandler({
     open: openUser, today, appUrl: publicUrl ?? 'http://127.0.0.1:8787',
+    // 도구를 부를 때마다 플랜과 분당 횟수를 확인합니다. 연결과 도구 목록은 무료도 열어 둡니다.
+    gate: async uid => {
+      if (!(await plans.isPaid(uid))) return `때마침 MCP 연동은 유료 플랜에서 쓸 수 있어요. 때마침 앱의 연동 탭에서 구독할 수 있어요: ${publicUrl ?? 'http://127.0.0.1:8787'}/#settings`;
+      const n = await store.incr(`rate:mcp:${uid}:${Math.floor(Date.now() / 60000)}`, 120);
+      return n > MCP_PER_MINUTE ? `1분에 ${MCP_PER_MINUTE}번까지 부를 수 있어요. 잠시 뒤에 다시 시도해 주세요.` : null;
+    },
     authenticate: (oauth || mcpToken) ? async bearer => {
       if (mcpToken && bearer === mcpToken) { const uid = auth ? 'owner' : 'local'; await users.ensure(uid, auth ? 'password' : 'local'); return uid; }
       const rec = oauth ? await oauth.verifyAccessToken(bearer) : null;
@@ -299,6 +328,18 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
         return redirect('/login', { 'set-cookie': auth.clearCookie() });
       }
       if (url.pathname === '/mcp') return mcp(req, res);
+      // 매일 결제 크론(Vercel Cron이 Authorization: Bearer <CRON_SECRET>을 보냄).
+      if (url.pathname === '/api/cron/billing') {
+        if (!cronSecret || req.headers.authorization !== `Bearer ${cronSecret}`) return send(401, { error: '권한이 없어요.' });
+        return send(200, await billing.runDaily());
+      }
+      // 토스페이먼츠 웹훅(로그인 없이 오므로 서명으로 확인).
+      if (url.pathname === '/api/billing/webhook' && req.method === 'POST') {
+        let raw = '';
+        for await (const chunk of req) { raw += chunk; if (raw.length > 16384) return send(413, { error: '요청이 너무 큽니다.' }); }
+        const r = await billing.webhook(raw, req.headers);
+        return send(r.status, { ok: r.ok });
+      }
       if (url.pathname.startsWith('/api/')) {
         // 로그인 문: 앱 API는 로그인한 사람만, 자기 저장 공간만.
         const uid = await currentUser(req);
@@ -374,7 +415,7 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
       const file = join(PUBLIC, rel);
       const data = await readFile(file).catch(() => null);
       if (!data) return send(404, { error: '없는 파일입니다.' });
-      res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:" });
+      res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'self'; script-src 'self' https://js.tosspayments.com; connect-src 'self' https://*.tosspayments.com; frame-src https://*.tosspayments.com; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:" });
       res.end(req.method === 'HEAD' ? undefined : data);
     } catch (err) {
       console.error(err);

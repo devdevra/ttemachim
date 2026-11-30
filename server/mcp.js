@@ -10,76 +10,81 @@ const json = obj => ({ content: [{ type: 'text', text: JSON.stringify(obj) }], s
 const fail = err => ({ content: [{ type: 'text', text: err.message }], isError: true });
 const ISO = z.string().describe('ISO 8601 시각, 한국 시간대 포함. 예: 2026-12-01T14:00:00+09:00');
 
-export function buildMcpServer({ schedule, today, persist, appUrl, profile = null, people = [], uid = 'local' }) {
+export function buildMcpServer({ schedule, today, persist, appUrl, profile = null, people = [], uid = 'local', gate = null }) {
   const server = new McpServer({ name: 'ttemachim', version: '0.1.0' }, {
     instructions: `때마침은 사주 흐름을 참고하는 일정 비서입니다. 시간을 제안하기 전에 list_events로 빈 시간을 확인하고, get_day_pillars 결과만 간지 근거로 쓰세요. propose_event는 후보를 올릴 뿐이고, 실제 추가는 사용자가 때마침 앱(${appUrl})에서 승인해야 일어납니다. 승인 전에는 일정이 잡혔다고 말하지 마세요. 운세는 참고용이며 결과를 장담하지 마세요.`
   });
+  // gate가 문장을 돌려주면(무료 플랜, 너무 잦은 호출) 도구를 실행하지 않고 그 문장을 오류 결과로 돌려줍니다.
+  const tool = (name, cfg, handler) => server.registerTool(name, cfg, async (...a) => {
+    const block = gate ? await gate() : null;
+    return block ? { content: [{ type: 'text', text: block }], isError: true } : handler(...a);
+  });
   const call = (name, input) => runTool(schedule, { name, input }, { birth: birthFromProfile(profile), people, today: today(), uid });
 
-  server.registerTool('today', {
+  tool('today', {
     title: '오늘 날짜와 일진',
     description: '오늘(한국 날짜)과 그날의 연주·월주·일주를 돌려줍니다. 상대 날짜(다음 주 등)를 계산하기 전에 부르세요.',
     inputSchema: {},
     annotations: { readOnlyHint: true, openWorldHint: false }
   }, async () => { try { return json(call('get_day_pillars', { date: today() })); } catch (e) { return fail(e); } });
 
-  server.registerTool('list_events', {
+  tool('list_events', {
     title: '일정 보기',
     description: '주어진 기간의 때마침 캘린더 일정을 시작 시각 순으로 돌려줍니다.',
     inputSchema: { from: ISO, to: ISO },
     annotations: { readOnlyHint: true, openWorldHint: false }
   }, async ({ from, to }) => { try { return json(call('list_events', { from, to })); } catch (e) { return fail(e); } });
 
-  server.registerTool('get_day_pillars', {
+  tool('get_day_pillars', {
     title: '날짜의 일진',
     description: '한국 날짜(YYYY-MM-DD)의 연주·월주·일주를 돌려줍니다. 1900-02-05부터 2100-12-31까지.',
     inputSchema: { date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe('YYYY-MM-DD') },
     annotations: { readOnlyHint: true, openWorldHint: false }
   }, async ({ date }) => { try { return json(call('get_day_pillars', { date })); } catch (e) { return fail(e); } });
 
-  server.registerTool('get_tarot', {
+  tool('get_tarot', {
     title: '타로',
     description: 'eventId가 없으면 오늘의 타로 한 장, 있으면 그 일정의 미팅 전 세 장(상황·조언·주의). 같은 날·같은 일정은 늘 같은 카드. 재미로 보는 참고입니다.',
     inputSchema: { eventId: z.string().optional() },
     annotations: { readOnlyHint: true, openWorldHint: false }
   }, async input => { try { return json(call('get_tarot', input)); } catch (e) { return fail(e); } });
 
-  server.registerTool('get_yearly_fortune', {
+  tool('get_yearly_fortune', {
     title: '신년운세',
     description: '한 해 주제, 일·재물·사람·컨디션 네 줄, 절기 기준 12달 흐름, 미팅 잡기 좋은 달. year를 비우면 12월부터는 다음 해. 올해와 다음 해만.',
     inputSchema: { year: z.number().int().optional() },
     annotations: { readOnlyHint: true, openWorldHint: false }
   }, async input => { try { return json(call('get_yearly_fortune', input)); } catch (e) { return fail(e); } });
 
-  server.registerTool('get_meeting_advice', {
+  tool('get_meeting_advice', {
     title: '미팅 조언',
     description: '일정 하나의 미팅 카드(복장, 포인트 색, 대화 태도, 준비, 시간 주의)를 돌려줍니다. 일정 id를 주거나, 아직 없는 일정이면 title과 start를 주세요. 사용자가 때마침에 생년월일을 넣었으면 사주에 맞춘 색과 대화 팁이 붙습니다.',
     inputSchema: { eventId: z.string().optional(), title: z.string().max(100).optional(), start: ISO.optional(), kind: z.enum(['first', 'negotiation', 'presentation', 'internal', 'meal']).optional().describe('자리 성격: 첫 만남, 협상, 발표, 내부 회의, 식사') },
     annotations: { readOnlyHint: true, openWorldHint: false }
   }, async input => { try { return json(call('get_meeting_advice', input)); } catch (e) { return fail(e); } });
 
-  server.registerTool('get_daily_briefing', {
+  tool('get_daily_briefing', {
     title: '하루 브리핑',
     description: '한국 날짜(YYYY-MM-DD)의 하루 브리핑: 그날 입을 옷 한 벌, 일정별 한 줄 조언, 빠듯한 이동, 빈 시간.',
     inputSchema: { date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe('YYYY-MM-DD') },
     annotations: { readOnlyHint: true, openWorldHint: false }
   }, async ({ date }) => { try { return json(call('get_daily_briefing', { date })); } catch (e) { return fail(e); } });
 
-  server.registerTool('list_people', {
+  tool('list_people', {
     title: '자주 만나는 사람',
     description: '사용자가 때마침에 등록해 둔 자주 만나는 사람(별칭과 id)을 돌려줍니다.',
     inputSchema: {},
     annotations: { readOnlyHint: true, openWorldHint: false }
   }, async () => { try { return json(call('list_people', {})); } catch (e) { return fail(e); } });
 
-  server.registerTool('find_times_with', {
+  tool('find_times_with', {
     title: '함께 만날 시간 찾기',
     description: '등록된 사람과 함께 만날 시간 후보(서로 다른 날 최대 3개)와 이유. 앞으로 10일 평일 9~18시, 사용자 일정과 겹치지 않는 시간만. 올리려면 propose_event에 personId와 함께 넘기세요.',
     inputSchema: { personId: z.string(), kind: z.enum(['first', 'negotiation', 'presentation', 'internal', 'meal']).optional(), durationMinutes: z.number().int().min(15).max(240).optional() },
     annotations: { readOnlyHint: true, openWorldHint: false }
   }, async input => { try { return json(call('find_times_with', input)); } catch (e) { return fail(e); } });
 
-  server.registerTool('propose_event', {
+  tool('propose_event', {
     title: '일정 후보 올리기',
     description: '일정 후보를 때마침 앱의 승인 카드로 올립니다. 캘린더는 바뀌지 않으며, 사용자가 앱에서 하나를 골라야 추가됩니다. 후보는 추천 순서로 1~5개.',
     inputSchema: {
@@ -97,7 +102,7 @@ export function buildMcpServer({ schedule, today, persist, appUrl, profile = nul
     } catch (e) { return fail(e); }
   });
 
-  server.registerTool('list_pending_proposals', {
+  tool('list_pending_proposals', {
     title: '승인 대기 목록',
     description: '아직 사용자가 승인하지 않은 일정 후보를 돌려줍니다.',
     inputSchema: {},
@@ -123,7 +128,7 @@ const CORS = {
  * @param {(uid:string) => Promise<{schedule, persist}>} o.open 사용자 저장 공간 열기
  * @param {(bearer:string) => Promise<string|null>} [o.authenticate] 토큰 -> 사용자 아이디
  */
-export function createMcpHandler({ open, today, appUrl, authenticate, resourceMetadataUrl, scope = 'schedule', allowedHosts }) {
+export function createMcpHandler({ open, today, appUrl, gate, authenticate, resourceMetadataUrl, scope = 'schedule', allowedHosts }) {
   return async function handleMcp(req, res) {
     const send = (code, msg, headers = {}) => { res.writeHead(code, { 'content-type': 'application/json', ...CORS, ...headers }); res.end(JSON.stringify({ jsonrpc: '2.0', error: { code: -32000, message: msg }, id: null })); };
     if (req.method === 'OPTIONS') { res.writeHead(204, CORS); return res.end(); }
@@ -142,7 +147,7 @@ export function createMcpHandler({ open, today, appUrl, authenticate, resourceMe
     } else uid = 'local';
     if (req.method !== 'POST') return send(405, 'POST만 받습니다(무상태 모드).', { allow: 'POST' });
     const ctx = await open(uid);
-    const server = buildMcpServer({ schedule: ctx.schedule, today, persist: () => ctx.persist(), appUrl, profile: ctx.profile, people: ctx.people, uid });
+    const server = buildMcpServer({ schedule: ctx.schedule, today, persist: () => ctx.persist(), appUrl, profile: ctx.profile, people: ctx.people, uid, gate: gate ? () => gate(uid) : null });
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
       enableJsonResponse: true,

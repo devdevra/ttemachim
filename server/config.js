@@ -21,7 +21,16 @@ export function configFromEnv(env = process.env, { defaultUrl, vercel = false } 
       ...(env.GOOGLE_CLIENT_ID ? { google: { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET } } : {}),
       ...(env.KAKAO_REST_API_KEY ? { kakao: { clientId: env.KAKAO_REST_API_KEY, clientSecret: env.KAKAO_CLIENT_SECRET || undefined, adminKey: env.KAKAO_ADMIN_KEY || undefined } } : {})
     },
-    aiDailyLimit: env.TTEMACHIM_AI_DAILY_LIMIT ? Number(env.TTEMACHIM_AI_DAILY_LIMIT) : 30,
+    ...(env.TTEMACHIM_AI_DAILY_LIMIT ? { aiDailyLimit: Number(env.TTEMACHIM_AI_DAILY_LIMIT) } : {}),
+    aiLimits: { free: Number(env.TTEMACHIM_AI_FREE_LIMIT || 10), paid: Number(env.TTEMACHIM_AI_PAID_LIMIT || 50) },
+    // 결제: 토스페이먼츠 키가 있으면 실제 자동결제, 없으면 꺼짐. TTEMACHIM_BILLING_FAKE=1은 운영 배포가 아닐 때만 가짜 결제.
+    billing: {
+      ...(env.TOSS_SECRET_KEY ? { toss: { clientKey: env.TOSS_CLIENT_KEY, secretKey: env.TOSS_SECRET_KEY, webhookSecret: env.TOSS_WEBHOOK_SECRET || undefined } } : {}),
+      fake: env.TTEMACHIM_BILLING_FAKE === '1',
+      // Vercel의 미리보기도 운영과 같은 Redis를 쓰므로 Vercel 위에서는 가짜 결제를 막습니다.
+      production: !!env.VERCEL || vercel
+    },
+    cronSecret: env.CRON_SECRET || undefined,
     trustProxy: vercel,
     // 서비스 AI: 운영자 키(ANTHROPIC_API_KEY)가 있으면 Claude Haiku 5.5, 없으면 체험 모드. 키는 SDK가 환경 변수에서 직접 읽습니다.
     ai: env.ANTHROPIC_API_KEY ? { kind: 'claude', model: env.TTEMACHIM_AI_MODEL || SERVICE_MODEL, effort: env.TTEMACHIM_AI_EFFORT || 'medium' } : { kind: 'demo' },
