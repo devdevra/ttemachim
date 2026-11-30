@@ -72,29 +72,33 @@ const CORS = {
 
 /**
  * /mcp 요청 처리. 요청마다 서버와 전송을 새로 만드는 무상태 방식입니다.
- * 접근 제어(위에서부터 먼저 맞는 것):
- *  1. verifyToken이 있으면 OAuth 액세스 토큰을 요구합니다. 없거나 틀리면 401과 함께 보호 리소스 메타데이터 주소를 알려 줍니다(MCP 인증 규격).
- *  2. token이 있으면 그 고정 토큰도 받습니다(Claude Code처럼 헤더를 직접 넣는 클라이언트용).
- *  3. 둘 다 없으면 내 컴퓨터 주소(Host)에서 온 요청만 받습니다.
+ * 접근 제어:
+ *  1. authenticate가 있으면 Bearer 토큰을 요구하고, 토큰 주인의 저장 공간만 엽니다. 없거나 틀리면 401과 함께 보호 리소스 메타데이터 주소를 알려 줍니다(MCP 인증 규격).
+ *  2. 없으면 내 컴퓨터 주소(Host)에서 온 요청만 받고 'local' 사용자로 엽니다.
+ * @param {object} o
+ * @param {(uid:string) => Promise<{schedule, persist}>} o.open 사용자 저장 공간 열기
+ * @param {(bearer:string) => Promise<string|null>} [o.authenticate] 토큰 -> 사용자 아이디
  */
-export function createMcpHandler({ getSchedule, today, persist, appUrl, token, verifyToken, resourceMetadataUrl, scope = 'schedule', allowedHosts }) {
+export function createMcpHandler({ open, today, appUrl, authenticate, resourceMetadataUrl, scope = 'schedule', allowedHosts }) {
   return async function handleMcp(req, res) {
     const send = (code, msg, headers = {}) => { res.writeHead(code, { 'content-type': 'application/json', ...CORS, ...headers }); res.end(JSON.stringify({ jsonrpc: '2.0', error: { code: -32000, message: msg }, id: null })); };
     if (req.method === 'OPTIONS') { res.writeHead(204, CORS); return res.end(); }
     const bearer = /^Bearer\s+(\S+)$/i.exec(req.headers.authorization ?? '')?.[1];
-    if (verifyToken || token) {
-      const ok = (token && bearer === token) || (verifyToken && bearer && await verifyToken(bearer));
-      if (!ok) {
+    let uid;
+    if (authenticate) {
+      uid = bearer ? await authenticate(bearer) : null;
+      if (!uid) {
         const challenge = resourceMetadataUrl
           ? `Bearer resource_metadata="${resourceMetadataUrl}", scope="${scope}"${bearer ? ', error="invalid_token", error_description="The access token is missing, expired or revoked"' : ''}`
           : 'Bearer';
         return send(401, '인증이 필요합니다.', { 'www-authenticate': challenge });
       }
     } else if (!/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(req.headers.host ?? '')) {
-      return send(403, '내 컴퓨터에서만 접속할 수 있습니다. 외부에 열려면 주인 비밀번호(OAuth)나 TTEMACHIM_MCP_TOKEN을 설정하세요.');
-    }
+      return send(403, '내 컴퓨터에서만 접속할 수 있습니다. 외부에 열려면 로그인(OAuth)이나 TTEMACHIM_MCP_TOKEN을 설정하세요.');
+    } else uid = 'local';
     if (req.method !== 'POST') return send(405, 'POST만 받습니다(무상태 모드).', { allow: 'POST' });
-    const server = buildMcpServer({ schedule: getSchedule(), today, persist, appUrl });
+    const ctx = await open(uid);
+    const server = buildMcpServer({ schedule: ctx.schedule, today, persist: () => ctx.persist(), appUrl });
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
       enableJsonResponse: true,

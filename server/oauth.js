@@ -52,11 +52,15 @@ async function readBody(req, limit = 16384) {
 /**
  * @param {object} o
  * @param {string} o.base 공개 주소(https://…). issuer이자 리소스 주소의 기준입니다.
- * @param {ReturnType<import('./auth.js').createOwnerAuth>} o.auth
+ * @param {ReturnType<import('./auth.js').createAuth>} o.auth
+ * @param {ReturnType<import('./users.js').createUsers>} [o.users]
+ * @param {ReturnType<import('./social.js').createSocialLogin>} [o.social]
  * @param {object} o.store
  * @param {(req:any)=>string} o.clientIp
  */
-export function createOAuthServer({ base, auth, store, clientIp }) {
+export function createOAuthServer({ base, auth, store, clientIp, users, social }) {
+  /** 로그인한 사용자 아이디(탈퇴한 계정은 null) */
+  const loggedUser = async req => { const uid = auth.userFromRequest(req); return uid && (!users || await users.get(uid)) ? uid : null; };
   const resource = `${base}/mcp`;
   const prmUrl = `${base}/.well-known/oauth-protected-resource/mcp`;
   const prm = { resource, authorization_servers: [base], scopes_supported: [SCOPE], bearer_methods_supported: ['header'], resource_name: '때마침' };
@@ -101,13 +105,13 @@ export function createOAuthServer({ base, auth, store, clientIp }) {
 
   async function issueTokens(grant) {
     const access = randomToken(), refresh = randomToken();
-    const rec = { client_id: grant.client_id, scope: grant.scope, resource, owner: 'owner' };
+    const rec = { client_id: grant.client_id, scope: grant.scope, resource, uid: grant.uid };
     await store.set(`at:${sha256hex(access)}`, { ...rec, exp: Date.now() + ACCESS_TTL * 1000 }, ACCESS_TTL);
     await store.set(`rt:${sha256hex(refresh)}`, rec, REFRESH_TTL);
     return { access_token: access, token_type: 'Bearer', expires_in: ACCESS_TTL, refresh_token: refresh, scope: grant.scope };
   }
 
-  function authorizePage(res, { sealed, client, redirectUri, loggedIn, error }) {
+  function authorizePage(res, { sealed, client, redirectUri, loggedIn, error, back }) {
     const host = new URL(redirectUri).host;
     const name = client.client_name ? escapeHtml(client.client_name) : '이름 없는 앱';
     html(res, error ? 401 : 200, '연결 허용', `
@@ -117,10 +121,11 @@ export function createOAuthServer({ base, auth, store, clientIp }) {
       ${error ? `<p class="auth-error" role="alert">${escapeHtml(error)}</p>` : ''}
       <form method="post" action="/oauth/authorize" class="auth-form">
         <input type="hidden" name="req" value="${escapeHtml(sealed)}">
-        ${loggedIn ? '' : '<label for="pw">때마침 비밀번호</label><input id="pw" name="password" type="password" autocomplete="current-password" required autofocus>'}
-        <button type="submit" name="decision" value="allow" class="btn primary">허용</button>
+        ${loggedIn || !auth.passwordLogin ? '' : '<label for="pw">운영자 비밀번호</label><input id="pw" name="password" type="password" autocomplete="current-password" required autofocus>'}
+        ${loggedIn || auth.passwordLogin ? '<button type="submit" name="decision" value="allow" class="btn primary">허용</button>' : ''}
         <button type="submit" name="decision" value="deny" class="btn ghost" formnovalidate>거절</button>
-      </form>`);
+      </form>
+      ${!loggedIn && social?.enabled.length ? `<p class="muted">먼저 때마침에 로그인해 주세요. 로그인하면 이 화면으로 돌아와요.</p><div class="sso-list">${social.enabled.map(p => `<a class="btn sso sso-${p}" href="/auth/${p}?next=${encodeURIComponent(back ?? '/')}">${p === 'kakao' ? '카카오로 로그인' : 'Google로 로그인'}</a>`).join('')}</div>` : ''}`);
   }
 
   async function authorizeGet(req, res, url) {
@@ -137,7 +142,7 @@ export function createOAuthServer({ base, auth, store, clientIp }) {
     const asked = (q.scope ?? SCOPE).split(/\s+/).filter(Boolean);
     if (asked.some(s => s !== SCOPE)) return fail('invalid_scope', `지원하는 scope는 ${SCOPE} 하나입니다.`);
     const sealed = auth.seal({ client_id: client.client_id, redirect_uri: redirectUri, redirect_given: !!q.redirect_uri, state: q.state ?? null, code_challenge: q.code_challenge, scope: SCOPE }, CODE_TTL);
-    authorizePage(res, { sealed, client, redirectUri, loggedIn: !!auth.ownerFromRequest(req) });
+    authorizePage(res, { sealed, client, redirectUri, loggedIn: !!(await loggedUser(req)), back: url.pathname + url.search });
   }
 
   async function authorizePost(req, res) {
@@ -151,13 +156,17 @@ export function createOAuthServer({ base, auth, store, clientIp }) {
     const back = params => redirect(res, withParams(r.redirect_uri, { ...params, state: r.state, iss: base }));
     if (body.decision !== 'allow') return back({ error: 'access_denied', error_description: '사용자가 거절했습니다.' });
     let cookie;
-    if (!auth.ownerFromRequest(req)) {
+    let uid = await loggedUser(req);
+    if (!uid) {
+      if (!auth.passwordLogin) return authorizePage(res, { sealed: body.req, client, redirectUri: r.redirect_uri, loggedIn: false, error: '먼저 로그인해 주세요.' });
       if (!(await allowAttempt(store, clientIp(req), 'login', 10, 900))) return authorizePage(res, { sealed: body.req, client, redirectUri: r.redirect_uri, loggedIn: false, error: '시도가 너무 많아요. 15분 뒤에 다시 해 주세요.' });
       if (!auth.checkPassword(body.password)) return authorizePage(res, { sealed: body.req, client, redirectUri: r.redirect_uri, loggedIn: false, error: '비밀번호가 맞지 않아요.' });
-      cookie = auth.sessionCookie();
+      uid = 'owner';
+      if (users) await users.ensure('owner', 'password');
+      cookie = auth.sessionCookie('owner');
     }
     const code = randomToken();
-    await store.set(`code:${sha256hex(code)}`, { client_id: r.client_id, redirect_uri: r.redirect_uri, redirect_given: r.redirect_given, code_challenge: r.code_challenge, scope: r.scope }, CODE_TTL);
+    await store.set(`code:${sha256hex(code)}`, { client_id: r.client_id, redirect_uri: r.redirect_uri, redirect_given: r.redirect_given, code_challenge: r.code_challenge, scope: r.scope, uid }, CODE_TTL);
     if (cookie) res.setHeader('set-cookie', cookie);
     back({ code });
   }
@@ -231,7 +240,7 @@ export function createOAuthServer({ base, auth, store, clientIp }) {
     /** 이 모듈이 맡는 주소면 처리하고 true */
     async handle(req, res, url) {
       const p = url.pathname;
-      const isOauth = p.startsWith('/.well-known/oauth-') || p.startsWith('/oauth/') && !p.startsWith('/oauth/openrouter/');
+      const isOauth = p.startsWith('/.well-known/oauth-') || p.startsWith('/oauth/');
       if (!isOauth) return false;
       if (req.method === 'OPTIONS') { res.writeHead(204, CORS); res.end(); return true; }
       if (req.method === 'GET' && (p === '/.well-known/oauth-protected-resource' || p === '/.well-known/oauth-protected-resource/mcp')) { json(res, 200, prm, { 'cache-control': 'public, max-age=300' }); return true; }
@@ -248,7 +257,7 @@ export function createOAuthServer({ base, auth, store, clientIp }) {
     async verifyAccessToken(tok) {
       if (typeof tok !== 'string' || tok.length < 20) return null;
       const rec = await store.get(`at:${sha256hex(tok)}`);
-      if (!rec || rec.exp <= Date.now() || rec.resource !== resource) return null;
+      if (!rec || rec.exp <= Date.now() || rec.resource !== resource || !rec.uid) return null;
       return rec;
     }
   };

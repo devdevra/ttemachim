@@ -7,7 +7,6 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { UnauthorizedError } from '@modelcontextprotocol/sdk/client/auth.js';
 import { createApp } from '../server/app.js';
 import { memoryStore, redisStore } from '../server/store.js';
-import { createCipher } from '../server/auth.js';
 
 const PW = 'machimi-pass-1234';
 const SECRET = 'x'.repeat(40);
@@ -94,7 +93,10 @@ test('OAuth: 공식 MCP 클라이언트로 401, 발견, 등록, 동의, 토큰, 
     assert.equal((await c.callTool({ name: 'today', arguments: {} })).structuredContent.day, '정미');
     const pr = await c.callTool({ name: 'propose_event', arguments: { title: '미팅', durationMinutes: 30, options: [{ start: '2026-12-01T14:00:00+09:00', reason: '빈 시간' }] } });
     assert.equal(pr.structuredContent.status, 'pending');
-    assert.equal(s.app.state().events.length, 0);
+    // 비밀번호로 허락했으므로 운영자 계정의 승인 대기에 들어간다
+    const owner = await s.app.stateFor('owner');
+    assert.equal(owner.events.length, 0);
+    assert.equal(owner.pending.length, 1);
     await c.close();
 
     // 5) 같은 코드 재사용은 거절
@@ -234,12 +236,13 @@ test('배포 저장소: Redis 명령 형식, 일정이 요청 사이에 이어�
     const call = (path, body) => fetch(`${s.base}${path}`, { method: 'POST', headers: { cookie, 'content-type': 'application/json', 'x-ttemachim': '1' }, body: JSON.stringify(body) });
     const chat = await (await call('/api/chat', { text: '안녕' })).json();
     assert.equal(chat.reply, '네');
-    const doc = JSON.parse(data.get('tm:state'));
-    assert.deepEqual(Object.keys(doc).sort(), ['history', 'schedule']);
+    // 사람별 열쇠에 나뉘어 저장된다
+    assert.ok(data.has('tm:user:owner'));
+    assert.deepEqual(JSON.parse(data.get('tm:user:owner:schedule')), { events: [], proposals: [] });
+    assert.equal(JSON.parse(data.get('tm:user:owner:history')).length, 2);
     // 다른 인스턴스(새 앱)가 같은 저장소에서 대화 기록을 이어받는다
     const s2 = await start({ store, providerFactory: fakeProvider });
     try {
-      await s2.app.load();
       const st = await (await fetch(`${s2.base}/api/state`, { headers: { cookie } })).json();
       assert.equal(st.provider.kind, 'demo');
     } finally { await s2.close(); }

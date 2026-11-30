@@ -135,9 +135,9 @@ function renderMcp() {
   const url = state.mcp.url;
   $('#mcp-url').textContent = url;
   $('#mcp-help').textContent = state.mcp.oauth
-    ? '아래 AI에 이 주소를 연결하면, 그 AI 안에서 때마침 일정과 일진을 보고 일정 후보를 올릴 수 있어요. 처음 연결할 때 때마침 비밀번호로 한 번 허용합니다.'
+    ? '아래 AI에 이 주소를 연결하면, 그 AI 안에서 때마침 일정과 일진을 보고 일정 후보를 올릴 수 있어요. 처음 연결할 때 때마침 계정으로 한 번 허용하고, 그 AI는 내 일정만 볼 수 있어요.'
     : '지금은 내 컴퓨터 모드예요. Claude Code·Cursor·VS Code에서만 연결되고, 다른 AI는 배포판 주소가 필요해요.';
-  $('#logout-form').hidden = !state.login;
+  renderAccount();
   const list = $('#integrations'); list.replaceChildren();
   for (const it of INTEGRATIONS(url)) {
     const st = el('p', { class: 'status', role: 'status' });
@@ -155,6 +155,20 @@ function renderMcp() {
       el('p', { class: 'muted small' }, it.steps), actions, st));
   }
 }
+const VIA = { google: 'Google', kakao: '카카오', password: '운영자 비밀번호' };
+function renderAccount() {
+  $('#account-box').hidden = !state.login;
+  if (!state.login) return;
+  const a = state.account;
+  $('#account-who').textContent = `${a.name ?? '이름 없음'} · ${VIA[a.provider] ?? a.provider}로 로그인`;
+}
+$('#delete-start').addEventListener('click', () => { $('#delete-confirm').hidden = false; $('#delete-start').hidden = true; $('#delete-go').focus(); });
+$('#delete-cancel').addEventListener('click', () => { $('#delete-confirm').hidden = true; $('#delete-start').hidden = false; });
+$('#delete-go').addEventListener('click', async () => {
+  $('#delete-go').disabled = true;
+  try { await api('/api/account/delete', { confirm: true }); location.href = '/login'; }
+  catch (e) { $('#account-status').textContent = e.message; $('#delete-go').disabled = false; }
+});
 $('#mcp-copy').addEventListener('click', () => copy(state.mcp.url, $('#mcp-status'), '주소를 복사했어요.'));
 async function refresh() { state = await api('/api/state'); renderToday(); renderMcp(); }
 

@@ -67,7 +67,19 @@
       </div>
       <ul class="integrations" id="integrations"></ul>
       <p class="muted small">어느 앱에서 연결해도 일정은 이 앱에서 승인한 것만 들어갑니다. 마침이는 Claude Haiku 5.5로 답해요.</p>
-      <form method="post" action="/logout" id="logout-form" hidden><button type="submit" class="btn ghost">로그아웃</button></form>
+      <div class="card" id="account-box" hidden>
+        <p class="card-title">내 계정</p>
+        <p class="small" id="account-who"></p>
+        <div class="row account-actions">
+          <form method="post" action="/logout" id="logout-form"><button type="submit" class="btn ghost">로그아웃</button></form>
+          <button type="button" class="btn ghost danger" id="delete-start">탈퇴하기</button>
+        </div>
+        <div id="delete-confirm" class="delete-confirm" hidden>
+          <p class="small">탈퇴하면 일정, 승인 대기, 마침이와의 대화, 연결한 AI 앱의 접근 권한이 모두 지워지고 되돌릴 수 없어요.</p>
+          <div class="row"><button type="button" class="btn ghost" id="delete-cancel">취소</button><button type="button" class="btn danger-solid" id="delete-go">모두 지우고 탈퇴</button></div>
+        </div>
+        <p class="status" id="account-status" role="status"></p>
+      </div>
     </section>
   </main>
 

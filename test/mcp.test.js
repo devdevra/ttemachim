@@ -38,12 +38,15 @@ test('MCP: 제안은 앱의 승인 대기로 들어가고, 승인은 앱에서�
     assert.equal(r.isError, undefined);
     assert.equal(r.structuredContent.status, 'pending');
     assert.match(r.structuredContent.note, /승인/);
-    const pending = s.app.state().pending;
+    const st = await s.app.stateFor('local');
+    const pending = st.pending;
     assert.equal(pending.length, 1);
-    assert.equal(s.app.state().events.length, 0);
+    assert.equal(st.events.length, 0);
     const list = await c.callTool({ name: 'list_pending_proposals', arguments: {} });
     assert.equal(list.structuredContent.pending.length, 1);
-    s.app.schedule.approve(pending[0].id, 0); // 앱 화면에서 승인했다고 가정
+    const ctx = await s.app.openUser('local'); // 앱 화면에서 승인했다고 가정
+    ctx.schedule.approve(pending[0].id, 0);
+    await ctx.persist();
     const ev = await c.callTool({ name: 'list_events', arguments: { from: '2026-12-01T00:00:00+09:00', to: '2026-12-02T00:00:00+09:00' } });
     assert.equal(ev.structuredContent.events.length, 1);
     const bad = await c.callTool({ name: 'get_day_pillars', arguments: { date: '1800-01-01' } });

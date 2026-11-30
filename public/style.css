@@ -116,3 +116,15 @@ body.chatting .tabs { display: none }
 .integ .row { flex-direction: column }
 .integ .linkbtn:not(.primary) { color: inherit }
 .l-chatgpt { background: #10A37F } .l-pickle { background: #3D8B4F } .l-vooy { background: #5B4BDB } .l-instinct { background: #1F2937 } .l-vscode { background: #007ACC }
+
+/* 로그인 버튼. 카카오는 디자인 가이드의 노란 바탕(#FEE500)과 검은 글자, 구글은 흰 바탕과 회색 테두리.
+   공식 로고(카카오 말풍선, 구글 G)는 각 사의 배포 파일을 받아 넣어야 합니다(지금은 글자만). */
+.sso-list { display: flex; flex-direction: column; gap: 10px }
+.btn.sso { display: flex; align-items: center; justify-content: center; text-decoration: none; font-weight: 700 }
+.btn.sso-kakao { background: #FEE500; border-color: #FEE500; color: rgba(0, 0, 0, .85) }
+.btn.sso-google { background: #FFFFFF; border-color: #747775; color: #1F1F1F }
+.owner-login summary { cursor: pointer; min-height: 48px; display: flex; align-items: center; color: var(--muted) }
+.account-actions { gap: 8px }
+.btn.danger { color: var(--mark) }
+.btn.danger-solid { background: var(--mark); border-color: var(--mark); color: var(--surface); font-weight: 700 }
+.delete-confirm { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 14px; border: 1px solid #D75D47; background: rgba(215, 93, 71, .08) }

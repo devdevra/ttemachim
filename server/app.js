@@ -1,5 +1,6 @@
 // 때마침 웹 서버. 의존성 없이 node:http만 씁니다.
 // 원칙: AI 키는 서버 메모리에만 두고 응답에 싣지 않습니다. 캘린더 변경은 승인 API로만 일어납니다.
+// 여러 사용자: 요청마다 로그인한 사람의 아이디로 그 사람 저장 공간(users.js)만 열어서 씁니다. 로그인이 없는 내 컴퓨터 모드는 'local' 한 사람입니다.
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { dirname, extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,7 +10,9 @@ import { createProvider } from '../src/ai/index.js';
 import { fourPillars } from '../src/engine/pillars.js';
 import { createMcpHandler } from './mcp.js';
 import { memoryStore } from './store.js';
-import { createOwnerAuth, allowAttempt, escapeHtml, page, PAGE_HEADERS } from './auth.js';
+import { createAuth, allowAttempt, escapeHtml, page, PAGE_HEADERS } from './auth.js';
+import { createUsers } from './users.js';
+import { createSocialLogin } from './social.js';
 import { createOAuthServer, SCOPE } from './oauth.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -34,117 +37,185 @@ export function todayInfo(date) {
  * @param {() => string} [opts.today] 'YYYY-MM-DD' (한국 날짜)
  * @param {object} [opts.ai] 서비스 AI 설정(운영자 키). { kind:'claude', model, effort } 또는 { kind:'demo' }. 키는 SDK가 ANTHROPIC_API_KEY에서 읽습니다.
  * @param {(cfg:object) => object} [opts.providerFactory]
- * @param {object} [opts.store] 키-값 저장소(store.js). persistent면 일정·설정도 그곳에 둡니다(배포용).
- * @param {string} [opts.publicUrl] 바깥에서 보이는 주소. OAuth issuer와 MCP 리소스 주소가 됩니다.
- * @param {string} [opts.ownerPassword] 설정하면 앱 로그인과 MCP OAuth 로그인이 켜집니다.
+ * @param {object} [opts.store] 키-값 저장소(store.js). persistent면 배포용입니다.
+ * @param {string} [opts.publicUrl] 바깥에서 보이는 주소. OAuth issuer, MCP 리소스, 소셜 로그인 돌아올 주소의 기준입니다.
+ * @param {string} [opts.ownerPassword] 운영자 비밀번호 로그인(사용자 아이디 'owner').
+ * @param {object} [opts.social] { google:{clientId,clientSecret}, kakao:{clientId,clientSecret,adminKey} }
  * @param {string} [opts.secret] 세션 서명용 비밀값(32자 이상).
+ * @param {number} [opts.aiDailyLimit] 한 사람이 하루에 AI 대화를 할 수 있는 횟수(체험 모드는 제한 없음).
  * @param {boolean} [opts.trustProxy] 앞단 프록시(Vercel)가 넣은 x-real-ip/x-forwarded-for를 믿을지.
+ * @param {typeof fetch} [opts.fetch] 소셜 로그인 서버 호출(테스트용).
  */
-export async function createApp({ dataFile, today = () => kstToday(), ai = { kind: 'demo' }, providerFactory = createProvider, publicUrl, mcpToken, store = memoryStore(), ownerPassword, secret, trustProxy = false } = {}) {
+export async function createApp({ dataFile, today = () => kstToday(), ai = { kind: 'demo' }, providerFactory = createProvider, publicUrl, mcpToken, store = memoryStore(), ownerPassword, social: socialConfig = {}, secret, aiDailyLimit = 30, trustProxy = false, fetch: fetchImpl } = {}) {
   const remote = !!store.persistent;
-  if (remote && !ownerPassword) throw new Error('배포 저장소를 쓸 때는 TTEMACHIM_OWNER_PASSWORD가 꼭 필요합니다(아무나 일정에 접근하지 못하게).');
-  if (ownerPassword && !publicUrl) throw new Error('로그인을 켜려면 TTEMACHIM_PUBLIC_URL이 필요합니다.');
-  const auth = ownerPassword ? createOwnerAuth({ password: ownerPassword, secret, secure: publicUrl.startsWith('https://') }) : null;
+  const socialOn = Object.values(socialConfig).some(c => c?.clientId);
+  const loginOn = !!ownerPassword || socialOn;
+  if (remote && !loginOn) throw new Error('배포 저장소를 쓸 때는 로그인 방식이 꼭 필요합니다: TTEMACHIM_OWNER_PASSWORD 또는 GOOGLE_CLIENT_ID·KAKAO_REST_API_KEY.');
+  if (loginOn && !publicUrl) throw new Error('로그인을 켜려면 TTEMACHIM_PUBLIC_URL이 필요합니다.');
+  const secure = !!publicUrl?.startsWith('https://');
+  const auth = loginOn ? createAuth({ password: ownerPassword, secret, secure }) : null;
+  const social = auth ? createSocialLogin({ base: publicUrl, store, config: socialConfig, secure, ...(fetchImpl ? { fetch: fetchImpl } : {}) }) : null;
+  const users = createUsers(store);
   const clientIp = req => (trustProxy ? (req.headers['x-real-ip'] ?? String(req.headers['x-forwarded-for'] ?? '').split(',')[0].trim()) : '') || req.socket?.remoteAddress || 'unknown';
-  const oauth = auth ? createOAuthServer({ base: publicUrl, auth, store, clientIp }) : null;
+  const oauth = auth ? createOAuthServer({ base: publicUrl, auth, store, clientIp, users, social }) : null;
 
-  let saved = { events: [], proposals: [] };
-  if (dataFile && !remote) { try { saved = JSON.parse(await readFile(dataFile, 'utf8')); } catch { /* 처음 실행 */ } }
-  let schedule = createSchedule(saved);
   // 서비스 AI는 운영자가 정한 하나(기본 Claude Haiku 5.5)만 씁니다. 사용자가 AI를 연결하지 않습니다.
   const providerCfg = ai;
   const provider = providerFactory(providerCfg);
-  let history = [];
-  let busy = false;
 
-  // 배포 모드: 요청마다 저장소에서 읽고, 바뀌면 다시 씁니다(함수 인스턴스끼리 메모리를 나누지 않으므로).
-  const DOC = 'state';
-  const load = async () => {
-    if (!remote) return;
-    const d = (await store.get(DOC)) ?? {};
-    schedule = createSchedule(d.schedule ?? { events: [], proposals: [] });
-    history = d.history ?? [];
-  };
-  const persist = async () => {
-    const { events, proposals } = schedule.snapshot();
-    if (remote) return store.set(DOC, { schedule: { events, proposals }, history });
-    if (!dataFile) return;
-    await mkdir(dirname(dataFile), { recursive: true });
-    await writeFile(dataFile, JSON.stringify({ events, proposals }, null, 2));
-  };
+  // 내 컴퓨터 모드: 'local' 사용자의 일정을 파일에서 읽어 오고, 바뀌면 파일에도 씁니다.
+  if (!auth) {
+    await users.ensure('local', 'local');
+    if (dataFile && !remote) { try { await users.write('local', 'schedule', JSON.parse(await readFile(dataFile, 'utf8'))); } catch { /* 처음 실행 */ } }
+  }
+  // 예전 배포본(비밀번호 하나로 쓰던 때)의 'state' 문서는 운영자 계정으로 한 번 복사합니다.
+  // 원본은 지우지 않습니다: 배포를 되돌려도 예전 버전이 그대로 읽을 수 있게 하려고요.
+  if (remote) {
+    const legacy = await store.get('state');
+    if (legacy && !(await store.get('migrated:state'))) {
+      await store.set('migrated:state', new Date().toISOString());
+      await users.ensure('owner', 'password');
+      await users.write('owner', 'schedule', legacy.schedule ?? { events: [], proposals: [] });
+      await users.write('owner', 'history', legacy.history ?? []);
+    }
+  }
+
+  /** 한 사람의 저장 공간을 엽니다. 요청 하나 동안만 씁니다. */
+  async function openUser(uid) {
+    const schedule = createSchedule((await users.read(uid, 'schedule')) ?? { events: [], proposals: [] });
+    const ctx = {
+      uid,
+      schedule,
+      history: (await users.read(uid, 'history')) ?? [],
+      async persist() {
+        const { events, proposals } = schedule.snapshot();
+        await users.write(uid, 'schedule', { events, proposals });
+        await users.write(uid, 'history', ctx.history);
+        if (uid === 'local' && dataFile && !remote) {
+          await mkdir(dirname(dataFile), { recursive: true });
+          await writeFile(dataFile, JSON.stringify({ events, proposals }, null, 2));
+        }
+      }
+    };
+    return ctx;
+  }
+  /** 이 요청의 사용자 아이디. 로그인이 꺼져 있으면 'local', 로그인 안 했거나 탈퇴한 계정이면 null */
+  async function currentUser(req) {
+    if (!auth) return 'local';
+    const uid = auth.userFromRequest(req);
+    return uid && await users.get(uid) ? uid : null;
+  }
+
   const publicProvider = () => ({ kind: providerCfg.kind, label: PROVIDER_LABEL[providerCfg.kind] ?? providerCfg.kind, model: provider.model ?? null, effort: provider.effort ?? null });
   const mcpInfo = () => ({ url: `${publicUrl ?? 'http://127.0.0.1:8787'}/mcp`, oauth: !!oauth });
-  const state = () => {
+  const stateOf = (ctx, account) => {
     const t = today();
     const from = `${t}T00:00:00+09:00`, to = new Date(Date.parse(from) + 14 * 864e5).toISOString();
-    return { today: todayInfo(t), events: schedule.listEvents(from, to), pending: schedule.pending(), provider: publicProvider(), login: !!auth, mcp: mcpInfo() };
+    return {
+      today: todayInfo(t), events: ctx.schedule.listEvents(from, to), pending: ctx.schedule.pending(), provider: publicProvider(), login: !!auth, mcp: mcpInfo(),
+      account: { name: account?.name ?? null, provider: account?.provider ?? 'local', canDelete: !!auth }
+    };
   };
 
   const routes = {
-    'GET /api/state': async () => [200, state()],
-    'POST /api/chat': async body => {
+    'GET /api/state': async ctx => [200, stateOf(ctx, await users.get(ctx.uid))],
+    'POST /api/chat': async (ctx, body) => {
       const text = typeof body.text === 'string' ? body.text.trim() : '';
       if (!text || text.length > 2000) return [400, { error: '보낼 말을 2,000자 안으로 적어 주세요.' }];
-      if (busy) return [409, { error: '앞의 말에 답하는 중이에요. 잠시 뒤에 다시 보내 주세요.' }];
-      busy = true;
+      // 한 사람이 동시에 두 번 보내면 기록이 엉키므로 사람별로 잠급니다(함수 인스턴스가 달라도 저장소로 막힘).
+      const lock = `lock:chat:${ctx.uid}`;
+      if ((await store.incr(lock, 90)) > 1) return [409, { error: '앞의 말에 답하는 중이에요. 잠시 뒤에 다시 보내 주세요.' }];
       try {
-        const r = await chatTurn({ provider, schedule, history, userText: text, today: today() });
+        if (providerCfg.kind !== 'demo' && aiDailyLimit > 0) {
+          const used = await store.incr(users.key(ctx.uid, `usage:ai:${today()}`), 2 * 86400);
+          if (used > aiDailyLimit) return [429, { error: `오늘은 마침이와 ${aiDailyLimit}번 대화해서 쉬는 중이에요. 내일 다시 만나요.`, code: 'daily_limit' }];
+        }
+        const r = await chatTurn({ provider, schedule: ctx.schedule, history: ctx.history, userText: text, today: today() });
         // 다음 턴에 쓸 기록. 사용자 말 경계에서 잘라 도구 호출과 결과가 짝을 잃지 않게 합니다.
         const starts = r.messages.map((m, i) => (m.role === 'user' ? i : -1)).filter(i => i >= 0);
-        history = r.messages.slice(starts.length > 6 ? starts[starts.length - 6] : 0);
-        await persist();
+        ctx.history = r.messages.slice(starts.length > 6 ? starts[starts.length - 6] : 0);
+        await ctx.persist();
         return [200, { reply: r.reply, proposals: r.proposals, stop: r.stop }];
       } catch (err) {
         const msg = { auth: '마침이의 AI 연결에 문제가 생겼어요. 잠시 뒤에 다시 시도해 주세요.', rate_limit: 'AI 사용량이 잠시 몰렸어요. 조금 뒤에 다시 시도해 주세요.', network: 'AI 서버에 닿지 않아요. 연결을 확인해 주세요.' }[err.code] ?? '답을 만들지 못했어요. 다시 시도해 주세요.';
         return [502, { error: msg, code: err.code ?? 'unknown' }];
-      } finally { busy = false; }
+      } finally { await store.del(lock); }
+    },
+    'POST /api/account/delete': async (ctx, body, res) => {
+      if (!auth) return [400, { error: '내 컴퓨터 모드에는 계정이 없어요.' }];
+      if (body.confirm !== true) return [400, { error: '탈퇴를 확인해 주세요.' }];
+      const u = await users.remove(ctx.uid);
+      if (u?.provider === 'kakao') await social.unlink('kakao', u.sub);
+      res.setHeader('set-cookie', auth.clearCookie());
+      return [200, { ok: true, login: '/login' }];
     }
   };
 
+  // MCP 토큰의 주인 찾기: OAuth 토큰이면 그 토큰을 허락한 사람, 고정 토큰이면 운영자(로그인이 없으면 local).
   const mcp = createMcpHandler({
-    getSchedule: () => schedule, today, persist, appUrl: publicUrl ?? 'http://127.0.0.1:8787', token: mcpToken,
-    ...(oauth ? { verifyToken: t => oauth.verifyAccessToken(t), resourceMetadataUrl: oauth.prmUrl, scope: SCOPE } : {})
+    open: openUser, today, appUrl: publicUrl ?? 'http://127.0.0.1:8787',
+    authenticate: (oauth || mcpToken) ? async bearer => {
+      if (mcpToken && bearer === mcpToken) { const uid = auth ? 'owner' : 'local'; await users.ensure(uid, auth ? 'password' : 'local'); return uid; }
+      const rec = oauth ? await oauth.verifyAccessToken(bearer) : null;
+      return rec?.uid && await users.get(rec.uid) ? rec.uid : null;
+    } : null,
+    ...(oauth ? { resourceMetadataUrl: oauth.prmUrl, scope: SCOPE } : {})
   });
   const sameOrigin = req => { const o = req.headers.origin; return !o || o === 'null' || (publicUrl && o === new URL(publicUrl).origin) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(o); };
-  const loginPage = (res, code, next, error) => {
-    res.writeHead(code, PAGE_HEADERS);
-    res.end(page('로그인', `<h1>때마침 로그인</h1><p class="muted">마침이가 기다리고 있어요.</p>${error ? `<p class="auth-error" role="alert">${escapeHtml(error)}</p>` : ''}<form method="post" action="/login" class="auth-form"><input type="hidden" name="next" value="${escapeHtml(next)}"><label for="pw">비밀번호</label><input id="pw" name="password" type="password" autocomplete="current-password" required autofocus><button type="submit" class="btn primary">들어가기</button></form>`));
+  const loginPage = (res, code, next, error, extraHeaders = {}) => {
+    const n = encodeURIComponent(next);
+    const sso = (social?.enabled ?? []).map(p => `<a class="btn sso sso-${p}" href="/auth/${p}?next=${escapeHtml(n)}">${p === 'kakao' ? '카카오로 시작하기' : 'Google로 시작하기'}</a>`).join('');
+    const pw = auth?.passwordLogin ? `<form method="post" action="/login" class="auth-form"><input type="hidden" name="next" value="${escapeHtml(next)}"><label for="pw">운영자 비밀번호</label><input id="pw" name="password" type="password" autocomplete="current-password" required${sso ? '' : ' autofocus'}><button type="submit" class="btn${sso ? ' ghost' : ' primary'}">들어가기</button></form>` : '';
+    res.writeHead(code, { ...PAGE_HEADERS, ...extraHeaders });
+    res.end(page('로그인', `<h1>때마침 시작하기</h1><p class="muted">마침이가 기다리고 있어요.</p>${error ? `<p class="auth-error" role="alert">${escapeHtml(error)}</p>` : ''}${sso ? `<div class="sso-list">${sso}</div><p class="small muted">이메일은 받지 않아요. 로그인 계정의 고유 번호만 써서 내 일정을 구분해요.</p>` : ''}${sso && pw ? `<details class="owner-login"><summary>운영자 로그인</summary>${pw}</details>` : pw}`));
   };
   const safeNext = n => (typeof n === 'string' && /^\/(?![\/\\])/.test(n) ? n : '/');
 
   async function handle(req, res) {
     const url = new URL(req.url, 'http://x');
     const send = (code, obj, headers = {}) => { res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers }); res.end(JSON.stringify(obj)); };
-    const redirect = to => { res.writeHead(302, { location: to, 'cache-control': 'no-store' }); res.end(); };
+    const redirect = (to, headers = {}) => { res.writeHead(302, { location: to, 'cache-control': 'no-store', ...headers }); res.end(); };
     try {
       if (oauth && await oauth.handle(req, res, url)) return;
       if (url.pathname === '/login') {
         if (!auth) return redirect('/');
-        if (req.method === 'GET') return auth.ownerFromRequest(req) ? redirect(safeNext(url.searchParams.get('next'))) : loginPage(res, 200, safeNext(url.searchParams.get('next')));
+        if (req.method === 'GET') return (await currentUser(req)) ? redirect(safeNext(url.searchParams.get('next'))) : loginPage(res, 200, safeNext(url.searchParams.get('next')));
         if (req.method !== 'POST') return send(405, { error: 'GET과 POST만 됩니다.' });
         if (!sameOrigin(req)) return send(403, { error: '허용되지 않은 요청입니다.' });
         let raw = '';
         for await (const chunk of req) { raw += chunk; if (raw.length > 4096) return send(413, { error: '요청이 너무 큽니다.' }); }
         const form = Object.fromEntries(new URLSearchParams(raw));
         const next = safeNext(form.next);
+        if (!auth.passwordLogin) return loginPage(res, 400, next, '비밀번호 로그인은 꺼져 있어요.');
         if (!(await allowAttempt(store, clientIp(req), 'login', 10, 900))) return loginPage(res, 429, next, '시도가 너무 많아요. 15분 뒤에 다시 해 주세요.');
         if (!auth.checkPassword(form.password)) return loginPage(res, 401, next, '비밀번호가 맞지 않아요.');
-        res.writeHead(302, { location: next, 'set-cookie': auth.sessionCookie(), 'cache-control': 'no-store' });
-        return res.end();
+        await users.ensure('owner', 'password');
+        return redirect(next, { 'set-cookie': auth.sessionCookie('owner') });
+      }
+      // 소셜 로그인: /auth/<google|kakao> 로 시작해서 /auth/<…>/callback 으로 돌아옵니다.
+      const ssoPath = /^\/auth\/(google|kakao)(\/callback)?$/.exec(url.pathname);
+      if (ssoPath && social) {
+        if (req.method !== 'GET') return send(405, { error: 'GET만 됩니다.' });
+        const [, p, isCallback] = ssoPath;
+        if (!isCallback) {
+          if (!(await allowAttempt(store, clientIp(req), 'sso', 30, 900))) return loginPage(res, 429, '/', '시도가 너무 많아요. 15분 뒤에 다시 해 주세요.');
+          const go = await social.start(p, safeNext(url.searchParams.get('next')));
+          return go ? redirect(go.location, { 'set-cookie': go.cookie }) : loginPage(res, 404, '/', '쓸 수 없는 로그인 방식이에요.');
+        }
+        const r = await social.finish(p, req, url);
+        if (r.error) return loginPage(res, 400, safeNext(r.next), r.error, { 'set-cookie': r.clear });
+        const { uid } = await users.fromIdentity(r);
+        return redirect(safeNext(r.next), { 'set-cookie': [auth.sessionCookie(uid), r.clear] });
       }
       if (url.pathname === '/logout' && req.method === 'POST') {
         if (!auth) return redirect('/');
-        res.writeHead(302, { location: '/login', 'set-cookie': auth.clearCookie(), 'cache-control': 'no-store' });
-        return res.end();
+        return redirect('/login', { 'set-cookie': auth.clearCookie() });
       }
-      if (url.pathname === '/mcp') { await load(); return mcp(req, res); }
-      // 로그인 문: 앱 API는 주인만. 첫 화면은 로그인으로 보냅니다(배포에서는 CDN이 주므로 화면 쪽에서도 401을 보고 이동).
-      if (auth && !auth.ownerFromRequest(req)) {
-        if (url.pathname.startsWith('/api/')) return send(401, { error: '로그인이 필요해요.', login: '/login' });
-        if (url.pathname === '/' || url.pathname === '/index.html') return redirect('/login');
-      }
-      if (url.pathname.startsWith('/api/')) await load();
+      if (url.pathname === '/mcp') return mcp(req, res);
       if (url.pathname.startsWith('/api/')) {
+        // 로그인 문: 앱 API는 로그인한 사람만, 자기 저장 공간만.
+        const uid = await currentUser(req);
+        if (!uid) return send(401, { error: '로그인이 필요해요.', login: '/login' });
         if (req.method === 'POST') {
           // 다른 사이트의 폼 전송을 막기 위해 JSON과 전용 헤더를 요구합니다.
           if (!/^application\/json/.test(req.headers['content-type'] ?? '') || req.headers['x-ttemachim'] !== '1') return send(403, { error: '허용되지 않은 요청입니다.' });
@@ -155,18 +226,21 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
           for await (const chunk of req) { raw += chunk; if (raw.length > 16384) return send(413, { error: '요청이 너무 큽니다.' }); }
           try { body = raw ? JSON.parse(raw) : {}; } catch { return send(400, { error: 'JSON 형식이 아닙니다.' }); }
         }
+        const ctx = await openUser(uid);
         const m = /^\/api\/proposals\/([\w-]+)\/(approve|decline)$/.exec(url.pathname);
         if (m && req.method === 'POST') {
           try {
-            if (m[2] === 'approve') { const event = schedule.approve(m[1], Number(body.option)); await persist(); return send(200, { event }); }
-            schedule.decline(m[1]); await persist(); return send(200, { ok: true });
+            if (m[2] === 'approve') { const event = ctx.schedule.approve(m[1], Number(body.option)); await ctx.persist(); return send(200, { event }); }
+            ctx.schedule.decline(m[1]); await ctx.persist(); return send(200, { ok: true });
           } catch (err) { return send(err instanceof RangeError ? 404 : 409, { error: err.message }); }
         }
         const route = routes[`${req.method} ${url.pathname}`];
         if (!route) return send(404, { error: '없는 주소입니다.' });
-        const [code, obj] = await route(body);
+        const [code, obj] = await route(ctx, body, res);
         return send(code, obj);
       }
+      // 첫 화면: 로그인 안 했으면 로그인으로(배포에서는 CDN이 주므로 화면 쪽에서도 401을 보고 이동).
+      if (auth && (url.pathname === '/' || url.pathname === '/index.html') && !(await currentUser(req))) return redirect('/login');
       if (req.method !== 'GET' && req.method !== 'HEAD') return send(405, { error: 'GET만 됩니다.' });
       const rel = normalize(decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname)).replace(/^([/\\])+/, '');
       if (rel.startsWith('..')) return send(404, { error: '없는 파일입니다.' });
@@ -180,5 +254,11 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
       send(500, { error: '서버 오류입니다.' });
     }
   }
-  return { handle, get schedule() { return schedule; }, state, load };
+  return {
+    handle,
+    openUser,
+    users,
+    /** 테스트·점검용: 한 사람의 화면 상태 */
+    async stateFor(uid) { return stateOf(await openUser(uid), await users.get(uid)); }
+  };
 }

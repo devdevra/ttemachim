@@ -9,7 +9,9 @@
 | `server/` | 웹 서버(의존성 없음). 대화, 승인 API와 화면 제공. |
 | `server/mcp.js` | MCP 서버(`/mcp`, Streamable HTTP). Claude 같은 AI 앱에서 때마침 일정을 다룹니다. |
 | `server/oauth.js` | MCP용 OAuth 2.1 권한 서버(메타데이터, 동적 등록, PKCE, 토큰 교체). |
-| `server/auth.js` | 주인 비밀번호 로그인, 세션 쿠키, 키 암호화. |
+| `server/auth.js` | 사용자별 세션 쿠키, 운영자 비밀번호 로그인, 공용 보안 도우미. |
+| `server/social.js` | 구글·카카오 로그인(인가 코드 방식, state·nonce·PKCE). |
+| `server/users.js` | 계정과 사용자별 저장 공간(`user:<아이디>:*`), 탈퇴. |
 | `server/store.js` | 저장소. 내 컴퓨터는 메모리와 파일, 배포는 Upstash Redis. |
 | `api/index.js`, `vercel.json` | Vercel 배포 입구. |
 | `public/` | 화면: 오늘, 마침이 대화와 승인 카드, 연동(MCP 연결 버튼). |
@@ -80,7 +82,11 @@ MCP 인증 규격(modelcontextprotocol.io, 2026-07-28판)과 Claude 커넥터 �
 
 | 이름 | 값 |
 |---|---|
-| `TTEMACHIM_OWNER_PASSWORD` | 로그인 비밀번호. 저장소가 Redis면 필수 |
+| `TTEMACHIM_OWNER_PASSWORD` | 운영자 비밀번호 로그인. 저장소가 Redis면 이것이나 소셜 로그인 중 하나는 필수 |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | 구글 로그인. Google Cloud 콘솔의 OAuth 클라이언트(웹 애플리케이션). 승인된 리디렉션 URI: `<공개 주소>/auth/google/callback` |
+| `KAKAO_REST_API_KEY`, `KAKAO_CLIENT_SECRET` | 카카오 로그인. 카카오디벨로퍼스 앱의 REST API 키와 클라이언트 시크릿. Redirect URI: `<공개 주소>/auth/kakao/callback` |
+| `KAKAO_ADMIN_KEY` | 선택. 있으면 탈퇴할 때 카카오 연결 끊기(unlink)를 함께 함 |
+| `TTEMACHIM_AI_DAILY_LIMIT` | 선택. 한 사람의 하루 AI 대화 횟수(기본 30) |
 | `TTEMACHIM_SECRET` | 32자 이상 무작위 문자열(`openssl rand -base64 48`). 세션 서명에 씀. 바꾸면 모두 로그아웃됨 |
 | `ANTHROPIC_API_KEY` | 서비스 AI(운영자 키). 없으면 체험 모드 |
 | `TTEMACHIM_AI_MODEL` | 선택. 기본 `claude-haiku-5-5` |
@@ -116,3 +122,11 @@ MCP 인증 규격(modelcontextprotocol.io, 2026-07-28판)과 Claude 커넥터 �
 ## 라이선스 주의
 
 OpenMinis(GPL-3.0)와 openbot(PolyForm Noncommercial)은 아이디어만 참고했고 코드는 가져오지 않았습니다.
+
+## 여러 사용자
+
+- 로그인: 구글·카카오(일반 사용자)와 운영자 비밀번호(`owner`). 이메일은 받지 않고 로그인 계정의 고유 번호만 해시로 연결합니다.
+- 저장: 사람마다 `user:<아이디>`, `user:<아이디>:schedule`, `:history`, `:profile`, `:people`로 나뉩니다. 앱 API와 MCP는 로그인한 사람(또는 토큰을 허락한 사람)의 공간만 엽니다.
+- MCP: OAuth 토큰에 허락한 사람의 아이디가 담깁니다. 탈퇴하면 계정이 사라져 남은 세션과 토큰도 바로 막힙니다.
+- 한도: 대화는 사람별로 잠가 동시에 두 번 보내지 않게 하고, AI 대화는 하루 횟수 제한이 있습니다.
+- 예전 데이터: 비밀번호 하나로 쓰던 때의 `state` 문서는 처음 뜰 때 운영자 계정으로 한 번 복사합니다(원본은 되돌리기 대비로 남김).

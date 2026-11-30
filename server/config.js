@@ -15,6 +15,13 @@ export function configFromEnv(env = process.env, { defaultUrl, vercel = false } 
     ownerPassword: env.TTEMACHIM_OWNER_PASSWORD || undefined,
     secret: env.TTEMACHIM_SECRET,
     mcpToken: env.TTEMACHIM_MCP_TOKEN || undefined,
+    // 소셜 로그인. 구글: Google Cloud 콘솔 OAuth 클라이언트(웹 애플리케이션), 카카오: 카카오디벨로퍼스 REST API 키.
+    // 돌아올 주소로 <공개 주소>/auth/google/callback, <공개 주소>/auth/kakao/callback 을 등록합니다.
+    social: {
+      ...(env.GOOGLE_CLIENT_ID ? { google: { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET } } : {}),
+      ...(env.KAKAO_REST_API_KEY ? { kakao: { clientId: env.KAKAO_REST_API_KEY, clientSecret: env.KAKAO_CLIENT_SECRET || undefined, adminKey: env.KAKAO_ADMIN_KEY || undefined } } : {})
+    },
+    aiDailyLimit: env.TTEMACHIM_AI_DAILY_LIMIT ? Number(env.TTEMACHIM_AI_DAILY_LIMIT) : 30,
     trustProxy: vercel,
     // 서비스 AI: 운영자 키(ANTHROPIC_API_KEY)가 있으면 Claude Haiku 5.5, 없으면 체험 모드. 키는 SDK가 환경 변수에서 직접 읽습니다.
     ai: env.ANTHROPIC_API_KEY ? { kind: 'claude', model: env.TTEMACHIM_AI_MODEL || SERVICE_MODEL, effort: env.TTEMACHIM_AI_EFFORT || 'medium' } : { kind: 'demo' },
