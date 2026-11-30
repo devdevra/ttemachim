@@ -310,7 +310,8 @@ async function renderSaju() {
   const most = c.strongest.map(e => EL_KO[e]).join('·'), none = c.missing.map(e => EL_KO[e]).join('·');
   $('#chart-summary').textContent = `${dm.ko}${EL_KO[dm.element]} 일간, ${most}${iga(most)} 많고 ${none ? `${none}${iga(none)} 없어요` : '오행이 모두 있어요'}`;
   const p = state.profile;
-  $('#chart-birth').textContent = `${p.date}${p.time ? ` ${p.time}` : ' (시각 모름)'} 양력 기준`;
+  const l = p.calendar === 'lunar' && p.lunar;
+  $('#chart-birth').textContent = l ? `음력 ${l.year}년 ${l.leap ? '윤' : ''}${l.month}월 ${l.day}일(양력 ${p.date})${p.time ? ` ${p.time}` : ' (시각 모름)'}` : `${p.date}${p.time ? ` ${p.time}` : ' (시각 모름)'} 양력 기준`;
   const LABEL = { hour: '시', day: '일', month: '월', year: '년' };
   $('#pillars').replaceChildren(...c.pillars.map(x => el('div', { class: 'pcol', role: 'row' },
     el('span', { class: 'plabel', role: 'columnheader' }, `${LABEL[x.key]}주`),
@@ -337,11 +338,67 @@ async function renderSaju() {
     }));
   }
 }
+// 생년월일 칸에 양력/음력 고르기를 붙입니다. 음력은 서버가 한국천문연구원 기준 표로 양력으로 바꿔요.
+const lunarCache = new Map();
+const lunarInfo = async year => { if (!lunarCache.has(year)) lunarCache.set(year, api(`/api/lunar?year=${year}`)); return lunarCache.get(year); };
+function birthField(input, name) {
+  const seg = el('div', { class: 'cal-seg', role: 'radiogroup', 'aria-label': '양력 음력' });
+  const opt = (v, t) => el('label', { class: 'seg-opt' }, el('input', { type: 'radio', name: `${name}-cal`, value: v, ...(v === 'solar' ? { checked: '' } : {}) }), ` ${t}`);
+  seg.append(opt('solar', '양력'), opt('lunar', '음력'));
+  const year = el('input', { type: 'number', inputmode: 'numeric', min: '1900', max: String(new Date().getFullYear()), placeholder: '년', 'aria-label': '음력 연도', class: 'lf-year' });
+  const month = el('select', { 'aria-label': '음력 달', class: 'lf-month' }), day = el('select', { 'aria-label': '음력 날', class: 'lf-day' });
+  const hint = el('p', { class: 'small muted lf-hint', role: 'status' });
+  const box = el('div', { class: 'lunar-box', hidden: '' }, el('div', { class: 'lf-row' }, year, month, day), hint);
+  input.before(seg); input.after(box);
+  let info = null;
+  const isLunar = () => seg.querySelector('input:checked').value === 'lunar';
+  const pick = () => { const [m, l] = (month.value || '').split(':'); return { year: Number(year.value), month: Number(m), leap: l === 'L', day: Number(day.value) }; };
+  const fillDays = () => {
+    const p = pick(), m = info?.months.find(x => x.month === p.month && x.leap === p.leap);
+    const keep = day.value; day.replaceChildren(el('option', { value: '' }, '일'));
+    for (let d = 1; d <= (m?.length ?? 30); d++) day.append(el('option', { value: String(d) }, `${d}일`));
+    if (keep && Number(keep) <= (m?.length ?? 30)) day.value = keep;
+  };
+  const preview = async () => {
+    const p = pick();
+    if (!info || !p.month || !p.day) { hint.textContent = info?.months.some(x => x.leap) ? `${p.year}년에는 윤${info.months.find(x => x.leap).month}월이 있어요.` : ''; return; }
+    try { const r = await api(`/api/lunar?year=${p.year}&month=${p.month}&day=${p.day}&leap=${p.leap ? 1 : 0}`); const [y, mm, dd] = r.solar.split('-').map(Number); hint.textContent = `양력 ${y}년 ${mm}월 ${dd}일이에요.`; }
+    catch (e) { hint.textContent = e.message; }
+  };
+  const loadYear = async () => {
+    const y = Number(year.value); info = null;
+    const keep = month.value; month.replaceChildren(el('option', { value: '' }, '월'));
+    if (!(y >= 1900 && y <= 2050)) { hint.textContent = year.value.length === 4 ? '1900~2050년만 넣을 수 있어요.' : ''; fillDays(); return; }
+    try { info = await lunarInfo(y); } catch (e) { hint.textContent = e.message; return; }
+    for (const m of info.months) month.append(el('option', { value: `${m.month}:${m.leap ? 'L' : 'N'}` }, `${m.leap ? '윤' : ''}${m.month}월`));
+    if ([...month.options].some(o => o.value === keep)) month.value = keep;
+    fillDays(); preview();
+  };
+  seg.addEventListener('change', () => { const l = isLunar(); box.hidden = !l; input.hidden = l; input.required = !l; });
+  year.addEventListener('input', loadYear); month.addEventListener('change', () => { fillDays(); preview(); }); day.addEventListener('change', preview);
+  fillDays();
+  return {
+    /** API에 보낼 값. 비어 있으면 null */
+    value() {
+      if (!isLunar()) return input.value ? { date: input.value } : null;
+      const p = pick(); return p.year && p.month && p.day ? { calendar: 'lunar', lunar: p } : null;
+    },
+    focus() { (isLunar() ? (year.value ? (month.value ? day : month) : year) : input).focus(); },
+    async set(profile) {
+      const l = profile?.calendar === 'lunar' && profile.lunar;
+      seg.querySelector(`input[value=${l ? 'lunar' : 'solar'}]`).checked = true; seg.dispatchEvent(new Event('change'));
+      if (l) { year.value = String(l.year); await loadYear(); month.value = `${l.month}:${l.leap ? 'L' : 'N'}`; fillDays(); day.value = String(l.day); preview(); }
+    },
+    reset() { this.set(null); year.value = ''; loadYear(); hint.textContent = ''; }
+  };
+}
+const pfBirth = birthField($('#pf-date'), 'pf'), ppBirth = birthField($('#pp-date'), 'pp');
+const cpBirth = birthField($('#compat-date'), 'cp');
 function fillForm() {
   const p = state.profile, f = $('#profile-form');
   $('#profile-form-title').textContent = p ? '내 정보 고치기' : '생년월일 넣기';
   $('#pf-date').max = state.today.date;
-  if (p) { $('#pf-date').value = p.date; $('#pf-time').value = p.time ?? ''; f.timeKnown.value = p.time ? 'yes' : 'no'; f.gender.value = p.gender ?? ''; $('#pf-consent').checked = true; }
+  if (p) { $('#pf-date').value = p.date; $('#pf-time').value = p.time ?? ''; f.timeKnown.value = p.time ? 'yes' : 'no'; f.gender.value = p.gender ?? ''; $('#pf-consent').checked = true; pfBirth.set(p); }
   $('#pf-time').hidden = f.timeKnown.value === 'no';
 }
 $('#profile-form').addEventListener('change', e => { if (e.target.name === 'timeKnown') $('#pf-time').hidden = e.target.value === 'no'; });
@@ -349,11 +406,12 @@ $('#profile-form').addEventListener('submit', async e => {
   e.preventDefault();
   const f = e.target, st = $('#pf-status');
   st.className = 'status';
-  if (!$('#pf-date').value) { st.textContent = '생년월일을 넣어 주세요.'; st.className = 'status bad'; $('#pf-date').focus(); return; }
+  const birthVal = pfBirth.value();
+  if (!birthVal) { st.textContent = '생년월일을 넣어 주세요.'; st.className = 'status bad'; pfBirth.focus(); return; }
   if (f.timeKnown.value === 'yes' && !$('#pf-time').value) { st.textContent = '태어난 시각을 넣거나 "몰라요"를 골라 주세요.'; st.className = 'status bad'; $('#pf-time').focus(); return; }
   if (!$('#pf-consent').checked) { st.textContent = '동의에 체크해 주세요.'; st.className = 'status bad'; $('#pf-consent').focus(); return; }
   try {
-    state = await api('/api/profile', { date: $('#pf-date').value, time: f.timeKnown.value === 'yes' ? $('#pf-time').value : null, gender: f.gender.value || null, consent: true });
+    state = await api('/api/profile', { ...birthVal, time: f.timeKnown.value === 'yes' ? $('#pf-time').value : null, gender: f.gender.value || null, consent: true });
     chart = null; editing = false; st.textContent = '';
     renderToday(); await renderSaju();
   } catch (err) { st.textContent = err.message; st.className = 'status bad'; }
@@ -363,7 +421,8 @@ $('#pf-cancel').addEventListener('click', () => { editing = false; renderSaju();
 $('#compat-form').addEventListener('submit', async e => {
   e.preventDefault();
   const out = $('#compat-line');
-  try { const r = await api('/api/compat', { date: $('#compat-date').value }); out.replaceChildren(el('span', {}, r.line), el('small', { class: 'muted' }, r.note)); }
+  const v = cpBirth.value(); if (!v) { out.textContent = '상대 생년월일을 넣어 주세요.'; cpBirth.focus(); return; }
+  try { const r = await api('/api/compat', v); out.replaceChildren(el('span', {}, r.line), el('small', { class: 'muted' }, r.note)); }
   catch (err) { out.textContent = err.message; }
 });
 
@@ -466,7 +525,7 @@ $('#mt-close').addEventListener('click', () => $('#meeting').close());
 async function renderPeople() {
   let r; try { r = await api('/api/people'); } catch { return; }
   const list = $('#people-list');
-  if (!r.people.length) { list.replaceChildren(el('li', { class: 'muted small', style: 'border:0;background:none' }, '아직 없어요. 자주 만나는 거래처나 동료를 넣어 보세요.')); return; }
+  if (!r.people.length) { list.replaceChildren(el('li', { class: 'muted small people-empty' }, '아직 없어요. 자주 만나는 거래처나 동료를 넣어 보세요.')); return; }
   list.replaceChildren(...r.people.map(p => {
     const body = el('div', { class: 'p-body' }, el('p', { class: 'muted small' }, '불러오는 중…'));
     const d = el('details', {}, el('summary', {}, el('span', { class: 'p-name' }, `${p.name} · ${p.pillar} 일주`), el('span', { class: 'p-sum' }, p.summary ?? '')), body);
@@ -503,8 +562,9 @@ $('#people-form').addEventListener('submit', async e => {
   e.preventDefault();
   const st = $('#pp-status'); st.className = 'status';
   try {
-    await api('/api/people', { name: $('#pp-name').value, date: $('#pp-date').value, consent: $('#pp-consent').checked });
-    $('#people-form').reset(); $('#people-add').open = false; st.textContent = '';
+    const v = ppBirth.value(); if (!v) throw new Error('생년월일을 넣어 주세요.');
+    await api('/api/people', { name: $('#pp-name').value, ...v, consent: $('#pp-consent').checked });
+    $('#people-form').reset(); ppBirth.reset(); $('#people-add').open = false; st.textContent = '';
     await refresh(); renderPeople();
   } catch (err) { st.className = 'status bad'; st.textContent = err.message; }
 });

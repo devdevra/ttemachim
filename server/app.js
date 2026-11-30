@@ -8,6 +8,7 @@ import { createSchedule } from '../src/assistant/proposals.js';
 import { chatTurn } from '../src/assistant/agent.js';
 import { createProvider } from '../src/ai/index.js';
 import { fourPillars } from '../src/engine/pillars.js';
+import { lunarToSolar, lunarMonths } from '../src/engine/lunar.js';
 import { natalChart } from '../src/engine/chart.js';
 import { personalToday, compatTaste } from '../src/content/today.js';
 import { meetingAdvice, dailyBriefing, birthFromProfile, KINDS, DRESSES, KIND_KO as KIND_KO_SERVER } from '../src/content/meeting.js';
@@ -129,8 +130,18 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
   /** 저장된 생년월일 입력값(계산 결과는 저장하지 않고 매번 계산) */
   const birthOf = birthFromProfile;
   /** 프로필 입력 확인. 틀리면 오류 문장, 맞으면 저장할 값 */
+  /** 화면이 보낸 날짜. calendar가 'lunar'면 lunar {year, month, day, leap}를 서버에서 양력으로 바꿉니다. */
+  function birthDateFrom(body) {
+    if (body.calendar !== 'lunar') return { date: typeof body.date === 'string' ? body.date : '', calendar: 'solar', lunar: null };
+    const l = body.lunar ?? {};
+    const lunar = { year: Number(l.year), month: Number(l.month), day: Number(l.day), leap: l.leap === true };
+    try { return { date: lunarToSolar(lunar), calendar: 'lunar', lunar }; }
+    catch (e) { return { error: e instanceof RangeError ? e.message : '음력 날짜를 확인해 주세요.' }; }
+  }
   function cleanProfile(body) {
-    const date = typeof body.date === 'string' ? body.date : '';
+    const from = birthDateFrom(body);
+    if (from.error) return { error: from.error };
+    const date = from.date;
     const time = body.time == null || body.time === '' ? null : String(body.time);
     const gender = body.gender === 'male' || body.gender === 'female' ? body.gender : null;
     const dayRollover = body.dayRollover === 'zi23' ? 'zi23' : 'midnight';
@@ -139,7 +150,7 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
     if (date > today()) return { error: '오늘 이후 날짜는 넣을 수 없어요.' };
     if (body.consent !== true) return { error: '생년월일 사용에 동의해 주세요.' };
     try { fourPillars({ date, time: time ?? undefined, dayRollover }); } catch (e) { return { error: e instanceof RangeError && /지원 범위/.test(e.message) ? '1900년 2월 5일부터 2100년까지만 계산할 수 있어요.' : '존재하지 않는 날짜나 시각이에요.' }; }
-    return { value: { date, time, gender, dayRollover, consentAt: new Date().toISOString(), calendar: 'solar', clock: 'civil' } };
+    return { value: { date, time, gender, dayRollover, consentAt: new Date().toISOString(), calendar: from.calendar, ...(from.lunar ? { lunar: from.lunar } : {}), clock: 'civil' } };
   }
 
   const personOf = (ctx, id) => (id ? ctx.people.find(p => p.id === id) ?? null : null);
@@ -150,7 +161,7 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
     return {
       today: todayInfo(t), events: ctx.schedule.listEvents(from, to).map(e => { const a = meetingAdvice(birth, e, birth ? personOf(ctx, e.personId) : null); return { ...e, advice: { kindKo: a.kindKo, dressKo: a.dressKo, attitude: a.attitude, mood: a.mood, hex: a.outfit.accent?.hex ?? null } }; }), pending: ctx.schedule.pending(), provider: publicProvider(), login: !!auth, mcp: mcpInfo(),
       account: { name: account?.name ?? null, provider: account?.provider ?? 'local', canDelete: !!auth },
-      profile: birth ? { date: birth.date, time: birth.time ?? null, gender: birth.gender ?? null, dayRollover: birth.dayRollover } : null,
+      profile: birth ? { date: birth.date, time: birth.time ?? null, gender: birth.gender ?? null, dayRollover: birth.dayRollover, calendar: ctx.profile?.calendar ?? 'solar', lunar: ctx.profile?.lunar ?? null } : null,
       personal: birth ? personalToday(birth, t) : null,
       people: ctx.people.map(p => ({ id: p.id, name: p.name }))
     };
@@ -204,7 +215,9 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
     'POST /api/compat': async (ctx, body) => {
       const birth = birthOf(ctx.profile);
       if (!birth) return [400, { error: '내 생년월일을 먼저 넣어 주세요.' }];
-      const date = typeof body.date === 'string' ? body.date : '';
+      const from = birthDateFrom(body);
+      if (from.error) return [400, { error: from.error }];
+      const date = from.date;
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return [400, { error: '상대 생년월일을 YYYY-MM-DD로 넣어 주세요.' }];
       try { return [200, compatTaste(birth, date)]; } catch { return [400, { error: '계산할 수 없는 날짜예요(1900년 2월 5일 ~ 2100년).' }]; }
     },
@@ -214,6 +227,16 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
       const from = `${date}T00:00:00+09:00`;
       try { return [200, dailyBriefing(birthOf(ctx.profile), ctx.schedule.listEvents(from, new Date(Date.parse(from) + 864e5).toISOString()), date, e => personOf(ctx, e.personId))]; }
       catch { return [400, { error: '계산할 수 없는 날짜예요.' }]; }
+    },
+    // 음력 입력 도우미: 그해 달 목록(윤달·길이), 날짜까지 주면 양력도.
+    'GET /api/lunar': async (ctx, body, res, url) => {
+      const year = Number(url.searchParams.get('year'));
+      try {
+        const months = lunarMonths(year).map(m => ({ month: m.month, leap: m.leap, length: m.length }));
+        const month = Number(url.searchParams.get('month')), day = Number(url.searchParams.get('day'));
+        const solar = month && day ? lunarToSolar({ year, month, day, leap: url.searchParams.get('leap') === '1' }) : null;
+        return [200, { year, months, solar }];
+      } catch (e) { return [400, { error: e instanceof RangeError ? e.message : '음력 날짜를 확인해 주세요.' }]; }
     },
     'GET /api/tarot/today': async ctx => [200, dailyTarot(ctx.uid, today())],
     'GET /api/fortune': async (ctx, body, res, url) => {
@@ -230,7 +253,9 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
     },
     'POST /api/people': async (ctx, body) => {
       const name = typeof body.name === 'string' ? body.name.trim() : '';
-      const date = typeof body.date === 'string' ? body.date : '';
+      const from = birthDateFrom(body);
+      if (from.error) return [400, { error: from.error }];
+      const date = from.date;
       if (!name || name.length > 20) return [400, { error: '별칭을 20자 안으로 적어 주세요.' }];
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return [400, { error: '생년월일을 YYYY-MM-DD로 넣어 주세요.' }];
       if (body.consent !== true) return [400, { error: '안내를 확인하고 체크해 주세요.' }];

@@ -19,7 +19,7 @@ test('제안만으로는 캘린더가 바뀌지 않고, 승인해야 추가된�
 });
 
 test('모델 도구에는 승인·삭제가 없다', () => {
-  assert.deepEqual(TOOLS.map(t => t.name), ['list_events', 'get_day_pillars', 'get_meeting_advice', 'get_daily_briefing', 'list_people', 'find_times_with', 'get_tarot', 'get_yearly_fortune', 'propose_event']);
+  assert.deepEqual(TOOLS.map(t => t.name), ['list_events', 'get_day_pillars', 'get_meeting_advice', 'get_daily_briefing', 'list_people', 'find_times_with', 'get_tarot', 'get_yearly_fortune', 'convert_lunar', 'propose_event']);
   assert.throws(() => runTool(createSchedule(), { name: 'approve', input: {} }), RangeError);
 });
 
@@ -62,7 +62,7 @@ test('OpenAI 호환 어댑터: 요청 형식과 도구 호출 해석', async () 
   assert.equal(sent.url, 'https://openrouter.ai/api/v1/chat/completions');
   assert.equal(sent.init.headers.authorization, 'Bearer sk-test-1234');
   assert.deepEqual(sent.body.messages.map(m => m.role), ['system', 'user', 'assistant', 'tool']);
-  assert.equal(sent.body.tools.length, 9);
+  assert.equal(sent.body.tools.length, 10);
   assert.deepEqual(r.toolCalls, [{ id: 'c1', name: 'list_events', input: { from: 'a', to: 'b' } }]);
   assert.equal(r.stop, 'tool_use');
 });
@@ -158,4 +158,11 @@ test('OpenAI(Responses API): 기본값, 도구 호출, 추론 항목 되돌려�
   assert.equal((await refuse.complete({ messages: [{ role: 'user', text: 'x' }] })).stop, 'refusal');
   const bad = createProvider({ kind: 'openai', apiKey: 'k', fetch: async () => ({ ok: false, status: 401 }) });
   await assert.rejects(bad.complete({ messages: [] }), e => e.code === 'auth');
+});
+
+test('convert_lunar 도구: 양력↔음력', () => {
+  const sch = createSchedule();
+  assert.deepEqual(runTool(sch, { name: 'convert_lunar', input: { date: '1990-05-15' } }).lunar, { year: 1990, month: 4, day: 21, leap: false });
+  assert.equal(runTool(sch, { name: 'convert_lunar', input: { year: 2023, month: 2, day: 1, leap: true } }).solar, '2023-03-22');
+  assert.throws(() => runTool(sch, { name: 'convert_lunar', input: { year: 2026, month: 3, day: 1, leap: true } }), /윤3월이 없어요/);
 });

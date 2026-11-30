@@ -4,6 +4,7 @@ import { meetingAdvice, dailyBriefing, KINDS } from '../content/meeting.js';
 import { findTimes, compatCard } from '../content/people.js';
 import { dailyTarot, meetingTarot } from '../content/tarot.js';
 import { yearlyFortune, fortuneYearFor } from '../content/fortune.js';
+import { lunarToSolar, solarToLunar, lunarLabel } from '../engine/lunar.js';
 
 export const SYSTEM_PROMPT = `당신은 '마침이'입니다. 사용자의 일정을 돕는 사주 기반 비서입니다.
 
@@ -14,7 +15,7 @@ export const SYSTEM_PROMPT = `당신은 '마침이'입니다. 사용자의 일�
 - 시간을 제안하기 전에 list_events로 그 기간의 일정을 확인하고, 겹치는 시간은 피하세요.
 - 미팅 복장·대화 조언과 하루 브리핑은 get_meeting_advice, get_daily_briefing 결과만 전하세요. 색이나 옷이 결과를 바꾼다고 말하지 마세요.
 - 타로와 신년운세는 get_tarot, get_yearly_fortune 결과만 전하고, 재미로 보는 참고라고 말하세요. 예언처럼 단정하지 마세요.
-- 간지는 get_day_pillars 결과만 쓰세요. 직접 계산하거나 기억으로 답하지 마세요.
+- 음력 날짜는 convert_lunar 결과만 쓰세요. 간지는 get_day_pillars 결과만 쓰세요. 직접 계산하거나 기억으로 답하지 마세요.
 - 운세는 참고용 조언입니다. 결과를 장담하거나 불안을 키우는 표현, 건강·법률·투자 판단을 대신하는 말은 하지 않습니다.
 - 답은 한국어로, 두세 문장 안에서 먼저 결론을 말하세요.`;
 
@@ -50,6 +51,10 @@ export const TOOLS = Object.freeze([
   {
     name: 'get_yearly_fortune', description: '신년운세 카드(한 해 주제, 일·재물·사람·컨디션 네 줄, 절기 기준 12달 흐름, 미팅 잡기 좋은 달). year를 비우면 12월부터는 다음 해, 그 전에는 올해. 읽기 전용입니다.',
     parameters: { type: 'object', additionalProperties: false, properties: { year: { type: 'integer' } } }
+  },
+  {
+    name: 'convert_lunar', description: '한국 음력(한국천문연구원 기준)과 양력을 바꿉니다. date(양력 YYYY-MM-DD)를 주면 음력을, year·month·day(·leap)를 주면 양력을 돌려줍니다. 1900~2050년. 음력 날짜는 직접 계산하지 말고 이 도구만 쓰세요.',
+    parameters: { type: 'object', additionalProperties: false, properties: { date: { type: 'string', description: '양력 YYYY-MM-DD' }, year: { type: 'integer' }, month: { type: 'integer' }, day: { type: 'integer' }, leap: { type: 'boolean', description: '윤달이면 true' } } }
   },
   {
     name: 'propose_event', description: '일정 후보를 승인 카드로 올립니다. 캘린더는 바뀌지 않고, 사용자가 카드에서 고른 뒤에만 추가됩니다. 후보는 추천 순서로 1~5개.',
@@ -103,6 +108,11 @@ export function runTool(schedule, call, extra = {}) {
       const now = Number(extra.today.slice(0, 4));
       if (year < now || year > now + 1) throw new RangeError('올해와 다음 해만 볼 수 있습니다.');
       return yearlyFortune(extra.birth, year);
+    }
+    case 'convert_lunar': {
+      if (typeof i.date === 'string') { if (!/^\d{4}-\d{2}-\d{2}$/.test(i.date)) throw new RangeError('date는 YYYY-MM-DD로 주세요.'); const l = solarToLunar(i.date); return { solar: i.date, lunar: l, label: lunarLabel(l) }; }
+      const l = { year: i.year, month: i.month, day: i.day, leap: i.leap === true };
+      return { lunar: l, label: lunarLabel(l), solar: lunarToSolar(l) };
     }
     case 'propose_event': { const person = i.personId ? (extra.people ?? []).find(x => x.id === i.personId) : null; const p = schedule.propose({ ...i, personId: person?.id ?? null, counterpart: person?.name ?? null }); return { proposalId: p.id, status: 'pending', options: p.options, note: '사용자 승인 대기 중. 아직 캘린더에 추가되지 않았습니다.' }; }
     default: throw new RangeError(`없는 도구: ${call.name}`);

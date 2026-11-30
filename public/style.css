@@ -252,3 +252,14 @@ body.chatting .tabs { display: none }
 .pp-per { font-size: 13px; color: var(--muted) }
 .plan-terms { padding: 10px 12px; border-radius: 12px; background: var(--soft); line-height: 1.55 }
 .mcp-lock { padding: 8px 10px; border-radius: 10px; background: var(--soft); color: var(--muted) }
+
+/* 음력 생일 입력 */
+.cal-seg { display: flex; gap: 6px; margin: 2px 0 6px }
+.cal-seg .seg-opt { flex: none }
+.lunar-box { display: flex; flex-direction: column; gap: 6px }
+.lf-row { display: grid; grid-template-columns: 1.2fr 1fr 1fr; gap: 8px }
+.lf-row input, .lf-row select { min-width: 0; min-height: 44px }
+.cal-seg input { width: 18px; height: 18px; padding: 0; margin: 0 }
+.cal-seg .seg-opt { min-height: 40px; padding: 0 14px; font-weight: 400 }
+.lf-row input, .lf-row select { height: 48px; padding: 0 10px; border-radius: 14px; border: 1.5px solid var(--line); background: var(--bg); color: inherit; font: inherit }
+.people .people-empty { border: 0; background: none }

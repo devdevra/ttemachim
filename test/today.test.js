@@ -81,7 +81,13 @@ test('프로필 API: 입력 확인, 동의 필수, 저장 후 오늘의 결과 �
     assert.equal((await post('/api/profile', { date: '2030-01-01', consent: true })).status, 400);
     const ok = await post('/api/profile', { date: '1990-05-15', time: '10:30', gender: 'male', consent: true, extra: 'x' });
     assert.equal(ok.status, 200);
-    assert.deepEqual(ok.body.profile, { date: '1990-05-15', time: '10:30', gender: 'male', dayRollover: 'midnight' });
+    assert.deepEqual(ok.body.profile, { date: '1990-05-15', time: '10:30', gender: 'male', dayRollover: 'midnight', calendar: 'solar', lunar: null });
+    // 음력으로 넣으면 서버가 양력으로 바꿔 계산하고, 넣은 음력도 남긴다
+    const lunar = await post('/api/profile', { calendar: 'lunar', lunar: { year: 1990, month: 4, day: 21 }, time: '10:30', gender: 'male', consent: true });
+    assert.equal(lunar.status, 200);
+    assert.deepEqual(lunar.body.profile, { date: '1990-05-15', time: '10:30', gender: 'male', dayRollover: 'midnight', calendar: 'lunar', lunar: { year: 1990, month: 4, day: 21, leap: false } });
+    assert.match((await post('/api/profile', { calendar: 'lunar', lunar: { year: 1990, month: 4, day: 21, leap: true }, consent: true })).body.error, /윤4월이 없어요/);
+    assert.match((await post('/api/compat', { calendar: 'lunar', lunar: { year: 1990, month: 5, day: 31 } })).body.error, /일까지 있어요/);
     assert.ok(ok.body.personal.headline);
     const chart = await (await fetch(`${base}/api/chart`)).json();
     assert.equal(chart.pillars.length, 4);

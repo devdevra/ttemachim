@@ -56,6 +56,13 @@ export function buildMcpServer({ schedule, today, persist, appUrl, profile = nul
     annotations: { readOnlyHint: true, openWorldHint: false }
   }, async input => { try { return json(call('get_yearly_fortune', input)); } catch (e) { return fail(e); } });
 
+  tool('convert_lunar', {
+    title: '음력·양력 바꾸기',
+    description: '한국 음력(한국천문연구원 기준)과 양력을 바꿉니다. date(양력 YYYY-MM-DD)를 주면 음력을, year·month·day(·leap)를 주면 양력을 돌려줍니다. 1900~2050년.',
+    inputSchema: { date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), year: z.number().int().optional(), month: z.number().int().min(1).max(12).optional(), day: z.number().int().min(1).max(30).optional(), leap: z.boolean().optional() },
+    annotations: { readOnlyHint: true, openWorldHint: false }
+  }, async input => { try { return json(call('convert_lunar', input)); } catch (e) { return fail(e); } });
+
   tool('get_meeting_advice', {
     title: '미팅 조언',
     description: '일정 하나의 미팅 카드(복장, 포인트 색, 대화 태도, 준비, 시간 주의)를 돌려줍니다. 일정 id를 주거나, 아직 없는 일정이면 title과 start를 주세요. 사용자가 때마침에 생년월일을 넣었으면 사주에 맞춘 색과 대화 팁이 붙습니다.',

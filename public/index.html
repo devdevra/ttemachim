@@ -109,9 +109,8 @@
 
       <form class="card profile-form" id="profile-form" hidden novalidate>
         <p class="card-title" id="profile-form-title">생년월일 넣기</p>
-        <label for="pf-date">생년월일 (양력)</label>
+        <label for="pf-date">생년월일</label>
         <input id="pf-date" name="date" type="date" min="1900-02-05" required>
-        <p class="muted small">음력 생일은 곧 지원해요.</p>
         <fieldset class="seg">
           <legend>태어난 시각</legend>
           <label class="seg-opt"><input type="radio" name="timeKnown" value="yes" checked> 알아요</label>
@@ -154,7 +153,7 @@
           <details class="why" id="people-add"><summary>사람 추가</summary>
             <form class="form" id="people-form">
               <div class="field"><label for="pp-name">별칭</label><input id="pp-name" maxlength="20" required placeholder="예: A사 박 대표" autocomplete="off"></div>
-              <div class="field"><label for="pp-date">생년월일(양력)</label><input id="pp-date" type="date" min="1900-02-05" required></div>
+              <div class="field"><label for="pp-date">생년월일</label><input id="pp-date" type="date" min="1900-02-05" required></div>
               <label class="check"><input type="checkbox" id="pp-consent"> 업무 참고용으로만 쓰고, 생년월일은 저장하지 않는다는 안내를 확인했어요.</label>
               <button type="submit" class="btn primary">추가</button>
               <p class="status" id="pp-status" role="status"></p>
@@ -164,7 +163,7 @@
         <div class="card">
           <p class="card-title">궁합 맛보기</p>
           <p class="muted small">상대 생년월일만 넣어요. 저장하지 않아요.</p>
-          <form class="row" id="compat-form"><label for="compat-date" class="sr">상대 생년월일</label><input id="compat-date" type="date" min="1900-02-05" required><button type="submit" class="btn primary">보기</button></form>
+          <form class="form" id="compat-form"><label for="compat-date" class="sr">상대 생년월일</label><input id="compat-date" type="date" min="1900-02-05" required><button type="submit" class="btn primary">보기</button></form>
           <p class="compat-line" id="compat-line" role="status"></p>
         </div>
         <button type="button" class="btn ghost" id="profile-edit">내 정보 고치기</button>
