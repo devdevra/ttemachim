@@ -160,6 +160,8 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
         await ctx.persist();
         return [200, { reply: r.reply, proposals: r.proposals, stop: r.stop }];
       } catch (err) {
+        // 원인을 운영 로그에서 볼 수 있게 남깁니다. 사용자 말과 키는 남기지 않습니다.
+        console.error('[chat] AI 호출 실패', JSON.stringify({ code: err.code ?? 'unknown', status: err.status ?? null, requestId: err.requestId ?? null, message: String(err.message ?? err).slice(0, 500) }));
         const msg = { auth: '마침이의 AI 연결에 문제가 생겼어요. 잠시 뒤에 다시 시도해 주세요.', rate_limit: 'AI 사용량이 잠시 몰렸어요. 조금 뒤에 다시 시도해 주세요.', network: 'AI 서버에 닿지 않아요. 연결을 확인해 주세요.' }[err.code] ?? '답을 만들지 못했어요. 다시 시도해 주세요.';
         return [502, { error: msg, code: err.code ?? 'unknown' }];
       } finally { await store.del(lock); }

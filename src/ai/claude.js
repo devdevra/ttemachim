@@ -7,6 +7,9 @@ export const SERVICE_MODEL = 'claude-haiku-5-5';
 // 서버 쪽 대체 모델(fallbacks)은 Haiku 5.5에서 지원하지 않아 그 외 모델에만 보냅니다.
 const supportsFallback = model => !/^claude-haiku/.test(model);
 export const DEFAULT_EFFORT = 'medium';
+// 생각 블록은 그것을 만든 대화 앞부분(system, tools, 이전 메시지)에 묶입니다. 날짜 문맥이 바뀌거나, 배포로 도구가 늘거나,
+// 오래된 기록을 잘라 내면 앞부분이 달라져 2026-08-31 이후 계정에서는 400이 납니다. drop_block이면 맞지 않는 생각 블록만 버리고 이어 갑니다.
+export const THINKING_BINDING_BETA = 'thinking-binding-controls-2026-08-01';
 
 /**
  * @param {object} cfg
@@ -32,8 +35,9 @@ export function createClaudeProvider({ apiKey, model = CLAUDE_DEFAULT_MODEL, eff
         res = await sdk.beta.messages.create({
           model,
           max_tokens: 16000,
-          ...(supportsFallback(model) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } : {}), // 안전 분류기가 거절하면 서버가 대체 모델로 다시 실행합니다.
-          thinking: { type: 'adaptive' },
+          betas: [THINKING_BINDING_BETA, ...(supportsFallback(model) ? ['server-side-fallback-2026-07-01'] : [])],
+          ...(supportsFallback(model) ? { fallbacks: 'default' } : {}), // 안전 분류기가 거절하면 서버가 대체 모델로 다시 실행합니다.
+          thinking: { type: 'adaptive', block_binding: { prefix_mismatch_behavior: 'drop_block' } },
           output_config: { effort },
           system: sys,
           tools: tools.map(t => ({ name: t.name, description: t.description, input_schema: t.parameters, strict: true })),
@@ -77,6 +81,8 @@ export function toClaudeMessages(messages) {
 function mapClaudeError(err) {
   const e = new Error(err?.message ?? 'Claude 호출 실패');
   e.cause = err;
+  e.status = err?.status;
+  e.requestId = err?.requestID ?? err?.request_id;
   if (err instanceof Anthropic.AuthenticationError) e.code = 'auth';
   else if (err instanceof Anthropic.RateLimitError) e.code = 'rate_limit';
   else if (err instanceof Anthropic.BadRequestError) e.code = 'bad_request';

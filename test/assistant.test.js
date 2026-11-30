@@ -83,7 +83,8 @@ test('Claude 어댑터: 요청 형식, 원본 content 보존, 거절 처리', as
   const r = await p.complete({ system: 's', messages: [{ role: 'user', text: 'hi' }], tools: TOOLS });
   assert.equal(sent.model, 'claude-sonnet-5-5');
   assert.deepEqual(sent.output_config, { effort: 'medium' });
-  assert.deepEqual(sent.thinking, { type: 'adaptive' });
+  assert.deepEqual(sent.thinking, { type: 'adaptive', block_binding: { prefix_mismatch_behavior: 'drop_block' } });
+  assert.deepEqual(sent.betas, ['thinking-binding-controls-2026-08-01', 'server-side-fallback-2026-07-01']);
   assert.equal(sent.fallbacks, 'default');
   assert.equal(sent.tool_choice, undefined);
   assert.ok(sent.tools.every(t => t.strict === true && t.input_schema.additionalProperties === false));
@@ -103,7 +104,8 @@ test('Claude 어댑터: Haiku 5.5는 대체 모델 없이 보내고, 고정 지�
   await p.complete({ system: '고정 지시', context: '오늘은 2026-12-01', messages: [{ role: 'user', text: 'hi' }], tools: TOOLS });
   assert.equal(sent.model, 'claude-haiku-5-5');
   assert.equal(sent.fallbacks, undefined);
-  assert.equal(sent.betas, undefined);
+  assert.deepEqual(sent.betas, ['thinking-binding-controls-2026-08-01']);
+  assert.deepEqual(sent.thinking, { type: 'adaptive', block_binding: { prefix_mismatch_behavior: 'drop_block' } });
   assert.deepEqual(sent.output_config, { effort: 'medium' });
   assert.deepEqual(sent.system, [{ type: 'text', text: '고정 지시', cache_control: { type: 'ephemeral' } }, { type: 'text', text: '오늘은 2026-12-01' }]);
 });
