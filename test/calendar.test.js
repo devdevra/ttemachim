@@ -96,6 +96,10 @@ test('캘린더 API: 주소 연결·파일 올리기·다시 가져오기·끊�
   try {
     assert.equal((await post('/api/calendars', { url: SECRET_URL })).status, 400); // 동의 없음
     assert.equal((await post('/api/calendars', { url: 'https://127.0.0.1/x.ics', consent: true })).status, 400);
+    ics = '<html>login</html>';
+    const notIcs = await post('/api/calendars', { url: 'https://93.184.216.34/page', consent: true });
+    assert.deepEqual([notIcs.status, /iCalendar/.test(notIcs.body.error)], [400, true]); // 500이 아니라 안내 문구
+    ics = fx('google.ics'); fetched = 0;
     const add = await post('/api/calendars', { url: SECRET_URL, consent: true });
     assert.equal(add.status, 200);
     assert.equal(add.body.name, '제이크 업무');

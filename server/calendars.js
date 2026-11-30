@@ -142,7 +142,7 @@ export function createCalendars({ users, secret, fetch, lookup, now = () => Date
       if (doc.feeds.some(f => f.kind === 'url' && box.open(f.url) === u.href)) throw new CalendarError('이미 연결한 캘린더예요.');
       const { text, host } = await fetchFeed(u.href, { fetch, lookup });
       const feed = { id: newId(), kind: 'url', host, source: sourceLabel(host), url: box.seal(u.href), name: null, lastTry: new Date(now()).toISOString() };
-      await apply(ctx, feed, text);
+      try { await apply(ctx, feed, text); } catch (e) { throw new CalendarError(e.message); } // 캘린더가 아닌 주소면 안내 문구 그대로
       doc.feeds.push(feed);
       await ctx.persist(); await write(ctx.uid, doc);
       return view(feed);
