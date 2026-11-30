@@ -10,11 +10,11 @@ const json = obj => ({ content: [{ type: 'text', text: JSON.stringify(obj) }], s
 const fail = err => ({ content: [{ type: 'text', text: err.message }], isError: true });
 const ISO = z.string().describe('ISO 8601 시각, 한국 시간대 포함. 예: 2026-12-01T14:00:00+09:00');
 
-export function buildMcpServer({ schedule, today, persist, appUrl, profile = null }) {
+export function buildMcpServer({ schedule, today, persist, appUrl, profile = null, people = [] }) {
   const server = new McpServer({ name: 'ttemachim', version: '0.1.0' }, {
     instructions: `때마침은 사주 흐름을 참고하는 일정 비서입니다. 시간을 제안하기 전에 list_events로 빈 시간을 확인하고, get_day_pillars 결과만 간지 근거로 쓰세요. propose_event는 후보를 올릴 뿐이고, 실제 추가는 사용자가 때마침 앱(${appUrl})에서 승인해야 일어납니다. 승인 전에는 일정이 잡혔다고 말하지 마세요. 운세는 참고용이며 결과를 장담하지 마세요.`
   });
-  const call = (name, input) => runTool(schedule, { name, input }, { birth: birthFromProfile(profile) });
+  const call = (name, input) => runTool(schedule, { name, input }, { birth: birthFromProfile(profile), people, today: today() });
 
   server.registerTool('today', {
     title: '오늘 날짜와 일진',
@@ -51,11 +51,26 @@ export function buildMcpServer({ schedule, today, persist, appUrl, profile = nul
     annotations: { readOnlyHint: true, openWorldHint: false }
   }, async ({ date }) => { try { return json(call('get_daily_briefing', { date })); } catch (e) { return fail(e); } });
 
+  server.registerTool('list_people', {
+    title: '자주 만나는 사람',
+    description: '사용자가 때마침에 등록해 둔 자주 만나는 사람(별칭과 id)을 돌려줍니다.',
+    inputSchema: {},
+    annotations: { readOnlyHint: true, openWorldHint: false }
+  }, async () => { try { return json(call('list_people', {})); } catch (e) { return fail(e); } });
+
+  server.registerTool('find_times_with', {
+    title: '함께 만날 시간 찾기',
+    description: '등록된 사람과 함께 만날 시간 후보(서로 다른 날 최대 3개)와 이유. 앞으로 10일 평일 9~18시, 사용자 일정과 겹치지 않는 시간만. 올리려면 propose_event에 personId와 함께 넘기세요.',
+    inputSchema: { personId: z.string(), kind: z.enum(['first', 'negotiation', 'presentation', 'internal', 'meal']).optional(), durationMinutes: z.number().int().min(15).max(240).optional() },
+    annotations: { readOnlyHint: true, openWorldHint: false }
+  }, async input => { try { return json(call('find_times_with', input)); } catch (e) { return fail(e); } });
+
   server.registerTool('propose_event', {
     title: '일정 후보 올리기',
     description: '일정 후보를 때마침 앱의 승인 카드로 올립니다. 캘린더는 바뀌지 않으며, 사용자가 앱에서 하나를 골라야 추가됩니다. 후보는 추천 순서로 1~5개.',
     inputSchema: {
       title: z.string().min(1).max(100),
+      personId: z.string().optional().describe('등록된 사람과의 일정이면 list_people의 id'),
       durationMinutes: z.number().int().min(5).max(600),
       options: z.array(z.object({ start: ISO, reason: z.string().max(200).describe('이 시간을 고른 이유 한 줄') })).min(1).max(5)
     },
@@ -113,7 +128,7 @@ export function createMcpHandler({ open, today, appUrl, authenticate, resourceMe
     } else uid = 'local';
     if (req.method !== 'POST') return send(405, 'POST만 받습니다(무상태 모드).', { allow: 'POST' });
     const ctx = await open(uid);
-    const server = buildMcpServer({ schedule: ctx.schedule, today, persist: () => ctx.persist(), appUrl, profile: ctx.profile });
+    const server = buildMcpServer({ schedule: ctx.schedule, today, persist: () => ctx.persist(), appUrl, profile: ctx.profile, people: ctx.people });
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
       enableJsonResponse: true,

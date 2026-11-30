@@ -65,9 +65,11 @@
       <div class="pick" role="radiogroup" aria-label="자리 성격" id="mt-kind"></div>
       <p class="small muted">격식</p>
       <div class="pick" role="radiogroup" aria-label="격식" id="mt-dress"></div>
+      <div class="person-pick" id="mt-person-box" hidden><label for="mt-person" class="small muted">만나는 사람</label><select id="mt-person"></select></div>
       <div class="advice">
         <div class="adv-row"><span class="adv-label">입을 옷</span><div class="adv-body"><span class="swatch sm" id="mt-swatch" aria-hidden="true"></span><p id="mt-outfit"></p></div></div>
         <div class="adv-row" id="mt-att-row"><span class="adv-label">대화</span><p class="adv-body" id="mt-attitude"></p></div>
+        <div class="adv-row" id="mt-person-row" hidden><span class="adv-label">상대</span><p class="adv-body" id="mt-person-line"></p></div>
         <div class="adv-row"><span class="adv-label">준비</span><p class="adv-body" id="mt-prep"></p></div>
         <div class="adv-row" id="mt-time-row" hidden><span class="adv-label">시간</span><p class="adv-body" id="mt-timing"></p></div>
       </div>
@@ -128,6 +130,20 @@
         <h2 id="daeun-title">대운</h2>
         <p class="muted small" id="daeun-note"></p>
         <ol class="daeun" id="daeun"></ol>
+        <div class="card" id="people-card">
+          <p class="card-title">자주 만나는 사람</p>
+          <p class="muted small">생년월일로 일주만 계산해 남기고, 생년월일은 저장하지 않아요. 상대에게는 알리지 않아요.</p>
+          <ul class="people" id="people-list"></ul>
+          <details class="why" id="people-add"><summary>사람 추가</summary>
+            <form class="form" id="people-form">
+              <div class="field"><label for="pp-name">별칭</label><input id="pp-name" maxlength="20" required placeholder="예: A사 박 대표" autocomplete="off"></div>
+              <div class="field"><label for="pp-date">생년월일(양력)</label><input id="pp-date" type="date" min="1900-02-05" required></div>
+              <label class="check"><input type="checkbox" id="pp-consent"> 업무 참고용으로만 쓰고, 생년월일은 저장하지 않는다는 안내를 확인했어요.</label>
+              <button type="submit" class="btn primary">추가</button>
+              <p class="status" id="pp-status" role="status"></p>
+            </form>
+          </details>
+        </div>
         <div class="card">
           <p class="card-title">궁합 맛보기</p>
           <p class="muted small">상대 생년월일만 넣어요. 저장하지 않아요.</p>

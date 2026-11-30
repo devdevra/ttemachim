@@ -1,6 +1,7 @@
 // 마침이 비서 루프. 어떤 모델이든 같은 도구와 같은 승인 규칙을 씁니다.
 import { fourPillars } from '../engine/pillars.js';
 import { meetingAdvice, dailyBriefing, KINDS } from '../content/meeting.js';
+import { findTimes, compatCard } from '../content/people.js';
 
 export const SYSTEM_PROMPT = `당신은 '마침이'입니다. 사용자의 일정을 돕는 사주 기반 비서입니다.
 
@@ -32,11 +33,19 @@ export const TOOLS = Object.freeze([
     parameters: { type: 'object', additionalProperties: false, required: ['date'], properties: { date: { type: 'string', description: 'YYYY-MM-DD' } } }
   },
   {
+    name: 'list_people', description: '사용자가 등록해 둔 자주 만나는 사람(별칭과 id)을 돌려줍니다. 읽기 전용입니다.',
+    parameters: { type: 'object', additionalProperties: false, properties: {} }
+  },
+  {
+    name: 'find_times_with', description: '등록된 사람과 함께 만날 시간 후보(서로 다른 날 최대 3개)와 이유를 돌려줍니다. 앞으로 10일 평일 9~18시, 내 일정과 겹치지 않는 시간만. 읽기 전용이며, 올리려면 propose_event에 personId와 함께 넘기세요.',
+    parameters: { type: 'object', additionalProperties: false, required: ['personId'], properties: { personId: { type: 'string' }, kind: { type: 'string', enum: KINDS }, durationMinutes: { type: 'integer' } } }
+  },
+  {
     name: 'propose_event', description: '일정 후보를 승인 카드로 올립니다. 캘린더는 바뀌지 않고, 사용자가 카드에서 고른 뒤에만 추가됩니다. 후보는 추천 순서로 1~5개.',
     parameters: {
       type: 'object', additionalProperties: false, required: ['title', 'durationMinutes', 'options'],
       properties: {
-        title: { type: 'string' }, durationMinutes: { type: 'integer' },
+        title: { type: 'string' }, durationMinutes: { type: 'integer' }, personId: { type: 'string', description: '등록된 사람과의 일정이면 그 id' },
         options: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['start', 'reason'], properties: { start: { type: 'string', description: 'ISO 8601 시작 시각(+09:00 포함)' }, reason: { type: 'string', description: '이 시간을 고른 이유 한 줄' } } } }
       }
     }
@@ -60,7 +69,17 @@ export function runTool(schedule, call, extra = {}) {
       const from = `${i.date}T00:00:00+09:00`;
       return dailyBriefing(extra.birth ?? null, schedule.listEvents(from, new Date(Date.parse(from) + 864e5).toISOString()), i.date);
     }
-    case 'propose_event': { const p = schedule.propose(i); return { proposalId: p.id, status: 'pending', options: p.options, note: '사용자 승인 대기 중. 아직 캘린더에 추가되지 않았습니다.' }; }
+    case 'list_people': return { people: (extra.people ?? []).map(p => ({ id: p.id, name: p.name })) };
+    case 'find_times_with': {
+      const person = (extra.people ?? []).find(p => p.id === i.personId);
+      if (!person) throw new RangeError('등록된 사람을 찾을 수 없습니다. list_people로 id를 확인하세요.');
+      if (!extra.birth) throw new RangeError('사용자 생년월일이 없어 궁합을 볼 수 없습니다. 내 사주 탭에서 넣도록 안내하세요.');
+      const t = extra.today;
+      const from = `${t}T00:00:00+09:00`;
+      const options = findTimes(extra.birth, person, { kind: KINDS.includes(i.kind) ? i.kind : 'first', durationMinutes: Number.isInteger(i.durationMinutes) && i.durationMinutes >= 15 && i.durationMinutes <= 240 ? i.durationMinutes : 60, from: t, events: schedule.listEvents(from, new Date(Date.parse(from) + 30 * 864e5).toISOString()) });
+      return { person: { id: person.id, name: person.name }, compat: compatCard(extra.birth, person).lines, options: options.map(o => ({ start: o.start, reason: o.reason })) };
+    }
+    case 'propose_event': { const person = i.personId ? (extra.people ?? []).find(x => x.id === i.personId) : null; const p = schedule.propose({ ...i, personId: person?.id ?? null, counterpart: person?.name ?? null }); return { proposalId: p.id, status: 'pending', options: p.options, note: '사용자 승인 대기 중. 아직 캘린더에 추가되지 않았습니다.' }; }
     default: throw new RangeError(`없는 도구: ${call.name}`);
   }
 }
@@ -69,7 +88,7 @@ export function runTool(schedule, call, extra = {}) {
  * 사용자 말 한 번을 처리합니다.
  * @returns {{ reply: string, messages: object[], proposals: object[], stop: string }}
  */
-export async function chatTurn({ provider, schedule, history = [], userText, today, birth = null, maxSteps = 6 }) {
+export async function chatTurn({ provider, schedule, history = [], userText, today, birth = null, people = [], maxSteps = 6 }) {
   // 바뀌지 않는 지시(system)와 날마다 바뀌는 내용(context)을 나눠서, 앞부분을 캐시로 다시 쓸 수 있게 합니다.
   const system = SYSTEM_PROMPT;
   const context = `오늘은 ${today}(한국 시간)입니다.`;
@@ -83,7 +102,7 @@ export async function chatTurn({ provider, schedule, history = [], userText, tod
     if (r.stop === 'refusal') { reply = '이 요청은 도와드리기 어려워요. 다른 방식으로 말씀해 주시겠어요?'; break; }
     if (r.stop !== 'tool_use' || !r.toolCalls.length) { reply = r.text; break; }
     const results = r.toolCalls.map(c => {
-      try { return { id: c.id, output: runTool(schedule, c, { birth }) }; }
+      try { return { id: c.id, output: runTool(schedule, c, { birth, people, today }) }; }
       catch (err) { return { id: c.id, output: { error: err.message }, isError: true }; }
     });
     messages.push({ role: 'tool', results });

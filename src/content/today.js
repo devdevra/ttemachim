@@ -20,7 +20,7 @@ export const THEMES = {
 // 육충·육합(지지 번호 쌍, 子=0)
 const CHUNG = new Set(['0-6', '1-7', '2-8', '3-9', '4-10', '5-11']);
 const HAP = new Set(['0-1', '2-11', '3-10', '4-9', '5-8', '6-7']);
-const pairKey = (a, b) => (a < b ? `${a}-${b}` : `${b}-${a}`);
+export const pairKey = (a, b) => (a < b ? `${a}-${b}` : `${b}-${a}`);
 export const branchRelation = (a, b) => (CHUNG.has(pairKey(a, b)) ? 'chung' : HAP.has(pairKey(a, b)) ? 'hap' : null);
 
 export const OUTFIT = {
@@ -75,8 +75,8 @@ export function personalToday(birth, date) {
 }
 
 // 천간합: 甲己 乙庚 丙辛 丁壬 戊癸
-const STEM_HAP = new Set(['0-5', '1-6', '2-7', '3-8', '4-9']);
-const COMPAT = [
+export const STEM_HAP = new Set(['0-5', '1-6', '2-7', '3-8', '4-9']);
+export const COMPAT = [
   '비슷한 결이라 말이 잘 통해요. 역할만 분명히 나누세요.',
   '내가 챙겨 주고 이끄는 관계예요.',
   '내가 주도하기 쉬워요. 상대 의견을 먼저 들어 보세요.',

@@ -13,7 +13,7 @@ export function createSchedule({ events = [], proposals = [], now = () => new Da
       return state.events.filter(e => overlaps(Date.parse(from), Date.parse(to), Date.parse(e.start), Date.parse(e.end))).sort((a, b) => a.start.localeCompare(b.start));
     },
     /** 모델이 부르는 유일한 쓰기 동작. 캘린더는 바뀌지 않습니다. */
-    propose({ title, durationMinutes, options, counterpart = null }) {
+    propose({ title, durationMinutes, options, counterpart = null, personId = null }) {
       if (!title || !(durationMinutes > 0) || !Array.isArray(options) || options.length < 1 || options.length > 5) throw new TypeError('제안 형식이 올바르지 않습니다.');
       const opts = options.map(o => {
         const t = Date.parse(o.start);
@@ -21,7 +21,7 @@ export function createSchedule({ events = [], proposals = [], now = () => new Da
         const start = new Date(t).toISOString(), end = new Date(t + durationMinutes * 60000).toISOString();
         return { start, end, reason: String(o.reason ?? ''), conflicts: conflictsFor(start, end).map(e => e.title) };
       });
-      const p = { id: newId('prop'), status: 'pending', title, durationMinutes, counterpart, options: opts, createdAt: now().toISOString() };
+      const p = { id: newId('prop'), status: 'pending', title, durationMinutes, counterpart, ...(personId ? { personId } : {}), options: opts, createdAt: now().toISOString() };
       state.proposals.push(p);
       return structuredClone(p);
     },
@@ -32,7 +32,7 @@ export function createSchedule({ events = [], proposals = [], now = () => new Da
       if (p.status !== 'pending') throw new Error('이미 처리된 제안입니다.');
       const o = p.options[optionIndex];
       if (!o) throw new RangeError('선택한 시간이 없습니다.');
-      const event = { id: newId('evt'), title: p.title, start: o.start, end: o.end, counterpart: p.counterpart, fromProposal: p.id };
+      const event = { id: newId('evt'), title: p.title, start: o.start, end: o.end, counterpart: p.counterpart, ...(p.personId ? { personId: p.personId } : {}), fromProposal: p.id };
       state.events.push(event);
       p.status = 'approved'; p.chosen = optionIndex; p.decidedAt = now().toISOString();
       return structuredClone(event);
@@ -46,10 +46,12 @@ export function createSchedule({ events = [], proposals = [], now = () => new Da
     pending: () => structuredClone(state.proposals.filter(p => p.status === 'pending')),
     get(id) { const e = state.events.find(x => x.id === id); return e ? structuredClone(e) : null; },
     /** 자리 성격·격식 저장. 사용자가 화면에서 고른 값만 받습니다. null이면 추정으로 되돌림 */
-    setMeta(id, { kind, dress }, allowed) {
+    /** 지운 상대를 일정과 후보에서 풉니다. */
+    unlinkPerson(personId) { for (const x of [...state.events, ...state.proposals]) if (x.personId === personId) delete x.personId; },
+    setMeta(id, { kind, dress, personId }, allowed) {
       const e = state.events.find(x => x.id === id);
       if (!e) throw new RangeError('일정을 찾을 수 없습니다.');
-      for (const [k, v, ok] of [['kind', kind, allowed.kinds], ['dress', dress, allowed.dresses]]) {
+      for (const [k, v, ok] of [['kind', kind, allowed.kinds], ['dress', dress, allowed.dresses], ['personId', personId, allowed.people ?? []]]) {
         if (v === undefined) continue;
         if (v === null) delete e[k];
         else if (ok.includes(v)) e[k] = v;

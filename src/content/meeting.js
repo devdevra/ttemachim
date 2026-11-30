@@ -3,6 +3,7 @@
 import { fourPillars, BRANCHES } from '../engine/pillars.js';
 import { tenGod, natalChart, ELEMENTS, ELEMENT_KO, STEM_ELEMENT, TEN_GODS } from '../engine/chart.js';
 import { THEMES, OUTFIT, TIE_HEX, branchRelation, supportElement, personalToday } from './today.js';
+import { compatCard, pillarOf } from './people.js';
 
 /** 저장된 프로필에서 계산용 입력값만 꺼냅니다(계산 결과는 저장하지 않음). */
 export const birthFromProfile = profile => (profile?.date ? { date: profile.date, time: profile.time ?? undefined, gender: profile.gender ?? undefined, dayRollover: profile.dayRollover ?? 'midnight' } : null);
@@ -110,7 +111,7 @@ const groupOf = god => GROUPS[Math.floor(TEN_GODS.indexOf(god) / 2)];
  * @param {object|null} birth 프로필(없으면 격식·준비만)
  * @param {object} event { id, title, start, end, kind?, dress?, counterpart? }
  */
-export function meetingAdvice(birth, event) {
+export function meetingAdvice(birth, event, person = null) {
   const meta = inferMeta(event);
   const { date, time } = kstParts(event.start);
   const b = BASE[meta.dress];
@@ -119,7 +120,7 @@ export function meetingAdvice(birth, event) {
     ...meta, kindKo: KIND_KO[meta.kind], dressKo: DRESS_KO[meta.dress],
     outfit: { base: b.base, accent: null, line: `${DRESS_KO[meta.dress]} 자리예요. ${b.base}.` },
     attitude: null, prep: PREP[meta.kind], timing: null, mood: 'calm', why: null,
-    needsProfile: !birth
+    needsProfile: !birth, person: person ? { id: person.id, name: person.name, line: null } : null
   };
   if (!birth) return card;
 
@@ -149,6 +150,13 @@ export function meetingAdvice(birth, event) {
   card.attitude = lines[dayNumber(date) % lines.length];
   card.timing = rel ? TIMING[rel] : null;
   card.mood = rel === 'chung' || group === '관성' || god === '겁재' || god === '상관' ? 'caution' : group === '인성' ? 'thinking' : THEMES[god].mood;
+  if (person) {
+    const pc = compatCard(birth, person);
+    card.person.line = pc.lines.slice(0, 2).join(' ');
+    if (branchRelation(p.day.branch, pillarOf(person.pillar).branch) === 'chung') {
+      card.timing = [card.timing, `${person.name}에게도 일정이 바뀌기 쉬운 날이에요. 전날 한 번 더 확인하세요.`].filter(Boolean).join(' ');
+    }
+  }
   card.why = {
     dayPillar: p.day.ko, dayHanja: p.day.hanja, tenGod: god, group,
     hourBranch: BRANCHES[p.hour.branch],
@@ -164,11 +172,11 @@ export function meetingAdvice(birth, event) {
  * @param {object[]} events 그날(한국 날짜) 일정, 아무 순서
  * @param {string} date YYYY-MM-DD
  */
-export function dailyBriefing(birth, events, date) {
+export function dailyBriefing(birth, events, date, personFor = () => null) {
   const list = events.filter(e => kstParts(e.start).date === date).sort((a, b) => a.start.localeCompare(b.start));
   const personal = birth ? personalToday(birth, date) : null;
   if (!list.length) return { date, empty: true, personal, cards: [], outfit: null, alerts: [], free: [] };
-  const cards = list.map(e => meetingAdvice(birth, e));
+  const cards = list.map(e => meetingAdvice(birth, e, birth ? personFor(e) : null));
   // 옷 한 벌: 격식이 가장 높은 자리(같으면 이른 자리) 기준
   const key = cards.reduce((best, c) => (DRESS_RANK[c.dress] > DRESS_RANK[best.dress] ? c : best), cards[0]);
   const outfit = { basedOn: { title: key.title, time: key.time, eventId: key.eventId }, ...key.outfit, dress: key.dress, dressKo: key.dressKo, line: `${key.time} ${key.title} 기준으로 골랐어요. ${key.outfit.line}` };

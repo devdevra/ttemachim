@@ -231,6 +231,7 @@ async function renderSaju() {
     const fill = el('span', { class: 'bar-fill' }); fill.style.width = `${(c.elements[e] / max) * 100}%`; fill.style.background = EL_HEX[e];
     return el('li', {}, el('span', { class: 'bar-label' }, EL_KO[e]), el('span', { class: 'bar' }, fill), el('span', { class: 'bar-n' }, `${c.elements[e]}`));
   }));
+  renderPeople();
   const d = c.daeun;
   $('#daeun-title').hidden = $('#daeun').hidden = !d;
   $('#daeun-note').textContent = d ? `${d.forward ? '순행' : '역행'}, ${d.start.date.slice(0, 7).replace('-', '년 ')}월부터 시작${d.approximate ? ' (시각을 몰라 정오 기준 근사)' : ''}` : '성별을 넣으면 대운을 볼 수 있어요.';
@@ -314,6 +315,10 @@ function fillMeeting(c) {
   $('#mt-prep').textContent = c.prep;
   $('#mt-time-row').hidden = !c.timing; $('#mt-timing').textContent = c.timing ?? '';
   $('#mt-cta').hidden = !c.needsProfile;
+  const people = state?.people ?? [];
+  $('#mt-person-box').hidden = !people.length || c.needsProfile;
+  $('#mt-person').replaceChildren(el('option', { value: '' }, '선택 안 함'), ...people.map(p => { const o = el('option', { value: p.id }, p.name); if (c.person?.id === p.id) o.selected = true; return o; }));
+  $('#mt-person-row').hidden = !c.person?.line; $('#mt-person-line').textContent = c.person?.line ?? '';
   $('#mt-why-box').hidden = !c.why;
   if (c.why) {
     const w = c.why;
@@ -327,6 +332,57 @@ function fillMeeting(c) {
   }
 }
 $('#mt-close').addEventListener('click', () => $('#meeting').close());
+
+// 자주 만나는 사람
+async function renderPeople() {
+  let r; try { r = await api('/api/people'); } catch { return; }
+  const list = $('#people-list');
+  if (!r.people.length) { list.replaceChildren(el('li', { class: 'muted small', style: 'border:0;background:none' }, '아직 없어요. 자주 만나는 거래처나 동료를 넣어 보세요.')); return; }
+  list.replaceChildren(...r.people.map(p => {
+    const body = el('div', { class: 'p-body' }, el('p', { class: 'muted small' }, '불러오는 중…'));
+    const d = el('details', {}, el('summary', {}, el('span', { class: 'p-name' }, `${p.name} · ${p.pillar} 일주`), el('span', { class: 'p-sum' }, p.summary ?? '')), body);
+    d.addEventListener('toggle', async () => { if (d.open && !body.dataset.loaded) { body.dataset.loaded = '1'; fillPerson(body, p); } });
+    return el('li', {}, d);
+  }));
+}
+async function fillPerson(body, p) {
+  let c; try { c = await api(`/api/people/${p.id}`); } catch (e) { body.replaceChildren(el('p', { class: 'status bad' }, e.message)); return; }
+  const kind = el('select', { 'aria-label': '자리 성격' }, ...Object.entries(KIND_KO).map(([v, l]) => el('option', { value: v }, l)));
+  const dur = el('select', { 'aria-label': '길이' }, ...[[30, '30분'], [60, '1시간'], [90, '1시간 30분'], [120, '2시간']].map(([v, l]) => { const o = el('option', { value: String(v) }, l); if (v === 60) o.selected = true; return o; }));
+  const status = el('p', { class: 'small', role: 'status' });
+  const find = el('button', { type: 'button', class: 'btn primary sm', onclick: async () => {
+    find.disabled = true; status.textContent = '찾는 중…';
+    try {
+      const r = await api(`/api/people/${p.id}/times`, { kind: kind.value, durationMinutes: Number(dur.value), propose: true });
+      if (!r.proposal) { status.textContent = r.message; return; }
+      status.replaceChildren(`후보 ${r.options.length}개를 승인 카드로 올렸어요. `, el('button', { type: 'button', class: 'link-btn', 'data-go': 'chat' }, '대화에서 고르기'));
+      await refresh();
+    } catch (e) { status.textContent = e.message; } finally { find.disabled = false; }
+  } }, '함께 만날 시간 찾기');
+  const del = el('button', { type: 'button', class: 'btn sm danger-ghost', onclick: async () => {
+    if (del.dataset.confirm !== '1') { del.dataset.confirm = '1'; del.textContent = '한 번 더 누르면 지워요'; return; }
+    try { await api(`/api/people/${p.id}/delete`, {}); await refresh(); renderPeople(); } catch (e) { status.textContent = e.message; }
+  } }, '지우기');
+  body.replaceChildren(
+    el('ul', {}, ...c.lines.map(l => el('li', {}, l))),
+    el('p', { class: 'muted small' }, `${c.why.me} · ${c.person.name} ${c.why.other}. ${c.note}`),
+    el('div', { class: 'p-actions' }, kind, dur, find),
+    status,
+    el('div', { class: 'p-actions' }, del));
+}
+$('#people-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const st = $('#pp-status'); st.className = 'status';
+  try {
+    await api('/api/people', { name: $('#pp-name').value, date: $('#pp-date').value, consent: $('#pp-consent').checked });
+    $('#people-form').reset(); $('#people-add').open = false; st.textContent = '';
+    await refresh(); renderPeople();
+  } catch (err) { st.className = 'status bad'; st.textContent = err.message; }
+});
+$('#mt-person').addEventListener('change', async () => {
+  const v = $('#mt-person').value || null;
+  try { fillMeeting(await api(`/api/events/${encodeURIComponent(openId)}/meta`, { personId: v })); refresh(); } catch (err) { alertBubble(err.message); }
+});
 $('#meeting').addEventListener('click', e => { if (e.target.closest('[data-go]')) $('#meeting').close(); });
 
 document.addEventListener('click', e => { const g = e.target.closest('[data-go]'); if (g) go(g.dataset.go); const s = e.target.closest('[data-say]'); if (s) say(s.dataset.say); });

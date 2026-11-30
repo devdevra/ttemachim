@@ -10,7 +10,9 @@ import { createProvider } from '../src/ai/index.js';
 import { fourPillars } from '../src/engine/pillars.js';
 import { natalChart } from '../src/engine/chart.js';
 import { personalToday, compatTaste } from '../src/content/today.js';
-import { meetingAdvice, dailyBriefing, birthFromProfile, KINDS, DRESSES } from '../src/content/meeting.js';
+import { meetingAdvice, dailyBriefing, birthFromProfile, KINDS, DRESSES, KIND_KO as KIND_KO_SERVER } from '../src/content/meeting.js';
+import { compatCard, findTimes, dayPillarIndex, pillarOf, MAX_PEOPLE } from '../src/content/people.js';
+import { randomBytes } from 'node:crypto';
 import { createMcpHandler } from './mcp.js';
 import { memoryStore } from './store.js';
 import { createAuth, allowAttempt, escapeHtml, page, PAGE_HEADERS } from './auth.js';
@@ -91,6 +93,8 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
       schedule,
       history: (await users.read(uid, 'history')) ?? [],
       profile: await users.read(uid, 'profile'),
+      people: (await users.read(uid, 'people')) ?? [],
+      async savePeople() { await users.write(uid, 'people', ctx.people); },
       async persist() {
         const { events, proposals } = schedule.snapshot();
         await users.write(uid, 'schedule', { events, proposals });
@@ -128,15 +132,17 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
     return { value: { date, time, gender, dayRollover, consentAt: new Date().toISOString(), calendar: 'solar', clock: 'civil' } };
   }
 
+  const personOf = (ctx, id) => (id ? ctx.people.find(p => p.id === id) ?? null : null);
   const stateOf = (ctx, account) => {
     const t = today();
     const birth = birthOf(ctx.profile);
     const from = `${t}T00:00:00+09:00`, to = new Date(Date.parse(from) + 14 * 864e5).toISOString();
     return {
-      today: todayInfo(t), events: ctx.schedule.listEvents(from, to).map(e => { const a = meetingAdvice(birth, e); return { ...e, advice: { kindKo: a.kindKo, dressKo: a.dressKo, attitude: a.attitude, mood: a.mood, hex: a.outfit.accent?.hex ?? null } }; }), pending: ctx.schedule.pending(), provider: publicProvider(), login: !!auth, mcp: mcpInfo(),
+      today: todayInfo(t), events: ctx.schedule.listEvents(from, to).map(e => { const a = meetingAdvice(birth, e, birth ? personOf(ctx, e.personId) : null); return { ...e, advice: { kindKo: a.kindKo, dressKo: a.dressKo, attitude: a.attitude, mood: a.mood, hex: a.outfit.accent?.hex ?? null } }; }), pending: ctx.schedule.pending(), provider: publicProvider(), login: !!auth, mcp: mcpInfo(),
       account: { name: account?.name ?? null, provider: account?.provider ?? 'local', canDelete: !!auth },
       profile: birth ? { date: birth.date, time: birth.time ?? null, gender: birth.gender ?? null, dayRollover: birth.dayRollover } : null,
-      personal: birth ? personalToday(birth, t) : null
+      personal: birth ? personalToday(birth, t) : null,
+      people: ctx.people.map(p => ({ id: p.id, name: p.name }))
     };
   };
 
@@ -153,7 +159,7 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
           const used = await store.incr(users.key(ctx.uid, `usage:ai:${today()}`), 2 * 86400);
           if (used > aiDailyLimit) return [429, { error: `오늘은 마침이와 ${aiDailyLimit}번 대화해서 쉬는 중이에요. 내일 다시 만나요.`, code: 'daily_limit' }];
         }
-        const r = await chatTurn({ provider, schedule: ctx.schedule, history: ctx.history, userText: text, today: today(), birth: birthOf(ctx.profile) });
+        const r = await chatTurn({ provider, schedule: ctx.schedule, history: ctx.history, userText: text, today: today(), birth: birthOf(ctx.profile), people: ctx.people });
         // 다음 턴에 쓸 기록. 사용자 말 경계에서 잘라 도구 호출과 결과가 짝을 잃지 않게 합니다.
         const starts = r.messages.map((m, i) => (m.role === 'user' ? i : -1)).filter(i => i >= 0);
         ctx.history = r.messages.slice(starts.length > 6 ? starts[starts.length - 6] : 0);
@@ -188,8 +194,28 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
       const date = url.searchParams.get('date') ?? today();
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return [400, { error: '날짜를 YYYY-MM-DD로 넣어 주세요.' }];
       const from = `${date}T00:00:00+09:00`;
-      try { return [200, dailyBriefing(birthOf(ctx.profile), ctx.schedule.listEvents(from, new Date(Date.parse(from) + 864e5).toISOString()), date)]; }
+      try { return [200, dailyBriefing(birthOf(ctx.profile), ctx.schedule.listEvents(from, new Date(Date.parse(from) + 864e5).toISOString()), date, e => personOf(ctx, e.personId))]; }
       catch { return [400, { error: '계산할 수 없는 날짜예요.' }]; }
+    },
+    'GET /api/people': async ctx => {
+      const birth = birthOf(ctx.profile);
+      return [200, { max: MAX_PEOPLE, people: ctx.people.map(p => ({ id: p.id, name: p.name, pillar: pillarOf(p.pillar).ko, summary: birth ? compatCard(birth, p).summary : null })) }];
+    },
+    'POST /api/people': async (ctx, body) => {
+      const name = typeof body.name === 'string' ? body.name.trim() : '';
+      const date = typeof body.date === 'string' ? body.date : '';
+      if (!name || name.length > 20) return [400, { error: '별칭을 20자 안으로 적어 주세요.' }];
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return [400, { error: '생년월일을 YYYY-MM-DD로 넣어 주세요.' }];
+      if (body.consent !== true) return [400, { error: '안내를 확인하고 체크해 주세요.' }];
+      if (ctx.people.length >= MAX_PEOPLE) return [400, { error: `최대 ${MAX_PEOPLE}명까지 등록할 수 있어요.` }];
+      let pillar;
+      try { if (date > today()) throw new RangeError(); pillar = dayPillarIndex(date); } catch { return [400, { error: '계산할 수 없는 날짜예요(1900년 2월 5일 ~ 오늘).' }]; }
+      // 생년월일은 여기서 버리고 일주 번호만 남깁니다.
+      const person = { id: `p_${randomBytes(6).toString('hex')}`, name, pillar, createdAt: new Date().toISOString() };
+      ctx.people.push(person);
+      await ctx.savePeople();
+      const birth = birthOf(ctx.profile);
+      return [200, { person: { id: person.id, name, pillar: pillarOf(pillar).ko }, compat: birth ? compatCard(birth, person) : null }];
     },
     'POST /api/account/delete': async (ctx, body, res) => {
       if (!auth) return [400, { error: '내 컴퓨터 모드에는 계정이 없어요.' }];
@@ -284,13 +310,41 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
             ctx.schedule.decline(m[1]); await ctx.persist(); return send(200, { ok: true });
           } catch (err) { return send(err instanceof RangeError ? 404 : 409, { error: err.message }); }
         }
+        const pm = /^\/api\/people\/([\w-]+)(?:\/(delete|times))?$/.exec(url.pathname);
+        if (pm) {
+          const person = personOf(ctx, pm[1]);
+          if (!person) return send(404, { error: '등록된 사람을 찾을 수 없어요.' });
+          const birth = birthOf(ctx.profile);
+          if (!pm[2] && req.method === 'GET') return birth ? send(200, compatCard(birth, person)) : send(400, { error: '내 생년월일을 먼저 넣어 주세요.' });
+          if (pm[2] === 'delete' && req.method === 'POST') {
+            ctx.people = ctx.people.filter(p => p.id !== person.id);
+            ctx.schedule.unlinkPerson(person.id);
+            await ctx.savePeople(); await ctx.persist();
+            return send(200, { ok: true });
+          }
+          if (pm[2] === 'times' && req.method === 'POST') {
+            if (!birth) return send(400, { error: '내 생년월일을 먼저 넣어 주세요.' });
+            const kind = KINDS.includes(body.kind) ? body.kind : 'first';
+            const durationMinutes = Number.isInteger(body.durationMinutes) && body.durationMinutes >= 15 && body.durationMinutes <= 240 ? body.durationMinutes : 60;
+            const t = today();
+            const evs = ctx.schedule.listEvents(`${t}T00:00:00+09:00`, new Date(Date.parse(`${t}T00:00:00+09:00`) + 30 * 864e5).toISOString());
+            const options = findTimes(birth, person, { kind, durationMinutes, from: t, events: evs });
+            if (!body.propose) return send(200, { options });
+            if (!options.length) return send(200, { options, proposal: null, message: '10일 안에 빈 시간이 없어요.' });
+            const title = typeof body.title === 'string' && body.title.trim() ? body.title.trim().slice(0, 100) : `${person.name} ${KIND_KO_SERVER[kind]}`;
+            const proposal = ctx.schedule.propose({ title, durationMinutes, counterpart: person.name, personId: person.id, options: options.map(o => ({ start: o.start, reason: o.reason })) });
+            await ctx.persist();
+            return send(200, { options, proposal });
+          }
+          return send(405, { error: '지원하지 않는 방식입니다.' });
+        }
         const ev = /^\/api\/events\/([\w-]+)\/(advice|meta)$/.exec(url.pathname);
         if (ev) {
           const event = ctx.schedule.get(ev[1]);
           if (!event) return send(404, { error: '일정을 찾을 수 없어요.' });
-          if (ev[2] === 'advice' && req.method === 'GET') return send(200, meetingAdvice(birthOf(ctx.profile), event));
+          if (ev[2] === 'advice' && req.method === 'GET') return send(200, meetingAdvice(birthOf(ctx.profile), event, birthOf(ctx.profile) ? personOf(ctx, event.personId) : null));
           if (ev[2] === 'meta' && req.method === 'POST') {
-            try { const e = ctx.schedule.setMeta(ev[1], { kind: body.kind, dress: body.dress }, { kinds: KINDS, dresses: DRESSES }); await ctx.persist(); return send(200, meetingAdvice(birthOf(ctx.profile), e)); }
+            try { const e = ctx.schedule.setMeta(ev[1], { kind: body.kind, dress: body.dress, personId: body.personId }, { kinds: KINDS, dresses: DRESSES, people: ctx.people.map(p => p.id) }); await ctx.persist(); return send(200, meetingAdvice(birthOf(ctx.profile), e, birthOf(ctx.profile) ? personOf(ctx, e.personId) : null)); }
             catch (err) { return send(400, { error: '자리 성격이나 격식 값이 올바르지 않아요.' }); }
           }
           return send(405, { error: '지원하지 않는 방식입니다.' });

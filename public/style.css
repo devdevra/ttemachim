@@ -201,3 +201,21 @@ body.chatting .tabs { display: none }
 .link-btn { border: 0; background: none; color: var(--accent); font: inherit; font-weight: 700; cursor: pointer; padding: 0; text-decoration: underline }
 .sheet .small.muted { margin: 4px 0 0 }
 .ev-main time { min-width: 0; font-size: 14px; font-weight: 700; color: var(--mark) }
+
+/* 3단계: 자주 만나는 사람 */
+.people { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px }
+.people > li { border: 1px solid var(--line-soft); border-radius: 14px; background: var(--bg) }
+.people summary { min-height: 56px; padding: 8px 14px; display: flex; flex-direction: column; justify-content: center; cursor: pointer; list-style: none }
+.people summary::-webkit-details-marker { display: none }
+.people .p-name { font-weight: 700 }
+.people .p-sum { font-size: 14px; color: var(--muted) }
+.p-body { padding: 0 14px 14px; display: flex; flex-direction: column; gap: 10px }
+.p-body ul { margin: 0; padding-left: 20px; font-size: 15px; display: flex; flex-direction: column; gap: 4px }
+.p-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center }
+.p-actions select, .person-pick select { min-height: 44px; padding: 0 10px; border-radius: 12px; border: 1.5px solid var(--line); background: var(--surface); color: var(--fg); font: inherit }
+.btn.sm { min-height: 44px; padding: 0 14px; font-size: 14px }
+.btn.danger-ghost { border-color: var(--mark); color: var(--mark); background: none }
+.person-pick { display: flex; align-items: center; gap: 10px }
+.person-pick select { flex: 1; min-width: 0 }
+.check { display: flex; gap: 8px; align-items: flex-start; font-weight: 400 !important; font-size: 14px !important }
+.people details[open] .p-sum { display: none; }
