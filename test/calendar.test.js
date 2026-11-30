@@ -62,6 +62,9 @@ test('캘린더 주소: https만, 내부망·특수 주소 차단', async () => 
   assert.equal(calls, 0); // 내부망이면 요청 자체를 하지 않는다
   await assert.rejects(fetchFeed('https://calendar.google.com/calendar/ical/redirect', { fetch, lookup }), /연결할 수 없어요/); // 리다이렉트도 다시 검사
   await assert.rejects(fetchFeed('https://calendar.google.com/calendar/ical/x', { fetch: async () => new Response('x'.repeat(10), { headers: { 'content-length': String(4e6) } }), lookup }), /3MB/);
+  const nf = async () => new Response('Not Found', { status: 404 });
+  await assert.rejects(fetchFeed('https://calendar.google.com/calendar/ical/a%40gmail.com/public/basic.ics', { fetch: nf, lookup }), /비공개 주소/); // 공개 주소를 넣은 경우
+  await assert.rejects(fetchFeed('https://calendar.google.com/calendar/ical/a%40gmail.com/private-abc/basic.ics', { fetch: nf, lookup }), /열 수 없어요\(404\)/);
   const ok = await fetchFeed('webcal://calendar.google.com/calendar/ical/ok/basic.ics', { fetch, lookup });
   assert.equal(ok.host, 'calendar.google.com');
   assert.equal(sourceLabel(ok.host), '구글 캘린더');

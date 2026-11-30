@@ -66,7 +66,13 @@ export async function fetchFeed(rawUrl, { fetch = globalThis.fetch, lookup = dns
       u = normalizeFeedUrl(new URL(loc, u).href);
       continue;
     }
-    if (res.status === 401 || res.status === 403 || res.status === 404) throw new CalendarError('캘린더를 열 수 없어요. 주소가 바뀌었거나(재설정) 공유가 꺼졌는지 확인해 주세요.', 502);
+    if (res.status === 401 || res.status === 403 || res.status === 404) {
+      console.warn('[calendar] feed refused', res.status, host); // 주소 경로(비밀 부분)는 남기지 않음
+      if (host === 'calendar.google.com' && /\/public\/basic\.ics$/.test(u.pathname)) {
+        throw new CalendarError("이건 'iCal 형식의 공개 주소'라 캘린더를 공개하지 않았으면 열리지 않아요. 같은 화면 바로 아래 'iCal 형식의 비공개 주소'(…/private-…/basic.ics)를 넣어 주세요.", 502);
+      }
+      throw new CalendarError(`캘린더를 열 수 없어요(${res.status}). 주소가 바뀌었거나(재설정) 공유가 꺼졌는지 확인해 주세요.`, 502);
+    }
     if (!res.ok) throw new CalendarError(`캘린더 서버가 오류를 냈어요(${res.status}).`, 502);
     const len = Number(res.headers.get('content-length') ?? 0);
     if (len > MAX_BYTES) throw new CalendarError('캘린더가 너무 커요(3MB까지).', 413);
