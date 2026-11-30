@@ -87,3 +87,20 @@ body.chatting .tabs { display: none }
 .seg button[aria-checked="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 700 }
 .note { padding: 12px 14px; border-radius: 14px; background: var(--soft); font-size: 14px }
 .status:empty { display: none }
+
+/* 주소 복사 줄 */
+.copyrow { display: flex; gap: 8px; align-items: center }
+.copyrow code { flex: 1; min-width: 0; padding: 12px; border-radius: 12px; background: var(--soft); font-size: 13px; overflow-wrap: anywhere }
+.copyrow .btn { flex: none }
+.btn.ghost { background: transparent }
+#logout-form { display: flex; justify-content: center }
+
+/* 로그인·연결 허용 화면 */
+.auth-body { min-height: 100vh; display: grid; place-items: center; padding: 16px; box-sizing: border-box }
+.auth-card { width: 100%; max-width: 400px; box-sizing: border-box; display: flex; flex-direction: column; gap: 12px; padding: 24px 20px; border-radius: 20px; background: var(--surface); border: 1px solid var(--line-soft) }
+.auth-face { align-self: center; border-radius: 50% }
+.auth-card h1 { margin: 0; font-size: 22px; text-align: center }
+.auth-card p { margin: 0 }
+.auth-form { display: flex; flex-direction: column; gap: 10px }
+.auth-form input { min-height: 52px; padding: 0 14px; border-radius: 14px; border: 1.5px solid var(--line); background: var(--surface); color: var(--fg); font: inherit }
+.auth-error { padding: 10px 12px; border-radius: 12px; background: rgba(215, 93, 71, .12); border: 1px solid #D75D47 }

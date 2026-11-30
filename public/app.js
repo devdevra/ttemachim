@@ -2,6 +2,7 @@
 const $ = s => document.querySelector(s);
 const api = async (path, body) => {
   const res = await fetch(path, body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json', 'x-ttemachim': '1' }, body: JSON.stringify(body) });
+  if (res.status === 401) { location.href = '/login'; throw new Error('로그인이 필요해요.'); }
   const data = await res.json().catch(() => ({ error: '응답을 읽지 못했어요.' }));
   if (!res.ok) throw Object.assign(new Error(data.error ?? '오류가 났어요.'), { data });
   return data;
@@ -132,7 +133,21 @@ function renderSettings() {
   if (o && Date.now() - o.at < 60000 && !$('#oauth-status').dataset.shown) { $('#oauth-status').textContent = o.message; $('#oauth-status').className = `status ${o.ok ? 'good' : 'bad'}`; $('#oauth-status').dataset.shown = '1'; }
 }
 
-async function refresh() { state = await api('/api/state'); renderToday(); renderSettings(); }
+function renderMcp() {
+  $('#mcp-url').textContent = state.mcp.url;
+  $('#mcp-help').textContent = state.mcp.oauth
+    ? 'Claude(설정 > 커넥터 > 커스텀 커넥터 추가)나 ChatGPT(개발자 모드 > 앱 만들기)에 아래 주소를 넣으세요. 연결할 때 때마침 비밀번호로 한 번 허용하면, 그 앱이 일정을 보고 후보를 올려요. 추가는 여기서 승인할 때만 됩니다.'
+    : '내 컴퓨터의 Claude Code에서 claude mcp add --transport http ttemachim 뒤에 아래 주소를 붙여 연결하세요. claude.ai나 ChatGPT에서 쓰려면 배포판(비밀번호 로그인)이 필요해요.';
+  $('#logout-form').hidden = !state.login;
+  $('#key-note').textContent = state.keysStored
+    ? '키는 암호화해서 보관하고, 화면에는 끝 4자리만 보여 드려요. 어떤 AI를 쓰든 일정은 승인한 뒤에만 바뀝니다.'
+    : '키는 이 서버의 메모리에만 두고, 화면에는 끝 4자리만 보여 드려요. 서버를 다시 켜면 다시 넣어야 합니다. 어떤 AI를 쓰든 일정은 승인한 뒤에만 바뀝니다.';
+}
+$('#mcp-copy').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(state.mcp.url); $('#mcp-status').textContent = '주소를 복사했어요.'; }
+  catch { $('#mcp-status').textContent = '복사하지 못했어요. 주소를 길게 눌러 복사해 주세요.'; }
+});
+async function refresh() { state = await api('/api/state'); renderToday(); renderSettings(); renderMcp(); }
 
 document.addEventListener('click', e => { const g = e.target.closest('[data-go]'); if (g) go(g.dataset.go); const s = e.target.closest('[data-say]'); if (s) say(s.dataset.say); });
 $('#composer').addEventListener('submit', e => { e.preventDefault(); say($('#input').value); });

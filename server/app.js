@@ -1,7 +1,6 @@
 // 때마침 웹 서버. 의존성 없이 node:http만 씁니다.
 // 원칙: AI 키는 서버 메모리에만 두고 응답에 싣지 않습니다. 캘린더 변경은 승인 API로만 일어납니다.
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
-import { randomBytes, createHash } from 'node:crypto';
 import { dirname, extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createSchedule } from '../src/assistant/proposals.js';
@@ -12,6 +11,9 @@ import { OPENAI_DEFAULT_MODEL } from '../src/ai/openai-responses.js';
 import { PRESETS } from '../src/ai/openai-compatible.js';
 import { fourPillars } from '../src/engine/pillars.js';
 import { createMcpHandler } from './mcp.js';
+import { memoryStore } from './store.js';
+import { createOwnerAuth, createCipher, allowAttempt, b64url, sha256, randomToken, escapeHtml, page, PAGE_HEADERS } from './auth.js';
+import { createOAuthServer, SCOPE } from './oauth.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const PUBLIC = join(ROOT, 'public');
@@ -30,7 +32,6 @@ const EFFORTS = { claude: ['low', 'medium', 'high', 'xhigh', 'max'], openai: ['l
 const AUTH = { demo: [], claude: ['key'], openai: ['key'], openrouter: ['oauth', 'key'], gemini: ['key'], custom: ['key'] };
 const OPENROUTER_AUTH = 'https://openrouter.ai/auth';
 const OPENROUTER_KEYS = 'https://openrouter.ai/api/v1/auth/keys';
-const b64url = buf => buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
 /** 로그인 되돌아올 주소. 내 컴퓨터 주소일 때만 요청 Host를 믿습니다. */
 function localOrigin(req) {
@@ -48,33 +49,62 @@ export function todayInfo(date) {
 
 /**
  * @param {object} [opts]
- * @param {string} [opts.dataFile] 일정·제안 저장 위치(JSON). 키는 저장하지 않습니다.
+ * @param {string} [opts.dataFile] 내 컴퓨터 모드의 일정·제안 저장 위치(JSON). 키는 저장하지 않습니다.
  * @param {() => string} [opts.today] 'YYYY-MM-DD' (한국 날짜)
  * @param {(cfg:object) => object} [opts.providerFactory]
+ * @param {object} [opts.store] 키-값 저장소(store.js). persistent면 일정·설정도 그곳에 둡니다(배포용).
+ * @param {string} [opts.publicUrl] 바깥에서 보이는 주소. OAuth issuer와 MCP 리소스 주소가 됩니다.
+ * @param {string} [opts.ownerPassword] 설정하면 앱 로그인과 MCP OAuth 로그인이 켜집니다.
+ * @param {string} [opts.secret] 세션 서명·키 암호화용 비밀값(32자 이상).
+ * @param {boolean} [opts.trustProxy] 앞단 프록시(Vercel)가 넣은 x-real-ip/x-forwarded-for를 믿을지.
  */
-export async function createApp({ dataFile, today = () => kstToday(), providerFactory = createProvider, fetch: f = globalThis.fetch, publicUrl, mcpToken } = {}) {
+export async function createApp({ dataFile, today = () => kstToday(), providerFactory = createProvider, fetch: f = globalThis.fetch, publicUrl, mcpToken, store = memoryStore(), ownerPassword, secret, trustProxy = false } = {}) {
+  const remote = !!store.persistent;
+  if (remote && !ownerPassword) throw new Error('배포 저장소를 쓸 때는 TTEMACHIM_OWNER_PASSWORD가 꼭 필요합니다(아무나 일정에 접근하지 못하게).');
+  if (ownerPassword && !publicUrl) throw new Error('로그인을 켜려면 TTEMACHIM_PUBLIC_URL이 필요합니다.');
+  const auth = ownerPassword ? createOwnerAuth({ password: ownerPassword, secret, secure: publicUrl.startsWith('https://') }) : null;
+  const cipher = remote ? createCipher(secret) : null;
+  const clientIp = req => (trustProxy ? (req.headers['x-real-ip'] ?? String(req.headers['x-forwarded-for'] ?? '').split(',')[0].trim()) : '') || req.socket?.remoteAddress || 'unknown';
+  const oauth = auth ? createOAuthServer({ base: publicUrl, auth, store, clientIp }) : null;
+
   let saved = { events: [], proposals: [] };
-  if (dataFile) { try { saved = JSON.parse(await readFile(dataFile, 'utf8')); } catch { /* 처음 실행 */ } }
-  const schedule = createSchedule(saved);
+  if (dataFile && !remote) { try { saved = JSON.parse(await readFile(dataFile, 'utf8')); } catch { /* 처음 실행 */ } }
+  let schedule = createSchedule(saved);
   let providerCfg = { kind: 'demo' };
   let provider = providerFactory(providerCfg);
   let history = [];
   let busy = false;
-  const oauthPending = new Map(); // state -> { verifier, expires }
   let lastOAuth = null; // 화면에 보여 줄 최근 로그인 결과
 
+  // 배포 모드: 요청마다 저장소에서 읽고, 바뀌면 다시 씁니다(함수 인스턴스끼리 메모리를 나누지 않으므로).
+  // AI 키가 든 연결 설정은 TTEMACHIM_SECRET으로 암호화해 둡니다.
+  const DOC = 'state';
+  const load = async () => {
+    if (!remote) return;
+    const d = (await store.get(DOC)) ?? {};
+    schedule = createSchedule(d.schedule ?? { events: [], proposals: [] });
+    history = d.history ?? [];
+    lastOAuth = d.lastOAuth ?? null;
+    let cfg = { kind: 'demo' };
+    try { if (d.provider) cfg = cipher.decrypt(d.provider); } catch { /* 비밀값이 바뀌면 체험 모드로 */ }
+    if (JSON.stringify(cfg) !== JSON.stringify(providerCfg)) {
+      try { provider = providerFactory(cfg); providerCfg = cfg; } catch { provider = providerFactory({ kind: 'demo' }); providerCfg = { kind: 'demo' }; }
+    }
+  };
   const persist = async () => {
-    if (!dataFile) return;
     const { events, proposals } = schedule.snapshot();
+    if (remote) return store.set(DOC, { schedule: { events, proposals }, history, lastOAuth, provider: cipher.encrypt(providerCfg) });
+    if (!dataFile) return;
     await mkdir(dirname(dataFile), { recursive: true });
     await writeFile(dataFile, JSON.stringify({ events, proposals }, null, 2));
   };
   const publicProvider = () => ({ kind: providerCfg.kind, label: PROVIDER_LABEL[providerCfg.kind], model: provider.model ?? null, effort: provider.effort ?? null, auth: providerCfg.auth ?? (providerCfg.apiKey ? 'key' : null), baseUrl: providerCfg.kind === 'custom' ? providerCfg.baseUrl : null, key: providerCfg.apiKey ? maskKey(providerCfg.apiKey) : null });
   const useProvider = cfg => { provider = providerFactory(cfg); providerCfg = cfg; history = []; };
+  const mcpInfo = () => ({ url: `${publicUrl ?? 'http://127.0.0.1:8787'}/mcp`, oauth: !!oauth });
   const state = () => {
     const t = today();
     const from = `${t}T00:00:00+09:00`, to = new Date(Date.parse(from) + 14 * 864e5).toISOString();
-    return { today: todayInfo(t), events: schedule.listEvents(from, to), pending: schedule.pending(), provider: publicProvider(), kinds: Object.keys(PROVIDER_LABEL).map(k => ({ kind: k, label: PROVIDER_LABEL[k], defaultModel: DEFAULT_MODEL[k] ?? null, efforts: EFFORTS[k] ?? null, defaultEffort: EFFORTS[k] ? DEFAULT_EFFORT : null, auth: AUTH[k] })), oauth: lastOAuth };
+    return { today: todayInfo(t), events: schedule.listEvents(from, to), pending: schedule.pending(), provider: publicProvider(), kinds: Object.keys(PROVIDER_LABEL).map(k => ({ kind: k, label: PROVIDER_LABEL[k], defaultModel: DEFAULT_MODEL[k] ?? null, efforts: EFFORTS[k] ?? null, defaultEffort: EFFORTS[k] ? DEFAULT_EFFORT : null, auth: AUTH[k] })), oauth: lastOAuth, login: !!auth, keysStored: remote, mcp: mcpInfo() };
   };
 
   const routes = {
@@ -105,35 +135,70 @@ export async function createApp({ dataFile, today = () => kstToday(), providerFa
       const cfg = { kind, apiKey: newKey || keepKey, auth: newKey ? 'key' : keepKey ? providerCfg.auth : undefined, model: (typeof body.model === 'string' && body.model.trim()) || DEFAULT_MODEL[kind], effort, baseUrl: typeof body.baseUrl === 'string' ? body.baseUrl.trim() : undefined };
       if (kind !== 'demo' && !cfg.apiKey && !(kind === 'custom' && /^http:\/\/(localhost|127\.0\.0\.1)/.test(cfg.baseUrl ?? ''))) return [400, { error: 'API 키를 넣어 주세요.' }];
       try { useProvider(cfg); } catch (err) { return [400, { error: err.message }]; }
+      await persist();
       return [200, { provider: publicProvider() }];
     }
   };
 
-  const mcp = createMcpHandler({ schedule, today, persist, appUrl: publicUrl ?? 'http://127.0.0.1:8787', token: mcpToken });
+  const mcp = createMcpHandler({
+    getSchedule: () => schedule, today, persist, appUrl: publicUrl ?? 'http://127.0.0.1:8787', token: mcpToken,
+    ...(oauth ? { verifyToken: t => oauth.verifyAccessToken(t), resourceMetadataUrl: oauth.prmUrl, scope: SCOPE } : {})
+  });
+  const sameOrigin = req => { const o = req.headers.origin; return !o || o === 'null' || (publicUrl && o === new URL(publicUrl).origin) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(o); };
+  const loginPage = (res, code, next, error) => {
+    res.writeHead(code, PAGE_HEADERS);
+    res.end(page('로그인', `<h1>때마침 로그인</h1><p class="muted">마침이가 기다리고 있어요.</p>${error ? `<p class="auth-error" role="alert">${escapeHtml(error)}</p>` : ''}<form method="post" action="/login" class="auth-form"><input type="hidden" name="next" value="${escapeHtml(next)}"><label for="pw">비밀번호</label><input id="pw" name="password" type="password" autocomplete="current-password" required autofocus><button type="submit" class="btn primary">들어가기</button></form>`));
+  };
+  const safeNext = n => (typeof n === 'string' && /^\/(?![\/\\])/.test(n) ? n : '/');
 
   async function handle(req, res) {
     const url = new URL(req.url, 'http://x');
     const send = (code, obj, headers = {}) => { res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers }); res.end(JSON.stringify(obj)); };
+    const redirect = to => { res.writeHead(302, { location: to, 'cache-control': 'no-store' }); res.end(); };
     try {
-      if (url.pathname === '/mcp') return mcp(req, res);
+      if (oauth && await oauth.handle(req, res, url)) return;
+      if (url.pathname === '/login') {
+        if (!auth) return redirect('/');
+        if (req.method === 'GET') return auth.ownerFromRequest(req) ? redirect(safeNext(url.searchParams.get('next'))) : loginPage(res, 200, safeNext(url.searchParams.get('next')));
+        if (req.method !== 'POST') return send(405, { error: 'GET과 POST만 됩니다.' });
+        if (!sameOrigin(req)) return send(403, { error: '허용되지 않은 요청입니다.' });
+        let raw = '';
+        for await (const chunk of req) { raw += chunk; if (raw.length > 4096) return send(413, { error: '요청이 너무 큽니다.' }); }
+        const form = Object.fromEntries(new URLSearchParams(raw));
+        const next = safeNext(form.next);
+        if (!(await allowAttempt(store, clientIp(req), 'login', 10, 900))) return loginPage(res, 429, next, '시도가 너무 많아요. 15분 뒤에 다시 해 주세요.');
+        if (!auth.checkPassword(form.password)) return loginPage(res, 401, next, '비밀번호가 맞지 않아요.');
+        res.writeHead(302, { location: next, 'set-cookie': auth.sessionCookie(), 'cache-control': 'no-store' });
+        return res.end();
+      }
+      if (url.pathname === '/logout' && req.method === 'POST') {
+        if (!auth) return redirect('/');
+        res.writeHead(302, { location: '/login', 'set-cookie': auth.clearCookie(), 'cache-control': 'no-store' });
+        return res.end();
+      }
+      if (url.pathname === '/mcp') { await load(); return mcp(req, res); }
+      // 로그인 문: 앱 API와 OpenRouter 로그인은 주인만. 첫 화면은 로그인으로 보냅니다(배포에서는 CDN이 주므로 화면 쪽에서도 401을 보고 이동).
+      if (auth && !auth.ownerFromRequest(req)) {
+        if (url.pathname.startsWith('/api/')) return send(401, { error: '로그인이 필요해요.', login: '/login' });
+        if (url.pathname.startsWith('/oauth/openrouter/') || url.pathname === '/' || url.pathname === '/index.html') return redirect('/login');
+      }
+      if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/oauth/openrouter/')) await load();
       if (url.pathname === '/oauth/openrouter/start' && req.method === 'GET') {
         // PKCE: 브라우저에는 code_challenge만 보내고, verifier는 서버에만 둡니다.
         const origin = publicUrl ?? localOrigin(req);
         if (!origin) return send(400, { error: '이 주소에서는 로그인을 시작할 수 없어요. TTEMACHIM_PUBLIC_URL을 설정해 주세요.' });
-        const verifier = b64url(randomBytes(32)), state = b64url(randomBytes(16));
-        for (const [k, v] of oauthPending) if (v.expires < Date.now()) oauthPending.delete(k);
-        oauthPending.set(state, { verifier, expires: Date.now() + 10 * 60e3 });
-        const challenge = b64url(createHash('sha256').update(verifier).digest());
+        const verifier = randomToken(32), state = randomToken(16);
+        await store.set(`orpkce:${state}`, { verifier }, 600);
+        const challenge = b64url(sha256(verifier));
         const cb = `${origin}/oauth/openrouter/callback?state=${state}`;
         const to = `${OPENROUTER_AUTH}?${new URLSearchParams({ callback_url: cb, code_challenge: challenge, code_challenge_method: 'S256', key_label: '때마침' })}`;
         res.writeHead(302, { location: to, 'cache-control': 'no-store' }); return res.end();
       }
       if (url.pathname === '/oauth/openrouter/callback' && req.method === 'GET') {
-        const back = (ok, msg) => { lastOAuth = { ok, message: msg, at: Date.now() }; res.writeHead(302, { location: '/#settings', 'cache-control': 'no-store' }); res.end(); };
+        const back = async (ok, msg) => { lastOAuth = { ok, message: msg, at: Date.now() }; await persist(); res.writeHead(302, { location: '/#settings', 'cache-control': 'no-store' }); res.end(); };
         const st = url.searchParams.get('state'), code = url.searchParams.get('code');
-        const pend = st && oauthPending.get(st);
-        if (st) oauthPending.delete(st);
-        if (!pend || pend.expires < Date.now()) return back(false, '로그인 요청이 만료됐어요. 다시 눌러 주세요.');
+        const pend = st && /^[\w-]{10,64}$/.test(st) ? await store.take(`orpkce:${st}`) : null;
+        if (!pend) return back(false, '로그인 요청이 만료됐어요. 다시 눌러 주세요.');
         if (!code) return back(false, 'OpenRouter 로그인이 취소됐어요.');
         try {
           const r = await f(OPENROUTER_KEYS, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, code_verifier: pend.verifier, code_challenge_method: 'S256' }) });
@@ -180,5 +245,5 @@ export async function createApp({ dataFile, today = () => kstToday(), providerFa
       send(500, { error: '서버 오류입니다.' });
     }
   }
-  return { handle, schedule, state };
+  return { handle, get schedule() { return schedule; }, state, load };
 }

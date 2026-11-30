@@ -75,11 +75,14 @@
         <button type="submit" class="btn primary">이 AI로 연결</button>
         <p class="status" id="settings-status" role="status"></p>
       </form>
-      <div class="card">
+      <div class="card" id="mcp-box">
         <p class="card-title">내 AI 앱에서 때마침 쓰기</p>
-        <p class="muted small">Claude 앱이나 ChatGPT 앱에 때마침을 연결해 쓰던 구독 그대로 일정을 맡기는 방식입니다. 준비 중이에요.</p>
+        <p class="muted small" id="mcp-help"></p>
+        <div class="copyrow"><code id="mcp-url"></code><button type="button" class="btn" id="mcp-copy">주소 복사</button></div>
+        <p class="status" id="mcp-status" role="status"></p>
       </div>
-      <p class="muted small">키는 이 서버의 메모리에만 두고, 화면에는 끝 4자리만 보여 드려요. 서버를 다시 켜면 다시 넣어야 합니다. 어떤 AI를 쓰든 일정은 승인한 뒤에만 바뀝니다.</p>
+      <p class="muted small" id="key-note"></p>
+      <form method="post" action="/logout" id="logout-form" hidden><button type="submit" class="btn ghost">로그아웃</button></form>
     </section>
   </main>
 

@@ -8,6 +8,10 @@
 |---|---|
 | `server/` | 웹 서버(의존성 없음). 대화, 승인, AI 연결 설정 API와 화면 제공. |
 | `server/mcp.js` | MCP 서버(`/mcp`, Streamable HTTP). Claude 같은 AI 앱에서 때마침 일정을 다룹니다. |
+| `server/oauth.js` | MCP용 OAuth 2.1 권한 서버(메타데이터, 동적 등록, PKCE, 토큰 교체). |
+| `server/auth.js` | 주인 비밀번호 로그인, 세션 쿠키, 키 암호화. |
+| `server/store.js` | 저장소. 내 컴퓨터는 메모리와 파일, 배포는 Upstash Redis. |
+| `api/index.js`, `vercel.json` | Vercel 배포 입구. |
 | `public/` | 화면: 오늘, 마침이 대화와 승인 카드, AI 연결. |
 | `src/engine/` | 계산 엔진 v4. 연주·월주·일주·시주, 1900-02-05부터 2100-12-31까지. |
 | `src/ai/` | 모델 연결. 체험 모드(키 없음), Claude(공식 SDK), OpenAI 호환 주소(OpenAI, Gemini, OpenRouter, 직접 추가). |
@@ -15,7 +19,7 @@
 | `scripts/gen-terms.mjs` | 절입 시각 표 생성기(astronomy-engine). |
 | `test/` | 엔진 교차 검증과 비서·어댑터 테스트. |
 
-아직 없는 것: 로그인과 여러 사용자, DB, 외부 캘린더 연동, 원격 MCP용 OAuth, 결제, 배포 설정. 지금 서버는 한 사람이 내 컴퓨터에서 쓰는 개발용입니다.
+아직 없는 것: 여러 사용자(지금은 주인 한 사람, 비밀번호 로그인), 외부 캘린더 연동, 결제.
 
 ## 실행
 
@@ -27,9 +31,9 @@ npm start          # http://127.0.0.1:8787
 
 처음에는 체험 모드로 켜집니다. "다음 주에 김 대표님이랑 미팅 잡아 줘"처럼 말하면 승인 카드가 뜨고, 고른 시간만 일정에 들어갑니다. AI 연결 화면에서 Claude나 다른 모델의 API 키를 넣으면 자유롭게 대화할 수 있습니다.
 
-- 일정과 제안은 `.data/state.json`에 저장됩니다(`TTEMACHIM_DATA`로 위치 변경). API 키는 메모리에만 두고 파일에 쓰지 않습니다.
+- 일정과 제안은 `.data/state.json`에 저장됩니다(`TTEMACHIM_DATA`로 위치 변경). 내 컴퓨터에서는 API 키를 메모리에만 두고 파일에 쓰지 않습니다(배포판은 암호화해서 Redis에 둡니다).
 - `TTEMACHIM_TODAY=2026-11-29`로 날짜를 고정할 수 있습니다(시연·테스트용).
-- 기본으로 `127.0.0.1`에만 열립니다. 로그인이 없으니 `HOST`를 바꿔 외부에 열지 마세요.
+- 기본으로 `127.0.0.1`에만 열립니다. `TTEMACHIM_OWNER_PASSWORD`를 설정하지 않았다면 `HOST`를 바꿔 외부에 열지 마세요.
 
 ## 계산 엔진의 기준
 
@@ -46,7 +50,43 @@ npm start          # http://127.0.0.1:8787
 
 - 내 컴퓨터의 Claude Code: `claude mcp add --transport http ttemachim http://127.0.0.1:8787/mcp`
 - 토큰 없이 켜면 내 컴퓨터 주소로 온 요청만 받습니다. `TTEMACHIM_MCP_TOKEN`을 설정하면 `Authorization: Bearer <토큰>`이 필요합니다.
-- claude.ai나 ChatGPT의 원격 커넥터로 붙이려면 서버를 공개 주소에 배포하고 MCP 권한 부여 규격(OAuth 2.1)을 갖춰야 합니다. 아직 하지 않았습니다.
+- claude.ai, ChatGPT 같은 원격 커넥터는 OAuth 2.1 로그인으로 붙습니다. `TTEMACHIM_OWNER_PASSWORD`를 설정하면 켜집니다. 커넥터 주소는 `<공개 주소>/mcp`이고, 연결할 때 때마침 동의 화면에서 비밀번호를 넣고 허용하면 됩니다.
+
+### OAuth 구현 요약
+
+MCP 인증 규격(modelcontextprotocol.io, 2026-07-28판)과 Claude 커넥터 안내를 따랐습니다.
+
+| 항목 | 내용 |
+|---|---|
+| 401 응답 | `WWW-Authenticate: Bearer resource_metadata="<공개 주소>/.well-known/oauth-protected-resource/mcp", scope="schedule"` |
+| 보호 리소스 메타데이터 (RFC 9728) | `/.well-known/oauth-protected-resource`, `…/mcp`. `resource`는 `<공개 주소>/mcp` |
+| 권한 서버 메타데이터 (RFC 8414) | `/.well-known/oauth-authorization-server`. `issuer`는 공개 주소 그대로 |
+| 클라이언트 등록 | 동적 등록(RFC 7591)만. CIMD는 서버가 외부 주소를 가져가야 해서(SSRF 위험) 광고하지 않음. claude.ai는 이때 DCR로 넘어감 |
+| 돌아갈 주소 | https 또는 localhost만. 정확히 일치, 루프백만 포트 무시(RFC 8252) |
+| PKCE | S256 필수 |
+| 토큰 | 무작위 문자열, 저장소엔 해시만. 액세스 1시간, 리프레시 30일, 리프레시는 쓸 때마다 교체. 죽은 토큰은 `invalid_grant` |
+| 대상 확인 | 토큰은 이 서버의 `/mcp`에만 유효(RFC 8707 `resource`) |
+| 동의 화면 | 서명된 요청 꾸러미, 다른 사이트 폼 거절, 프레임 금지, 비밀번호 15분 10회 제한 |
+
+테스트(`test/oauth.test.js`)는 공식 MCP SDK 클라이언트로 401부터 발견, 등록, 동의, 토큰, 도구 호출, 교체, 폐기까지 확인합니다.
+
+## 배포 (Vercel)
+
+화면(`public/`)은 Vercel CDN이 주고, `/api`, `/mcp`, `/oauth`, `/.well-known`, `/login`, `/logout`은 `api/index.js` 함수 하나가 받습니다. 함수는 요청 사이에 메모리를 나누지 않아서 일정, 로그인 코드, 토큰은 Upstash Redis에 둡니다.
+
+1. Vercel에서 이 저장소로 프로젝트를 만듭니다(프레임워크 Other, 빌드 명령 없음).
+2. Marketplace에서 Upstash Redis를 프로젝트에 연결합니다. `KV_REST_API_URL`/`KV_REST_API_TOKEN` 또는 `UPSTASH_REDIS_REST_URL`/`UPSTASH_REDIS_REST_TOKEN`이 자동으로 들어옵니다.
+3. 환경 변수를 넣습니다.
+
+| 이름 | 값 |
+|---|---|
+| `TTEMACHIM_OWNER_PASSWORD` | 로그인 비밀번호. 저장소가 Redis면 필수 |
+| `TTEMACHIM_SECRET` | 32자 이상 무작위 문자열(`openssl rand -base64 48`). 세션 서명과 AI 키 암호화에 씀. 바꾸면 모두 로그아웃되고 AI 키를 다시 넣어야 함 |
+| `TTEMACHIM_PUBLIC_URL` | 예: `https://ttemachim.vercel.app`. 커넥터 주소의 기준이라 고정 도메인을 쓰세요. 없으면 `VERCEL_PROJECT_PRODUCTION_URL`을 씀 |
+
+4. 배포 후 `<공개 주소>/login`에서 들어가고, AI 연결 화면의 "내 AI 앱에서 때마침 쓰기" 주소를 Claude(설정 > 커넥터 > 커스텀 커넥터 추가)나 ChatGPT(개발자 모드)에 넣습니다.
+
+주의: Vercel 배포 보호(Deployment Protection)가 켜진 미리보기 주소는 Claude 서버가 들어올 수 없습니다. 커넥터는 프로덕션 주소로 연결하세요. 지금 구조는 주인 한 사람용이라 두 곳에서 동시에 고치면 나중 저장이 이깁니다.
 
 ## 비서의 규칙
 

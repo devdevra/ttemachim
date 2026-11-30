@@ -1,0 +1,20 @@
+// 환경 변수 -> createApp 설정. 내 컴퓨터(server/index.js)와 Vercel(api/index.js)이 함께 씁니다.
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { storeFromEnv } from './store.js';
+
+export function configFromEnv(env = process.env, { defaultUrl, vercel = false } = {}) {
+  const store = storeFromEnv(env);
+  // 공개 주소. Vercel은 프로덕션 도메인을 VERCEL_PROJECT_PRODUCTION_URL(프로토콜 없음)로 알려 주지만, 커넥터 주소가 바뀌지 않게 직접 정하는 것을 권합니다.
+  const publicUrl = (env.TTEMACHIM_PUBLIC_URL ?? (env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${env.VERCEL_PROJECT_PRODUCTION_URL}` : defaultUrl))?.replace(/\/+$/, '');
+  return {
+    store,
+    publicUrl,
+    dataFile: store.persistent ? undefined : (env.TTEMACHIM_DATA ?? join(dirname(fileURLToPath(import.meta.url)), '..', '.data', 'state.json')),
+    ownerPassword: env.TTEMACHIM_OWNER_PASSWORD || undefined,
+    secret: env.TTEMACHIM_SECRET,
+    mcpToken: env.TTEMACHIM_MCP_TOKEN || undefined,
+    trustProxy: vercel,
+    ...(env.TTEMACHIM_TODAY ? { today: () => env.TTEMACHIM_TODAY } : {})
+  };
+}
