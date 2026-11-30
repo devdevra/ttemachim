@@ -1,0 +1,17 @@
+{
+  "id": "/",
+  "name": "때마침",
+  "short_name": "때마침",
+  "description": "사주로 미팅과 하루를 챙겨 주는 비서",
+  "lang": "ko",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#F7F4ED",
+  "theme_color": "#2B3A67",
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

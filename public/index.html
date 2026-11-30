@@ -5,6 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>때마침</title>
 <meta name="theme-color" content="#2B3A67">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="때마침">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@400;500;700&display=swap">
 <link rel="stylesheet" href="/style.css">
 <script type="module" src="/app.js"></script>
@@ -173,6 +176,12 @@
     <!-- 연동 -->
     <section id="view-settings" class="view" aria-labelledby="settings-title" hidden>
       <header class="top"><div><h1 id="settings-title">연동</h1><p class="muted small">쓰고 있는 AI 앱에서 때마침 일정을 다뤄 보세요</p></div></header>
+      <div class="card" id="push-card">
+        <p class="card-title">휴대폰 알림</p>
+        <p class="muted small">아침에 오늘 브리핑을, 미팅 전에 자리 성격과 옷차림 한 줄을 알림으로 보내 드려요. 광고나 이벤트 알림은 보내지 않아요.</p>
+        <div id="push-body"></div>
+        <p class="status" id="push-status" role="status"></p>
+      </div>
       <div class="card" id="cal-card">
         <p class="card-title">내 캘린더 가져오기</p>
         <p class="muted small">구글·애플·아웃룩 캘린더 일정을 읽어 와서 미팅 조언, 오늘 브리핑, 겹치는 시간 확인에 써요. 원래 캘린더는 바꾸지 않아요.</p>

@@ -351,6 +351,78 @@ $('#cal-file').addEventListener('change', async () => {
   } catch (err) { st.className = 'status bad'; st.textContent = err.message; }
   finally { calBusy(false); }
 });
+// 휴대폰 알림(Web Push). 아이폰은 iOS 16.4 이상, 홈 화면에 추가한 앱에서만 돼요.
+const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const pushSupported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+let swReg = null;
+const getReg = async () => (swReg ??= await navigator.serviceWorker.register('/sw.js', { scope: '/' }));
+const b64ToBytes = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - s.length % 4) % 4)), c => c.charCodeAt(0));
+const deviceLabel = () => {
+  const ua = navigator.userAgent;
+  const os = isIOS ? (/iPad/.test(ua) || navigator.maxTouchPoints > 1 && /Mac/.test(ua) ? 'iPad' : 'iPhone') : /Android/.test(ua) ? 'Android' : /Mac/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows' : '기기';
+  const br = /SamsungBrowser/.test(ua) ? '삼성 인터넷' : /Edg\//.test(ua) ? 'Edge' : /Firefox/.test(ua) ? 'Firefox' : /Chrome|CriOS/.test(ua) ? 'Chrome' : /Safari/.test(ua) ? 'Safari' : '';
+  return [os, standalone ? '앱' : br].filter(Boolean).join(' ');
+};
+function pushSay(text, cls = '') { const st = $('#push-status'); st.className = `status ${cls}`; st.textContent = text; }
+const opt = (v, label, cur) => { const o = el('option', { value: String(v) }, label); if (String(v) === String(cur)) o.selected = true; return o; };
+async function renderPush() {
+  const box = $('#push-body');
+  if (isIOS && !standalone) {
+    box.replaceChildren(el('p', { class: 'small' }, '아이폰은 때마침을 홈 화면에 추가해야 알림을 받을 수 있어요(iOS 16.4 이상).'),
+      el('ol', { class: 'small steps' }, el('li', {}, 'Safari 아래쪽 공유 버튼을 누르세요.'), el('li', {}, "'홈 화면에 추가'를 누르세요."), el('li', {}, '홈 화면의 때마침 아이콘으로 열고, 여기서 알림을 켜세요.')));
+    return;
+  }
+  if (!pushSupported) { box.replaceChildren(el('p', { class: 'small' }, '이 브라우저는 알림을 지원하지 않아요. 휴대폰의 Chrome이나 삼성 인터넷, 아이폰은 홈 화면 앱에서 켜 주세요.')); return; }
+  let r, reg, sub;
+  try { [r, reg] = await Promise.all([api('/api/push'), getReg()]); sub = await reg.pushManager.getSubscription(); }
+  catch (e) { box.replaceChildren(el('p', { class: 'small bad' }, e.message || '알림 상태를 읽지 못했어요.')); return; }
+  if (sub && !r.devices.length) { try { r = await api('/api/push/subscribe', { subscription: sub.toJSON(), label: deviceLabel() }); } catch { /* 다음에 다시 */ } }
+  if (!sub && Notification.permission === 'denied') {
+    box.replaceChildren(el('p', { class: 'small' }, '이 기기에서 때마침 알림이 막혀 있어요. 휴대폰 설정 > 알림(안드로이드는 브라우저의 사이트 설정 > 알림)에서 때마침을 허용한 뒤 이 화면을 다시 열어 주세요.'));
+    return;
+  }
+  if (!sub) {
+    const on = el('button', { type: 'button', class: 'btn primary', onclick: async () => {
+      on.disabled = true;
+      try {
+        const perm = await Notification.requestPermission();
+        if (perm !== 'granted') { pushSay('알림을 허용해야 받을 수 있어요.', 'bad'); return; }
+        const s2 = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(r.publicKey) });
+        await api('/api/push/subscribe', { subscription: s2.toJSON(), label: deviceLabel() });
+        pushSay('알림을 켰어요. 시험 알림으로 확인해 보세요.', 'good');
+        await renderPush();
+      } catch (e) { pushSay(e.message || '알림을 켜지 못했어요.', 'bad'); }
+      finally { on.disabled = false; }
+    } }, '이 기기에서 알림 켜기');
+    box.replaceChildren(el('div', { class: 'row' }, on), r.devices.length ? el('p', { class: 'muted small' }, `다른 기기 ${r.devices.length}대에서 알림을 받고 있어요.`) : null);
+    return;
+  }
+  const s = r.settings;
+  const save = async patch => { try { await api('/api/push/settings', patch); pushSay('저장했어요.', 'good'); } catch (e) { pushSay(e.message, 'bad'); } };
+  const morning = el('input', { type: 'checkbox', id: 'push-morning', onchange: () => save({ morning: morning.checked }) }); morning.checked = s.morning;
+  const hour = el('select', { id: 'push-hour', 'aria-label': '아침 브리핑 시각', onchange: () => save({ morningHour: Number(hour.value) }) }, ...[7, 8, 9].map(h => opt(h, `${h}시`, s.morningHour)));
+  const before = el('select', { id: 'push-before', onchange: () => save({ before: Number(before.value) }) }, opt(0, '보내지 않기', s.before), opt(10, '10분 전', s.before), opt(30, '30분 전', s.before), opt(60, '1시간 전', s.before));
+  const hide = el('input', { type: 'checkbox', id: 'push-hide', onchange: () => save({ hideTitles: hide.checked }) }); hide.checked = s.hideTitles;
+  const test = el('button', { type: 'button', class: 'btn sm', onclick: async () => {
+    test.disabled = true;
+    try { await api('/api/push/test', {}); pushSay('시험 알림을 보냈어요. 몇 초 안에 와요.', 'good'); } catch (e) { pushSay(e.message, 'bad'); }
+    finally { setTimeout(() => { test.disabled = false; }, 3000); }
+  } }, '시험 알림 보내기');
+  const off = el('button', { type: 'button', class: 'btn sm danger-ghost', onclick: async () => {
+    off.disabled = true;
+    try { await api('/api/push/unsubscribe', { endpoint: sub.endpoint }); await sub.unsubscribe(); pushSay('이 기기 알림을 껐어요.'); await renderPush(); }
+    catch (e) { pushSay(e.message, 'bad'); off.disabled = false; }
+  } }, '이 기기 알림 끄기');
+  box.replaceChildren(
+    el('label', { class: 'check' }, morning, el('span', {}, '아침 브리핑 받기')),
+    r.precise ? el('div', { class: 'field inline' }, el('label', { for: 'push-hour' }, '보내는 시각'), hour) : el('p', { class: 'muted small' }, '아침 브리핑은 지금 매일 아침 7시대에 한 번 보내요.'),
+    el('div', { class: 'field inline' }, el('label', { for: 'push-before' }, '미팅 전 알림'), before),
+    r.precise ? null : el('p', { class: 'muted small' }, '미팅 전 알림은 서버 예약이 켜지면 시작돼요.'),
+    el('label', { class: 'check' }, hide, el('span', {}, '잠금 화면에서 일정 제목 숨기기')),
+    el('div', { class: 'row' }, test, off),
+    el('p', { class: 'muted small' }, `알림을 받는 기기 ${r.devices.length}대`));
+}
 const VIA = { google: 'Google', kakao: '카카오', password: '운영자 비밀번호' };
 function renderAccount() {
   $('#account-box').hidden = !state.login;
@@ -648,6 +720,7 @@ $('#composer').addEventListener('submit', e => { e.preventDefault(); say($('#inp
 refresh().then(async () => {
   later(() => mascot.upgrade());
   // 연결한 캘린더가 1시간 넘게 지났으면 뒤에서 다시 가져와요.
+  later(() => renderPush());
   later(() => api('/api/calendars/sync-stale', {}).then(r => { if (r.synced) refresh(); }).catch(() => {}));
   if (await billingReturn()) return;
   let v = 'today'; try { v = localStorage.getItem('ttemachim:view') || v; } catch {}

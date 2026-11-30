@@ -23,6 +23,7 @@ import { createUsers } from './users.js';
 import { createPlans, AI_LIMITS, MCP_PER_MINUTE } from './plans.js';
 import { createBilling, billingMode } from './billing.js';
 import { createCalendars } from './calendars.js';
+import { createPush, PushError } from './push.js';
 import { createSocialLogin } from './social.js';
 import { createOAuthServer, SCOPE } from './oauth.js';
 
@@ -59,8 +60,9 @@ export function todayInfo(date) {
  * @param {string} [opts.cronSecret] 매일 결제 크론(/api/cron/billing)이 보내는 Bearer 값.
  * @param {boolean} [opts.trustProxy] 앞단 프록시(Vercel)가 넣은 x-real-ip/x-forwarded-for를 믿을지.
  * @param {typeof fetch} [opts.fetch] 소셜 로그인 서버 호출(테스트용).
+ * @param {Function} [opts.pushSend] 알림 보내기(테스트용 web-push sendNotification 대체).
  */
-export async function createApp({ dataFile, today = () => kstToday(), ai = { kind: 'demo' }, providerFactory = createProvider, publicUrl, mcpToken, store = memoryStore(), ownerPassword, social: socialConfig = {}, secret, aiDailyLimit, aiLimits = AI_LIMITS, billing: billingConfig = {}, cronSecret, trustProxy = false, fetch: fetchImpl } = {}) {
+export async function createApp({ dataFile, today = () => kstToday(), ai = { kind: 'demo' }, providerFactory = createProvider, publicUrl, mcpToken, store = memoryStore(), ownerPassword, social: socialConfig = {}, secret, aiDailyLimit, aiLimits = AI_LIMITS, billing: billingConfig = {}, cronSecret, trustProxy = false, fetch: fetchImpl, pushSend } = {}) {
   const remote = !!store.persistent;
   const socialOn = Object.values(socialConfig).some(c => c?.clientId);
   const loginOn = !!ownerPassword || socialOn;
@@ -156,6 +158,24 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
   }
 
   const personOf = (ctx, id) => (id ? ctx.people.find(p => p.id === id) ?? null : null);
+  // 휴대폰 알림. 예약 실행이 사람마다 일정·사주를 읽어 아침 브리핑과 미팅 전 알림을 만듭니다(AI 호출 없음).
+  const push = createPush({
+    store, users, secret, publicUrl, send: pushSend,
+    async load(uid) {
+      const ctx = await openUser(uid);
+      const birth = birthOf(ctx.profile);
+      const personFor = e => personOf(ctx, e.personId);
+      return {
+        events: (from, to) => ctx.schedule.listEvents(from, to),
+        briefing: date => { const from = `${date}T00:00:00+09:00`; return dailyBriefing(birth, ctx.schedule.listEvents(from, new Date(Date.parse(from) + 864e5).toISOString()), date, personFor); },
+        advice: e => meetingAdvice(birth, e, birth ? personFor(e) : null)
+      };
+    }
+  });
+  const pushCall = async fn => {
+    try { return [200, await fn()]; }
+    catch (e) { if (e instanceof PushError) return [e.status, { error: e.message }]; console.error('[push]', e?.name ?? '', e?.message ?? ''); return [500, { error: '알림을 처리하지 못했어요.' }]; }
+  };
   const stateOf = (ctx, account) => {
     const t = today();
     const birth = birthOf(ctx.profile);
@@ -178,6 +198,11 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
     catch (e) { if (e instanceof calendars.CalendarError) return [e.status, { error: e.message }]; console.error('[calendar]', e?.name ?? '', e?.message ?? ''); return [500, { error: '캘린더를 처리하지 못했어요.' }]; }
   };
   const routes = {
+    'GET /api/push': async ctx => pushCall(() => push.status(ctx.uid)),
+    'POST /api/push/subscribe': (ctx, body) => pushCall(() => push.subscribe(ctx.uid, body.subscription, body.label)),
+    'POST /api/push/unsubscribe': (ctx, body) => pushCall(() => push.unsubscribe(ctx.uid, body.endpoint)),
+    'POST /api/push/settings': (ctx, body) => pushCall(() => push.settings(ctx.uid, body)),
+    'POST /api/push/test': ctx => pushCall(() => push.test(ctx.uid)),
     'GET /api/calendars': async ctx => [200, { feeds: await calendars.list(ctx.uid) }],
     'POST /api/calendars': (ctx, body) => calCall(() => calendars.addUrl(ctx, { url: body.url, consent: body.consent })),
     'POST /api/calendars/file': (ctx, body) => calCall(() => calendars.addFile(ctx, { text: body.text, name: body.name, consent: body.consent })),
@@ -289,6 +314,7 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
       if (!auth) return [400, { error: '내 컴퓨터 모드에는 계정이 없어요.' }];
       if (body.confirm !== true) return [400, { error: '탈퇴를 확인해 주세요.' }];
       await billing.forget(ctx.uid);
+      await push.forget(ctx.uid);
       const u = await users.remove(ctx.uid);
       if (u?.provider === 'kakao') await social.unlink('kakao', u.sub);
       res.setHeader('set-cookie', auth.clearCookie());
@@ -364,6 +390,11 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
       }
       if (url.pathname === '/mcp') return mcp(req, res);
       // 매일 결제 크론(Vercel Cron이 Authorization: Bearer <CRON_SECRET>을 보냄).
+      // 알림 예약 실행: Vercel 크론(하루 한 번, /api/cron/notify-daily)과 5분 간격 외부 예약(QStash 등, /api/cron/notify).
+      if (url.pathname === '/api/cron/notify' || url.pathname === '/api/cron/notify-daily') {
+        if (!cronSecret || req.headers.authorization !== `Bearer ${cronSecret}`) return send(401, { error: '권한이 없어요.' });
+        return send(200, await push.tick({ daily: url.pathname.endsWith('-daily') }));
+      }
       if (url.pathname === '/api/cron/billing') {
         if (!cronSecret || req.headers.authorization !== `Bearer ${cronSecret}`) return send(401, { error: '권한이 없어요.' });
         return send(200, await billing.runDaily());
