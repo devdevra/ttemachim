@@ -1,7 +1,7 @@
 // 마침이 비서 루프. 어떤 모델이든 같은 도구와 같은 승인 규칙을 씁니다.
 import { fourPillars } from '../engine/pillars.js';
 import { meetingAdvice, dailyBriefing, KINDS } from '../content/meeting.js';
-import { findTimes, compatCard } from '../content/people.js';
+import { findTimes, compatCard, RELS, ROLES, STYLES } from '../content/people.js';
 import { dailyTarot, meetingTarot } from '../content/tarot.js';
 import { yearlyFortune, fortuneYearFor } from '../content/fortune.js';
 import { lunarToSolar, solarToLunar, lunarLabel } from '../engine/lunar.js';
@@ -87,7 +87,7 @@ export function runTool(schedule, call, extra = {}) {
   const i = call.input ?? {};
   if (i.__invalidJson !== undefined) throw new TypeError('도구 입력이 올바른 JSON이 아닙니다.');
   switch (call.name) {
-    case 'list_events': return { events: schedule.listEvents(i.from, i.to).map(({ memo, todos, after, afterSkip, remind, ...e }) => e) }; // 메모·체크리스트·미팅 후 메모는 개인 기록이라 모델에 넘기지 않습니다.
+    case 'list_events': return { events: schedule.listEvents(i.from, i.to).map(({ memo, todos, after, afterSkip, remind, share, ...e }) => e) }; // 메모·체크리스트·미팅 후 메모는 개인 기록이라 모델에 넘기지 않습니다.
     case 'get_day_pillars': { const p = fourPillars({ date: i.date }); return { date: i.date, year: p.year.ko, month: p.month.ko, day: p.day.ko, hanja: `${p.year.hanja} ${p.month.hanja} ${p.day.hanja}` }; }
     case 'get_meeting_advice': {
       const ev = i.eventId ? schedule.get(i.eventId) : (i.start && i.title ? { title: i.title, start: new Date(Date.parse(i.start)).toISOString(), kind: i.kind } : null);
@@ -99,11 +99,13 @@ export function runTool(schedule, call, extra = {}) {
       const from = `${i.date}T00:00:00+09:00`;
       return dailyBriefing(extra.birth ?? null, schedule.listEvents(from, new Date(Date.parse(from) + 864e5).toISOString()), i.date);
     }
-    case 'list_people': return { people: (extra.people ?? []).map(p => ({ id: p.id, name: p.name })) };
+    // 상대 정보는 사용자가 직접 넣은 관계·직급·업종·성향만. 메모와 생일(일주)은 넘기지 않습니다.
+    case 'list_people': return { people: (extra.people ?? []).map(p => ({ id: p.id, name: p.name, ...(p.rel ? { relation: RELS[p.rel] } : {}), ...(p.role ? { role: ROLES[p.role] } : {}), ...(p.job ? { job: p.job } : {}), ...(p.style ? { style: STYLES[p.style] } : {}), birthKnown: p.pillar != null })) };
     case 'find_times_with': {
       const person = (extra.people ?? []).find(p => p.id === i.personId);
       if (!person) throw new RangeError('등록된 사람을 찾을 수 없습니다. list_people로 id를 확인하세요.');
       if (!extra.birth) throw new RangeError('사용자 생년월일이 없어 궁합을 볼 수 없습니다. 내 사주 탭에서 넣도록 안내하세요.');
+      if (person.pillar == null) throw new RangeError('이 사람은 생일을 몰라 궁합 시간을 찾을 수 없습니다. 미팅 안내 링크로 생일을 물어볼 수 있다고 안내하세요.');
       const t = extra.today;
       const from = `${t}T00:00:00+09:00`;
       const options = findTimes(extra.birth, person, { kind: KINDS.includes(i.kind) ? i.kind : 'first', durationMinutes: Number.isInteger(i.durationMinutes) && i.durationMinutes >= 15 && i.durationMinutes <= 240 ? i.durationMinutes : 60, from: t, events: schedule.listEvents(from, new Date(Date.parse(from) + 30 * 864e5).toISOString()) });

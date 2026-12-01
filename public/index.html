@@ -133,6 +133,7 @@
         <div class="adv-row"><span class="adv-label">입을 옷</span><div class="adv-body"><span class="swatch sm" id="mt-swatch" aria-hidden="true"></span><div><p id="mt-outfit"></p><p class="reason" id="mt-outfit-why" hidden></p></div></div></div>
         <div class="adv-row" id="mt-att-row"><span class="adv-label">대화</span><div class="adv-body"><p id="mt-attitude"></p><p class="reason" id="mt-attitude-why" hidden></p></div></div>
         <div class="adv-row" id="mt-person-row" hidden><span class="adv-label">상대</span><p class="adv-body" id="mt-person-line"></p></div>
+        <div class="adv-row" id="mt-biz-row" hidden><span class="adv-label">상대 팁</span><div class="adv-body"><ul class="biz-tips" id="mt-biz"></ul><p class="reason">내가 적은 상대 정보로 골랐어요. 사주 근거는 아니에요.</p></div></div>
         <div class="adv-row"><span class="adv-label">준비</span><p class="adv-body" id="mt-prep"></p></div>
         <div class="adv-row" id="mt-weather-row" hidden><span class="adv-label">날씨</span><div class="adv-body"><p id="mt-weather"></p><p class="reason" id="mt-weather-src"></p></div></div>
         <div class="adv-row" id="mt-time-row" hidden><span class="adv-label">시간</span><div class="adv-body"><p id="mt-timing"></p><p class="reason" id="mt-timing-why" hidden></p></div></div>
@@ -155,6 +156,29 @@
           <button type="submit" class="btn sm">추가</button>
         </form>
         <p class="status" id="mt-todo-status" role="status"></p>
+      </section>
+      <section class="mt-box" id="mt-share-box" hidden>
+        <div class="mt-box-head"><h3>상대에게 미팅 안내 보내기</h3></div>
+        <p class="small muted">카카오톡 등으로 보낼 한 장을 만들어요. 상대는 일정을 확인하고 질문에 답할 수 있어요.</p>
+        <div id="mt-share-state"></div>
+        <form class="form" id="mt-share-form" novalidate>
+          <div class="row sh-names">
+            <div class="field"><label for="sh-to">받는 분</label><input id="sh-to" maxlength="20" autocomplete="off" placeholder="예: 박 대표님"></div>
+            <div class="field"><label for="sh-from">보내는 사람</label><input id="sh-from" maxlength="20" autocomplete="off" placeholder="예: 신제이크"></div>
+          </div>
+          <div class="field"><label for="sh-info">알려 줄 정보 <span class="muted">(선택)</span></label><textarea id="sh-info" rows="2" maxlength="300" placeholder="예: 1층 로비에서 만나요. 주차는 지하 2층이에요."></textarea></div>
+          <div class="field"><label for="sh-q">물어볼 것 <span class="muted">(선택)</span></label><input id="sh-q" maxlength="100" autocomplete="off" placeholder="예: 미팅에서 꼭 다루고 싶은 주제가 있을까요?"></div>
+          <label class="check"><input type="checkbox" id="sh-title"> 일정 제목도 보여 주기</label>
+          <label class="check"><input type="checkbox" id="sh-birth"> 생일도 물어보기 <span class="muted">(선택)</span></label>
+          <p class="small sh-birth-note" id="sh-birth-note" hidden>상대가 알려 줘도 <b>생년월일은 나에게 보이지 않아요.</b> 저장하지 않고, 궁합 계산값만 암호화해 이 사람 프로필의 근거로만 써요. 보내는 문구에도 이 내용이 들어가요.</p>
+          <button type="submit" class="btn primary">문구 만들기</button>
+          <p class="status" id="sh-status" role="status"></p>
+        </form>
+        <div class="sh-ready" id="sh-ready" hidden>
+          <label for="sh-text" class="small muted">보낼 문구 (고쳐도 돼요)</label>
+          <textarea id="sh-text" rows="8"></textarea>
+          <div class="row"><button type="button" class="btn primary" id="sh-send">카카오톡 등으로 보내기</button><button type="button" class="btn" id="sh-copy">복사</button></div>
+        </div>
       </section>
       <div class="note" id="mt-cta" hidden>생년월일을 넣으면 내 사주에 맞는 색과 대화 팁이 나와요. <button type="button" class="link-btn" data-go="saju">생일 넣기</button></div>
       <div class="mt-tarot"><button type="button" class="btn sm" id="mt-tarot-btn">미팅 전 타로 세 장 보기</button><div class="tarot-three" id="mt-tarot" hidden></div></div>
@@ -247,13 +271,16 @@
       <div id="people-box">
         <div class="card" id="people-card">
           <p class="card-title">자주 만나는 사람</p>
-          <p class="muted small">생년월일로 일주만 계산해 남기고, 생년월일은 저장하지 않아요. 상대에게는 알리지 않아요.</p>
+          <p class="muted small">내가 아는 정보만 적어요. 상대에게 묻거나 알리지 않아요. 관계·직급·성향은 대화 팁을 고르는 데 쓰고, 생일은 알 때만 넣어요.</p>
           <ul class="people" id="people-list"></ul>
           <details class="why" id="people-add"><summary>사람 추가</summary>
-            <form class="form" id="people-form">
+            <form class="form" id="people-form" novalidate>
               <div class="field"><label for="pp-name">별칭</label><input id="pp-name" maxlength="20" required placeholder="예: A사 박 대표" autocomplete="off"></div>
-              <div class="field"><label for="pp-date">생년월일</label><input id="pp-date" type="date" min="1900-02-05" required></div>
-              <label class="check"><input type="checkbox" id="pp-consent"> 업무 참고용으로만 쓰고, 생년월일은 저장하지 않는다는 안내를 확인했어요.</label>
+              <div class="info-grid" id="pp-info"></div>
+              <details class="why pp-birth" id="pp-birth"><summary>생일도 알아요 (선택)</summary>
+                <div class="field"><label for="pp-date">생년월일</label><input id="pp-date" type="date" min="1900-02-05" data-optional="1"></div>
+                <label class="check"><input type="checkbox" id="pp-consent"> 업무 참고용으로만 쓰고, 생년월일은 저장하지 않는다는 안내를 확인했어요.</label>
+              </details>
               <button type="submit" class="btn primary">추가</button>
               <p class="status" id="pp-status" role="status"></p>
             </form>

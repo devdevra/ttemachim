@@ -112,7 +112,7 @@ export function buildStorySnapshot({ birth = null, events = [], personFor = () =
   let primary = null;
   if (primaryPick) {
     const e = primaryPick.event;
-    const person = birth ? personFor(e) : null;
+    const person = personFor(e);
     primary = { eventId: e.id ?? null, title: e.title, start: e.start, time: kstParts(e.start).time, pickedBy: primaryPick.pickedBy, advice: meetingAdvice(birth, e, person), todos: todoCount(e) };
   }
 
@@ -123,7 +123,7 @@ export function buildStorySnapshot({ birth = null, events = [], personFor = () =
   // 장면이 가리키는 일정(미팅 전·중·후, 아침이면 오늘의 자리)
   let focus = null;
   const fe = scene.eventId ? events.find(e => e.id === scene.eventId) : scene.scene === 'morning' ? primaryPick?.event : null;
-  if (fe) focus = fe === primaryPick?.event && primary ? primary : { eventId: fe.id ?? null, title: fe.title, start: fe.start, time: kstParts(fe.start).time, advice: meetingAdvice(birth, fe, birth ? personFor(fe) : null), todos: todoCount(fe) };
+  if (fe) focus = fe === primaryPick?.event && primary ? primary : { eventId: fe.id ?? null, title: fe.title, start: fe.start, time: kstParts(fe.start).time, advice: meetingAdvice(birth, fe, personFor(fe)), todos: todoCount(fe) };
   if (focus) focus = { ...focus, end: fe.end ?? null, counterpart: fe.counterpart ?? null };
 
   const missing = [];

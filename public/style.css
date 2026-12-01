@@ -588,3 +588,32 @@ body.typing #view-chat#view-chat .mascot.lg { width: 56px; height: 56px }
 .next-outfit .sw { flex: none; width: 12px; height: 12px; margin-top: 4px; border-radius: 50%; box-shadow: 0 0 0 2px rgba(255, 255, 255, .5) }
 .next-alerts { margin: 0; padding-left: 18px }
 .day-notes { margin: 8px 0 0 }
+
+/* 4단계: 상대 정보와 미팅 안내 */
+.info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px }
+.info-grid .field.wide { grid-column: 1 / -1 }
+.info-grid select, .info-grid input, .info-grid textarea { width: 100%; min-width: 0 }
+.pp-birth { margin: 2px 0 }
+.pp-birth[open] { display: flex; flex-direction: column; gap: 10px }
+.p-name small.p-tags { display: block; font-weight: 400; font-size: 12px; color: var(--muted) }
+.biz-tips { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px }
+.adv-body .biz-tips { font-size: 15px }
+.fromthem { padding: 8px 10px; border-radius: 10px; background: var(--fill) }
+.sh-names .field { flex: 1 }
+.sh-birth-note { margin: 0; padding: 10px 12px; border-radius: 12px; background: var(--surface); line-height: 1.5 }
+.sh-ready { display: flex; flex-direction: column; gap: 8px }
+.sh-ready textarea { width: 100%; font: inherit; font-size: 14px; line-height: 1.5; padding: 10px; border-radius: 12px; border: 1px solid var(--line, #ddd) }
+.sh-actions { display: flex; flex-wrap: wrap; gap: 14px; align-items: center }
+.link-btn.danger { color: var(--mark) }
+#mt-share-state p { margin: 0 }
+#mt-share-state { display: flex; flex-direction: column; gap: 4px }
+/* 상대가 여는 한 장 */
+.share-info { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 14px 0; text-align: left }
+.share-info dt { color: var(--muted); font-size: 14px }
+.share-info dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere }
+.auth-card .form { text-align: left }
+.auth-card textarea { width: 100%; font: inherit; padding: 10px; border-radius: 12px; border: 1px solid var(--line, #ddd); box-sizing: border-box }
+.share-birth { margin-top: 18px; padding: 14px; border-radius: 16px; background: var(--fill); text-align: left; display: flex; flex-direction: column; gap: 8px }
+.share-birth h2 { margin: 0; font: 700 16px/1.3 var(--display) }
+.share-birth p { margin: 0; line-height: 1.5 }
+.mt-box input:not([type=checkbox]):not([type=radio]), .share-birth input[type=date] { background: var(--surface) }

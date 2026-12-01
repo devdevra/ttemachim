@@ -3,7 +3,7 @@
 import { fourPillars, BRANCHES } from '../engine/pillars.js';
 import { tenGod, natalChart, ELEMENTS, ELEMENT_KO, STEM_ELEMENT, TEN_GODS } from '../engine/chart.js';
 import { THEMES, OUTFIT, TIE_HEX, branchRelation, supportElement, personalToday } from './today.js';
-import { compatCard, pillarOf } from './people.js';
+import { compatCard, pillarOf, bizTips, RELS } from './people.js';
 import { attitudeReason, relationReason, colorReason as colorWhy } from './reason.js';
 
 /** 저장된 프로필에서 계산용 입력값만 꺼냅니다(계산 결과는 저장하지 않음). */
@@ -123,7 +123,9 @@ export function meetingAdvice(birth, event, person = null) {
     ...meta, kindKo: KIND_KO[meta.kind], dressKo: DRESS_KO[meta.dress],
     outfit: { base: b.base, accent: null, line: `${DRESS_KO[meta.dress]} 자리예요. ${b.base}.` },
     attitude: null, prep: PREP[meta.kind], timing: null, mood: 'calm', reasons: null, why: null,
-    needsProfile: !birth, person: person ? { id: person.id, name: person.name, line: null } : null
+    needsProfile: !birth,
+    // 상대: 궁합(사주, 생일을 알 때만)과 상대 정보로 고른 팁(비즈니스)을 따로 담아요.
+    person: person ? { id: person.id, name: person.name, line: null, biz: bizTips(person, meta.kind), rel: person.rel ? RELS[person.rel] : null, hasBirth: person.pillar != null, fromThem: !!person.sealed } : null
   };
   if (!birth) return card;
 
@@ -153,7 +155,7 @@ export function meetingAdvice(birth, event, person = null) {
   card.attitude = lines[dayNumber(date) % lines.length];
   card.timing = rel ? TIMING[rel] : null;
   card.mood = rel === 'chung' || group === '관성' || god === '겁재' || god === '상관' ? 'caution' : group === '인성' ? 'thinking' : THEMES[god].mood;
-  if (person) {
+  if (person && person.pillar != null) {
     const pc = compatCard(birth, person);
     card.person.line = pc.lines.slice(0, 2).join(' ');
     if (branchRelation(p.day.branch, pillarOf(person.pillar).branch) === 'chung') {
@@ -181,7 +183,7 @@ export function dailyBriefing(birth, events, date, personFor = () => null) {
   const list = events.filter(e => e.busy !== false && kstParts(e.start).date === date).sort((a, b) => a.start.localeCompare(b.start));
   const personal = birth ? personalToday(birth, date) : null;
   if (!list.length) return { date, empty: true, personal, cards: [], outfit: null, alerts: [], free: [] };
-  const cards = list.map(e => meetingAdvice(birth, e, birth ? personFor(e) : null));
+  const cards = list.map(e => meetingAdvice(birth, e, personFor(e)));
   // 옷 한 벌: 격식이 가장 높은 자리(같으면 이른 자리) 기준
   const key = cards.reduce((best, c) => (DRESS_RANK[c.dress] > DRESS_RANK[best.dress] ? c : best), cards[0]);
   const outfit = { basedOn: { title: key.title, time: key.time, eventId: key.eventId }, ...key.outfit, dress: key.dress, dressKo: key.dressKo, line: `${key.time} ${key.title} 기준으로 골랐어요. ${key.outfit.line}` };

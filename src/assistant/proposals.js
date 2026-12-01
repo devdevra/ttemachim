@@ -152,6 +152,20 @@ export function createSchedule({ events = [], proposals = [], now = () => new Da
     },
     /** 메모만 남기기. 가져온 일정에도 됩니다(메모는 때마침 안에만 있음). */
     setMemo(id, memo) { return this.setNotes(id, { memo }); },
+    /** 미팅 안내 링크 정보(토큰 해시·암호화한 토큰·만료). null이면 지움. 사용자 화면에서만 */
+    setShare(id, share) {
+      const e = state.events.find(x => x.id === id);
+      if (!e) throw new RangeError('일정을 찾을 수 없습니다.');
+      if (share) e.share = { h: share.h, box: share.box, expiresAt: share.expiresAt }; else delete e.share;
+      return structuredClone(e);
+    },
+    /** 일정에 만나는 사람 연결(미팅 안내에서 생일을 물을 때) */
+    linkPerson(id, person) {
+      const e = state.events.find(x => x.id === id);
+      if (!e) throw new RangeError('일정을 찾을 수 없습니다.');
+      e.personId = person.id; e.counterpart = person.name;
+      return structuredClone(e);
+    },
     /**
      * 개인 기록: 메모, 준비 체크리스트, 미팅 후 메모, 일정별 알림. 준 것만 바꿉니다. 가져온 일정에도 됩니다.
      * remind: null(설정 따름) | 0(없음) | 10 | 30 | 60 | 120. scope 'following'이면 같은 묶음의 뒤 회차 알림도 맞춥니다.
