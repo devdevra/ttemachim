@@ -2,6 +2,48 @@
 let seq = 0;
 const newId = p => `${p}_${Date.now().toString(36)}_${(++seq).toString(36)}`;
 
+export const REPEATS = ['daily', 'weekly', 'biweekly', 'monthly'];
+export const MAX_OCCURRENCES = 120;
+const KST = 9 * 3600e3, DAY = 864e5;
+const text = (v, max, what) => {
+  const t = String(v ?? '').trim();
+  if (t.length > max) throw new TypeError(`${what}는 ${max}자까지 적을 수 있어요.`);
+  return t;
+};
+/**
+ * 반복 회차의 시작 시각들(ms). 한국 시간 기준으로 같은 시:분에 반복합니다(한국은 서머타임이 없어 +9시간 고정).
+ * 매월 반복에서 그 날짜가 없는 달은 건너뜁니다(RFC 5545 3.3.10: 없는 날짜의 회차는 무시).
+ * until은 'YYYY-MM-DD'(그날 포함), 시작에서 1년을 넘을 수 없습니다.
+ */
+export function occurrences(startMs, repeat) {
+  if (!repeat) return [startMs];
+  const { freq, until } = repeat;
+  if (!REPEATS.includes(freq)) throw new TypeError('반복은 매일·매주·2주마다·매월 중에서 골라 주세요.');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(until ?? '')) throw new TypeError('반복이 끝나는 날을 골라 주세요.');
+  const end = Date.parse(`${until}T23:59:59+09:00`);
+  if (Number.isNaN(end) || end < startMs) throw new TypeError('끝나는 날은 시작하는 날보다 뒤여야 해요.');
+  const w = new Date(startMs + KST); // 한국 벽시계 시각을 UTC 칸에 담아 계산
+  const limit = Date.UTC(w.getUTCFullYear() + 1, w.getUTCMonth(), w.getUTCDate(), 23, 59, 59) - KST;
+  if (end > limit) throw new TypeError('반복은 1년 뒤까지만 만들 수 있어요.');
+  const out = [];
+  if (freq === 'monthly') {
+    const dom = w.getUTCDate();
+    for (let i = 0; i <= 12; i++) {
+      const y = w.getUTCFullYear(), m = w.getUTCMonth() + i;
+      const d = new Date(Date.UTC(y, m, dom, w.getUTCHours(), w.getUTCMinutes()));
+      if (d.getUTCDate() !== dom) continue; // 31일이 없는 달
+      const t = d.getTime() - KST;
+      if (t > end) break;
+      out.push(t);
+    }
+  } else {
+    const step = (freq === 'daily' ? 1 : freq === 'weekly' ? 7 : 14) * DAY;
+    for (let t = startMs; t <= end; t += step) out.push(t);
+  }
+  if (out.length > MAX_OCCURRENCES) throw new TypeError(`한 번에 ${MAX_OCCURRENCES}개까지 만들 수 있어요. 끝나는 날을 당겨 주세요.`);
+  return out;
+}
+
 export function createSchedule({ events = [], proposals = [], now = () => new Date() } = {}) {
   const state = { events: [...events], proposals: [...proposals] };
   const overlaps = (a0, a1, b0, b1) => a0 < b1 && b0 < a1;
@@ -59,42 +101,74 @@ export function createSchedule({ events = [], proposals = [], now = () => new Da
       return structuredClone(p);
     },
     /** 사용자가 화면의 '새 일정'에서 직접 넣음. 모델 도구로 노출하지 않습니다. 겹치는 일정 제목을 함께 돌려줍니다. */
-    create({ title, start, durationMinutes = 60, counterpart = null, personId = null }) {
+    create({ title, start, durationMinutes = 60, counterpart = null, personId = null, location, memo, repeat = null }) {
       const tt = String(title ?? '').trim();
       if (!tt || tt.length > 100) throw new TypeError('제목을 1~100자로 주세요.');
       const t = Date.parse(start);
       if (Number.isNaN(t)) throw new TypeError('시작 시각 형식이 올바르지 않습니다.');
       const len = Number(durationMinutes);
       if (!(Number.isInteger(len) && len >= 5 && len <= 720)) throw new TypeError('길이는 5분에서 12시간 사이로 주세요.');
-      const s = new Date(t).toISOString(), e = new Date(t + len * 60000).toISOString();
-      const conflicts = conflictsFor(s, e).map(x => x.title);
-      const event = { id: newId('evt'), title: tt, start: s, end: e, counterpart, ...(personId ? { personId } : {}), createdBy: 'user' };
-      state.events.push(event);
-      return { event: structuredClone(event), conflicts };
+      const loc = text(location, 100, '장소'), note = text(memo, 500, '메모');
+      const starts = occurrences(t, repeat);
+      const seriesId = starts.length > 1 || repeat ? newId('ser') : null;
+      const conflicts = conflictsFor(new Date(t).toISOString(), new Date(t + len * 60000).toISOString()).map(x => x.title);
+      let conflictCount = 0;
+      const made = starts.map(st => {
+        const s = new Date(st).toISOString(), e = new Date(st + len * 60000).toISOString();
+        if (conflictsFor(s, e).length) conflictCount += 1;
+        return { id: newId('evt'), title: tt, start: s, end: e, counterpart, ...(personId ? { personId } : {}), ...(loc ? { location: loc } : {}), ...(note ? { memo: note } : {}),
+          ...(seriesId ? { seriesId, repeat: { freq: repeat.freq, until: repeat.until } } : {}), createdBy: 'user' };
+      });
+      state.events.push(...made);
+      return { event: structuredClone(made[0]), conflicts, count: made.length, conflictCount };
     },
     /** 사용자가 화면에서 직접 고침(제목·시작·길이). 가져온 일정은 못 고침 */
-    update(id, { title, start, durationMinutes }) {
+    update(id, { title, start, durationMinutes, location, memo, scope = 'one' }) {
       const e = editable(id);
       const t = start === undefined ? Date.parse(e.start) : Date.parse(start);
       if (Number.isNaN(t)) throw new TypeError('시작 시각 형식이 올바르지 않습니다.');
       const len = durationMinutes === undefined ? minutesOf(e) : Number(durationMinutes);
       if (!(Number.isInteger(len) && len >= 5 && len <= 720)) throw new TypeError('길이는 5분에서 12시간 사이로 주세요.');
-      if (title !== undefined) { const tt = String(title).trim(); if (!tt || tt.length > 100) throw new TypeError('제목을 1~100자로 주세요.'); e.title = tt; }
-      e.start = new Date(t).toISOString(); e.end = new Date(t + len * 60000).toISOString();
-      e.updatedAt = now().toISOString();
+      let tt;
+      if (title !== undefined) { tt = String(title).trim(); if (!tt || tt.length > 100) throw new TypeError('제목을 1~100자로 주세요.'); }
+      const loc = location === undefined ? undefined : text(location, 100, '장소');
+      const note = memo === undefined ? undefined : text(memo, 500, '메모');
+      const put = (x, st) => {
+        if (tt !== undefined) x.title = tt;
+        x.start = new Date(st).toISOString(); x.end = new Date(st + len * 60000).toISOString();
+        if (loc !== undefined) { if (loc) x.location = loc; else delete x.location; }
+        x.updatedAt = now().toISOString();
+      };
+      // '이후 모두': 같은 묶음의 이 회차부터 뒤. 날짜는 그대로 두고 시:분·길이·제목·장소만 맞춥니다. 메모는 회차마다 따로라 이 회차만.
+      if (scope === 'following' && e.seriesId) {
+        const tod = ((t + KST) % DAY + DAY) % DAY; // 한국 시각의 하루 중 위치
+        const from = e.start;
+        for (const x of state.events) if (x.seriesId === e.seriesId && x.start >= from) { const d0 = Math.floor((Date.parse(x.start) + KST) / DAY) * DAY - KST; put(x, d0 + tod); }
+      } else put(e, t);
+      if (note !== undefined) { if (note) e.memo = note; else delete e.memo; }
+      return structuredClone(e);
+    },
+    /** 메모만 남기기. 가져온 일정에도 됩니다(메모는 때마침 안에만 있음). */
+    setMemo(id, memo) {
+      const e = state.events.find(x => x.id === id);
+      if (!e) throw new RangeError('일정을 찾을 수 없습니다.');
+      const note = text(memo, 500, '메모');
+      if (note) e.memo = note; else delete e.memo;
       return structuredClone(e);
     },
     /** 사용자가 화면에서 직접 지움. 이 일정에 걸린 옮기기·취소 제안도 닫음 */
-    remove(id) {
+    remove(id, scope = 'one') {
       const e = editable(id);
-      state.events = state.events.filter(x => x.id !== e.id);
-      for (const p of state.proposals) if (p.status === 'pending' && p.eventId === e.id) { p.status = 'declined'; p.decidedAt = now().toISOString(); }
-      return structuredClone(e);
+      const gone = scope === 'following' && e.seriesId ? state.events.filter(x => x.seriesId === e.seriesId && x.start >= e.start) : [e];
+      const ids = new Set(gone.map(x => x.id));
+      state.events = state.events.filter(x => !ids.has(x.id));
+      for (const p of state.proposals) if (p.status === 'pending' && ids.has(p.eventId)) { p.status = 'declined'; p.decidedAt = now().toISOString(); }
+      return Object.assign(structuredClone(e), gone.length > 1 ? { removed: structuredClone(gone) } : {});
     },
     /** 방금 지운 일정 되살리기(서버가 지울 때 저장한 것만 넘김) */
     restore(e) {
       if (state.events.some(x => x.id === e.id)) return structuredClone(state.events.find(x => x.id === e.id));
-      const keep = ['id', 'title', 'start', 'end', 'counterpart', 'personId', 'kind', 'dress', 'fromProposal', 'createdBy', 'updatedAt'];
+      const keep = ['id', 'title', 'start', 'end', 'counterpart', 'personId', 'kind', 'dress', 'fromProposal', 'createdBy', 'updatedAt', 'location', 'memo', 'seriesId', 'repeat'];
       const ev = Object.fromEntries(keep.filter(k => e[k] !== undefined).map(k => [k, e[k]]));
       state.events.push(ev);
       return structuredClone(ev);
@@ -134,12 +208,21 @@ export function createSchedule({ events = [], proposals = [], now = () => new Da
       state.events = state.events.filter(e => e.source?.feed !== feedId);
       for (const x of events) {
         const old = keep.get(x.extId);
-        state.events.push({ id: old?.id ?? newId('ext'), title: x.title, start: x.start, end: x.end, extId: x.extId, allDay: !!x.allDay, busy: x.busy !== false, source: { feed: feedId, name: sourceName },
+        state.events.push({ id: old?.id ?? newId('ext'), title: x.title, start: x.start, end: x.end, extId: x.extId, allDay: !!x.allDay, busy: x.busy !== false, source: { feed: feedId, name: sourceName }, ...(x.location ? { location: String(x.location).slice(0, 100) } : {}), ...(old?.memo ? { memo: old.memo } : {}),
           ...(old?.kind ? { kind: old.kind } : {}), ...(old?.dress ? { dress: old.dress } : {}), ...(old?.personId ? { personId: old.personId } : {}) });
       }
       return events.length;
     },
     removeImported(feedId) { const n = state.events.length; state.events = state.events.filter(e => e.source?.feed !== feedId); return n - state.events.length; },
+    /** 제목·사람·장소에서 찾기(메모는 찾지 않음). 다가오는 일정 먼저, 지난 일정은 최근 순 */
+    search(q, { from, to, at = now().toISOString(), max = 30 } = {}) {
+      const k = String(q ?? '').trim().toLowerCase();
+      if (!k) return [];
+      const hit = state.events.filter(e => (!from || e.end >= from) && (!to || e.start < to) && [e.title, e.counterpart, e.location].some(v => String(v ?? '').toLowerCase().includes(k)));
+      const up = hit.filter(e => e.end >= at).sort((a, b) => a.start.localeCompare(b.start));
+      const past = hit.filter(e => e.end < at).sort((a, b) => b.start.localeCompare(a.start));
+      return structuredClone([...up, ...past].slice(0, max));
+    },
     pending: () => structuredClone(state.proposals.filter(p => p.status === 'pending')),
     get(id) { const e = state.events.find(x => x.id === id); return e ? structuredClone(e) : null; },
     /** 자리 성격·격식 저장. 사용자가 화면에서 고른 값만 받습니다. null이면 추정으로 되돌림 */

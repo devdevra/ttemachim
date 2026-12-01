@@ -123,10 +123,11 @@ a.btn, .linkbtn { text-decoration: none; display: inline-flex; align-items: cent
 a.btn.primary { color: var(--on-accent) }
 .row { display: flex; gap: 8px }
 .row .primary { flex: 1 }
-.link-btn { border: 0; background: none; color: var(--accent); font: inherit; font-weight: 700; cursor: pointer; padding: 0; min-height: 32px; text-decoration: underline; text-underline-offset: 3px }
-.chip { min-height: 40px; padding: 0 14px; border-radius: 999px; border: 0; background: var(--fill); cursor: pointer; font-size: 14px; font-weight: 500; white-space: nowrap }
+.link-btn { border: 0; background: none; color: var(--accent); font: inherit; font-weight: 700; cursor: pointer; padding: 0; min-height: 32px; text-decoration: underline; text-underline-offset: 3px; position: relative }
+.link-btn::after { content: ""; position: absolute; inset: -6px -4px }
+.chip { min-height: 44px; padding: 0 14px; border-radius: 999px; border: 0; background: var(--fill); cursor: pointer; font-size: 14px; font-weight: 500; white-space: nowrap }
 .icon-btn, .me-btn { width: 44px; height: 44px; border-radius: 999px; border: 0; background: var(--fill); color: var(--fg); cursor: pointer; flex: none; display: grid; place-items: center }
-.icon-btn.sm { width: 40px; height: 40px }
+.icon-btn.sm { width: 44px; height: 44px }
 .me-btn { background: var(--soft); color: var(--accent) }
 button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible, a:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px }
 
@@ -153,11 +154,11 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .ev-prop .ev-time { color: var(--gold-ink) }
 
 /* 일정 탭 */
-.seg2 { position: relative; display: grid; grid-template-columns: 1fr 1fr; width: 116px; padding: 3px; border-radius: 12px; background: var(--fill) }
-.seg2 button { position: relative; z-index: 1; height: 38px; border: 0; background: none; font-size: 13.5px; font-weight: 700; color: var(--muted); cursor: pointer }
+.seg2 { position: relative; display: grid; grid-template-columns: 1fr 1fr 1fr; width: 150px; padding: 3px; border-radius: 12px; background: var(--fill) }
+.seg2 button { position: relative; z-index: 1; height: 44px; border: 0; background: none; font-size: 13.5px; font-weight: 700; color: var(--muted); cursor: pointer }
 .seg2 button[aria-selected="true"] { color: var(--fg) }
-.seg-thumb { position: absolute; top: 3px; bottom: 3px; left: 3px; width: calc(50% - 3px); border-radius: 10px; background: var(--surface); box-shadow: 0 1px 3px rgba(0, 0, 0, .12); transition: transform var(--t-m) var(--e-std) }
-.seg2.month .seg-thumb { transform: translateX(100%) }
+.seg-thumb { position: absolute; top: 3px; bottom: 3px; left: 3px; width: calc((100% - 6px) / 3); border-radius: 10px; background: var(--surface); box-shadow: 0 1px 3px rgba(0, 0, 0, .12); transition: transform var(--t-m) var(--e-std) }
+.seg2.week .seg-thumb { transform: translateX(100%) } .seg2.month .seg-thumb { transform: translateX(200%) }
 .cal-nav { display: flex; align-items: center; justify-content: space-between; margin: -4px 0 }
 .cal-box { overflow: hidden; transition: height var(--t-l) var(--e-std) }
 .cal-week, .cal-month { display: grid; grid-template-columns: repeat(7, 1fr) }
@@ -166,7 +167,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .cal-pill[hidden] { display: none }
 .d { position: relative; z-index: 1; border: 0; background: none; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 8px 0 9px; min-height: 68px; font-size: 12px; font-weight: 500; color: var(--muted); border-radius: 16px }
 .d b { font-size: 17px; font-weight: 700; color: var(--fg); font-variant-numeric: tabular-nums; transition: color var(--t-s) var(--e-std) }
-.d.sun b { color: var(--mark) }
+.d.sun b, .d.hol b { color: var(--mark) }
 .d[aria-selected="true"], .d[aria-selected="true"] b { color: var(--bg) }
 .d.is-today:not([aria-selected="true"]) b { color: var(--accent); text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 2px }
 .dots { display: flex; gap: 3px; height: 5px }
@@ -175,8 +176,11 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .d[aria-selected="true"] .dots i { background: var(--bg) }
 .cal-month { row-gap: 4px }
 .mh { text-align: center; font-size: 11.5px; font-weight: 700; color: var(--faint); padding: 2px 0 6px }
-.mc { border: 0; background: none; cursor: pointer; height: 46px; display: flex; flex-direction: column; align-items: center; gap: 4px; padding-top: 7px; font-size: 14px; font-weight: 700; border-radius: 12px; font-variant-numeric: tabular-nums; color: var(--fg) }
+.mc { border: 0; background: none; cursor: pointer; height: 54px; display: flex; flex-direction: column; align-items: center; gap: 2px; padding-top: 7px; font-size: 14px; font-weight: 700; border-radius: 12px; font-variant-numeric: tabular-nums; color: var(--fg) }
+.mc.sun, .mc.hol { color: var(--mark) }
 .mc.out { color: var(--faint); font-weight: 500 }
+.mc small { font-size: 9.5px; font-weight: 500; line-height: 10px; height: 10px; color: var(--faint) }
+.mc[aria-selected="true"] small { color: var(--bg); opacity: .75 }
 .mc.good { background: var(--ok-soft) } .mc.caution { background: var(--mark-soft) }
 .mc.is-today { box-shadow: inset 0 0 0 2px var(--accent) }
 .mc[aria-selected="true"] { background: var(--fg); color: var(--bg) }
@@ -286,7 +290,7 @@ body.typing .composer { padding-bottom: calc(10px + var(--safe-b)) }
 .sheet-head img { width: 56px; height: 56px; object-fit: contain }
 .sheet .small.muted { margin: 2px 0 -6px; font-weight: 700; font-size: 13px }
 .pick { display: flex; flex-wrap: wrap; gap: 8px }
-.pick button { min-height: 40px; padding: 0 14px; border-radius: 999px; border: 0; background: var(--fill); color: var(--fg); cursor: pointer; font-size: 14px; font-weight: 500 }
+.pick button { min-height: 44px; padding: 0 14px; border-radius: 999px; border: 0; background: var(--fill); color: var(--fg); cursor: pointer; font-size: 14px; font-weight: 500 }
 .pick button[aria-checked="true"] { background: var(--fg); color: var(--bg); font-weight: 700 }
 .advice { display: flex; flex-direction: column; padding: 2px 16px; border-radius: 18px; background: var(--fill) }
 .adv-row { display: grid; grid-template-columns: 52px 1fr; gap: 10px; align-items: start; padding: 13px 0; border-bottom: 1px solid var(--line) }
@@ -480,3 +484,39 @@ body.typing .chat-top .chat-sub { display: none }
 #view-chat:has(#log > :nth-child(2)) .mascot.lg { width: 84px; height: 84px }
 #view-chat:has(#log > :nth-child(2)) .chat-sub { display: none }
 body.typing #view-chat#view-chat .mascot.lg { width: 56px; height: 56px }
+
+/* 1단계: 장소·메모, 반복, 공휴일, 하루 시간표, 일정 찾기 */
+.form textarea { min-width: 0; width: 100%; padding: 12px 14px; border-radius: 14px; border: 1.5px solid var(--line); background: var(--surface); color: var(--fg); font: inherit; font-size: 16px; line-height: 1.5; resize: vertical; min-height: 76px }
+.form textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px }
+.ne-repeat { display: grid; grid-template-columns: 1fr 1fr; gap: 10px }
+.ne-repeat .field:only-child, .ne-repeat .field:has(+ [hidden]) { grid-column: 1 / -1 }
+.note.warn { background: var(--mark-soft); color: var(--fg) }
+.note[hidden] { display: none }
+.scope { border: 0; margin: 0; padding: 12px 14px; border-radius: 14px; background: var(--fill); display: flex; flex-direction: column; gap: 4px }
+.scope[hidden] { display: none }
+.scope legend { float: left; width: 100%; padding: 0 0 4px; font-weight: 700; font-size: 13px; color: var(--muted) }
+.scope .check { min-height: 44px; align-items: center; cursor: pointer }
+.scope .check input { margin: 0 }
+.mt-info { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; padding: 12px 14px; border-radius: 14px; background: var(--fill); font-size: 14.5px }
+.mt-info[hidden] { display: none }
+.mt-info dt { font-weight: 700; font-size: 13px; color: var(--muted); line-height: 1.6 }
+.mt-info dd { margin: 0; min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap }
+.dayline .tag { align-self: baseline }
+.tt { position: relative; display: grid; grid-template-columns: 44px 1fr; margin-top: 4px }
+.tt[hidden] { display: none }
+.tt-all { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; padding: 0 0 10px 44px }
+.tt-all:empty { display: none }
+.tt-axis { position: relative }
+.tt-axis span { position: absolute; right: 8px; transform: translateY(-50%); font-size: 11.5px; font-weight: 500; color: var(--faint); font-variant-numeric: tabular-nums; white-space: nowrap }
+.tt-grid { position: relative; border-top: 1px solid var(--line-soft) }
+.tt-slot { display: block; width: 100%; height: 52px; border: 0; border-bottom: 1px solid var(--line-soft); background: none; cursor: pointer; padding: 0 }
+.tt-slot:active { background: var(--fill) }
+.tt-ev { position: absolute; border: 0; border-left: 3px solid var(--accent); border-radius: 8px; background: var(--soft); color: var(--fg); font: inherit; text-align: left; padding: 4px 8px; overflow: hidden; cursor: pointer; display: flex; flex-direction: column; min-height: 24px }
+.tt-ev b { font-size: 13.5px; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.tt-ev span { font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.tt-ev.free { background: var(--fill); border-left-color: var(--faint) }
+.tt-ev.prop { background: var(--gold-soft); border-left-color: var(--gold) }
+.tt-now { position: absolute; left: -4px; right: 0; height: 0; border-top: 2px solid var(--mark); pointer-events: none; z-index: 2 }
+.tt-now::before { content: ""; position: absolute; left: -3px; top: -5px; width: 8px; height: 8px; border-radius: 50%; background: var(--mark) }
+.sr-date { padding: 14px 2px 4px; font-size: 13px; font-weight: 700; color: var(--muted); border-bottom: 0 !important }
+#search { min-height: 70dvh }

@@ -8,7 +8,8 @@ import { createSchedule } from '../src/assistant/proposals.js';
 import { chatTurn } from '../src/assistant/agent.js';
 import { createProvider } from '../src/ai/index.js';
 import { fourPillars } from '../src/engine/pillars.js';
-import { lunarToSolar, lunarMonths } from '../src/engine/lunar.js';
+import { lunarToSolar, lunarMonths, solarToLunar } from '../src/engine/lunar.js';
+import { holidayName } from '../src/content/holidays.js';
 import { natalChart } from '../src/engine/chart.js';
 import { personalToday, compatTaste } from '../src/content/today.js';
 import { meetingAdvice, dailyBriefing, birthFromProfile, KINDS, DRESSES, KIND_KO as KIND_KO_SERVER } from '../src/content/meeting.js';
@@ -206,6 +207,7 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
     calendar: ((await users.read(ctx.uid, 'calendars'))?.feeds?.length ?? 0) > 0,
     push: ((await users.read(ctx.uid, 'push'))?.subs?.length ?? 0) > 0
   });
+  const lunarOf = date => { try { const l = solarToLunar(date); return { month: l.month, day: l.day, leap: l.leap }; } catch { return null; } };
   const withAdvice = (ctx, birth, e) => { const a = meetingAdvice(birth, e, birth ? personOf(ctx, e.personId) : null); return { ...e, advice: { kindKo: a.kindKo, dressKo: a.dressKo, attitude: a.attitude, mood: a.mood, hex: a.outfit.accent?.hex ?? null } }; };
   const stateOf = (ctx, account) => {
     const t = today();
@@ -263,21 +265,32 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
         const date = new Date(t0 + i * 864e5 + 9 * 3600e3).toISOString().slice(0, 10);
         try {
           const me = birth ? personalToday(birth, date) : null;
-          days.push({ date, pillar: todayInfo(date).day, theme: me?.theme ?? null, headline: me?.headline ?? null, mark: me?.relation === 'hap' ? 'good' : me?.relation === 'chung' ? 'caution' : null });
-        } catch { days.push({ date, pillar: null, theme: null, headline: null, mark: null }); }
+          days.push({ date, pillar: todayInfo(date).day, theme: me?.theme ?? null, headline: me?.headline ?? null, mark: me?.relation === 'hap' ? 'good' : me?.relation === 'chung' ? 'caution' : null, holiday: holidayName(date), lunar: lunarOf(date) });
+        } catch { days.push({ date, pillar: null, theme: null, headline: null, mark: null, holiday: holidayName(date), lunar: lunarOf(date) }); }
       }
       const events = ctx.schedule.listEvents(new Date(t0).toISOString(), new Date(t0 + n * 864e5).toISOString()).map(e => withAdvice(ctx, birth, e));
       return [200, { from, days, events, pending: ctx.schedule.pending() }];
+    },
+    // 일정 찾기: 제목·사람·장소. 지난 1년부터 앞으로 1년까지.
+    'GET /api/events/search': async (ctx, body, res, url) => {
+      const q = (url.searchParams.get('q') ?? '').trim().slice(0, 50);
+      if (!q) return [200, { events: [] }];
+      const now = Date.now();
+      return [200, { events: ctx.schedule.search(q, { from: new Date(now - 365 * 864e5).toISOString(), to: new Date(now + 365 * 864e5).toISOString() }) }];
     },
     // 새 일정 시트: 사용자가 화면에서 직접 넣습니다(모델·MCP는 여전히 제안만).
     'POST /api/events': async (ctx, body) => {
       const person = typeof body.personId === 'string' && body.personId ? personOf(ctx, body.personId) : null;
       if (body.personId && !person) return [400, { error: '등록된 사람을 찾을 수 없어요.' }];
       try {
-        const r = ctx.schedule.create({ title: body.title, start: body.start, durationMinutes: body.durationMinutes ?? 60, counterpart: person?.name ?? null, personId: person?.id ?? null });
-        if (KINDS.includes(body.kind)) ctx.schedule.setMeta(r.event.id, { kind: body.kind }, { kinds: KINDS, dresses: DRESSES, people: [] });
+        const repeat = body.repeat && typeof body.repeat === 'object' && body.repeat.freq ? { freq: body.repeat.freq, until: body.repeat.until } : null;
+        const r = ctx.schedule.create({ title: body.title, start: body.start, durationMinutes: body.durationMinutes ?? 60, counterpart: person?.name ?? null, personId: person?.id ?? null, location: body.location, memo: body.memo, repeat });
+        if (KINDS.includes(body.kind)) {
+          const ids = r.event.seriesId ? ctx.schedule.snapshot().events.filter(e => e.seriesId === r.event.seriesId).map(e => e.id) : [r.event.id];
+          for (const id of ids) ctx.schedule.setMeta(id, { kind: body.kind }, { kinds: KINDS, dresses: DRESSES, people: [] });
+        }
         await ctx.persist();
-        return [200, { event: ctx.schedule.get(r.event.id), conflicts: r.conflicts }];
+        return [200, { event: ctx.schedule.get(r.event.id), conflicts: r.conflicts, count: r.count, conflictCount: r.conflictCount }];
       } catch (err) { return [400, { error: err instanceof TypeError ? err.message : '일정을 넣지 못했어요.' }]; }
     },
     'POST /api/chat': async (ctx, body) => {
@@ -565,11 +578,13 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
           const id = typeof body.id === 'string' ? body.id : '';
           const saved = /^[\w-]{1,80}$/.test(id) ? await store.take(`undo:${ctx.uid}:${id}`) : null;
           if (!saved) return send(404, { error: '되돌릴 수 있는 시간이 지났어요.' });
-          const event = ctx.schedule.restore(saved);
+          const { removed, ...one } = saved; // 반복 일정을 '이후 모두' 지웠으면 한꺼번에 되살립니다.
+          let event = null;
+          for (const x of removed ?? [one]) { const r = ctx.schedule.restore(x); if (x.id === one.id) event = r; }
           await ctx.persist();
-          return send(200, { event });
+          return send(200, { event, count: (removed ?? [one]).length });
         }
-        const ev = /^\/api\/events\/([\w-]+)\/(advice|meta|tarot|update|delete)$/.exec(url.pathname);
+        const ev = /^\/api\/events\/([\w-]+)\/(advice|meta|tarot|update|delete|memo)$/.exec(url.pathname);
         if (ev) {
           const event = ctx.schedule.get(ev[1]);
           if (!event) return send(404, { error: '일정을 찾을 수 없어요.' });
@@ -579,14 +594,18 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
             try { const e = ctx.schedule.setMeta(ev[1], { kind: body.kind, dress: body.dress, personId: body.personId }, { kinds: KINDS, dresses: DRESSES, people: ctx.people.map(p => p.id) }); await ctx.persist(); return send(200, meetingAdvice(birthOf(ctx.profile), e, birthOf(ctx.profile) ? personOf(ctx, e.personId) : null)); }
             catch (err) { return send(400, { error: '자리 성격이나 격식 값이 올바르지 않아요.' }); }
           }
+          if (ev[2] === 'memo' && req.method === 'POST') {
+            try { const e = ctx.schedule.setMemo(ev[1], body.memo); await ctx.persist(); return send(200, { event: e }); }
+            catch (err) { return send(400, { error: err instanceof TypeError ? err.message : '메모를 남기지 못했어요.' }); }
+          }
           // 직접 고치기·지우기: 사용자가 화면에서 누른 것만(모델은 proposeChange로 제안만)
           if ((ev[2] === 'update' || ev[2] === 'delete') && req.method === 'POST') {
             try {
-              if (ev[2] === 'update') { const e = ctx.schedule.update(ev[1], { title: body.title, start: body.start, durationMinutes: body.durationMinutes }); await ctx.persist(); return send(200, { event: e }); }
-              const e = ctx.schedule.remove(ev[1]);
+              if (ev[2] === 'update') { const e = ctx.schedule.update(ev[1], { title: body.title, start: body.start, durationMinutes: body.durationMinutes, location: body.location, memo: body.memo, scope: body.scope === 'following' ? 'following' : 'one' }); await ctx.persist(); return send(200, { event: e }); }
+              const e = ctx.schedule.remove(ev[1], body.scope === 'following' ? 'following' : 'one');
               await store.set(`undo:${ctx.uid}:${e.id}`, e, 600);
               await ctx.persist();
-              return send(200, { event: e, undo: true });
+              return send(200, { event: e, undo: true, count: e.removed?.length ?? 1 });
             } catch (err) { return send(err.code === 'imported' ? 409 : 400, { error: err.message }); }
           }
           return send(405, { error: '지원하지 않는 방식입니다.' });

@@ -77,7 +77,8 @@
       <header class="top">
         <div><p class="over" id="cal-year"></p><h1 id="cal-title">일정</h1></div>
         <div class="top-acts">
-          <div class="seg2" id="cal-seg" role="tablist" aria-label="보기"><span class="seg-thumb" aria-hidden="true"></span><button type="button" role="tab" data-mode="week" aria-selected="true">주</button><button type="button" role="tab" data-mode="month" aria-selected="false">월</button></div>
+          <button type="button" class="icon-btn" id="cal-search-btn" aria-label="일정 찾기"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg></button>
+          <div class="seg2" id="cal-seg" role="tablist" aria-label="보기"><span class="seg-thumb" aria-hidden="true"></span><button type="button" role="tab" data-mode="day" aria-selected="false">일</button><button type="button" role="tab" data-mode="week" aria-selected="true">주</button><button type="button" role="tab" data-mode="month" aria-selected="false">월</button></div>
         </div>
       </header>
       <div class="cal-nav">
@@ -92,6 +93,8 @@
       <p class="cal-legend small muted" id="cal-legend" hidden><span><i class="lg good"></i>사람과 잘 맞물리는 날</span><span><i class="lg caution"></i>일정이 바뀌기 쉬운 날</span></p>
       <div class="dayline" id="cal-dayline"></div>
       <ul class="events" id="cal-list" aria-live="polite"></ul>
+      <div class="tt" id="cal-tt" hidden></div>
+      <p class="small muted" id="cal-hol-note" hidden>임시공휴일과 선거일은 빠질 수 있어요.</p>
       <button type="button" class="fab press" id="cal-add-btn" aria-label="새 일정"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
     </section>
 
@@ -101,6 +104,7 @@
         <div><p class="eyebrow" id="mt-when"></p><h2 id="mt-title"></h2></div>
         <button type="button" class="icon-btn" id="mt-close" aria-label="닫기">✕</button>
       </div>
+      <dl class="mt-info" id="mt-info" hidden></dl>
       <p class="small muted">자리 성격</p>
       <div class="pick" role="radiogroup" aria-label="자리 성격" id="mt-kind"></div>
       <p class="small muted">격식</p>
@@ -115,8 +119,13 @@
       </div>
       <div class="note" id="mt-cta" hidden>생년월일을 넣으면 내 사주에 맞는 색과 대화 팁이 나와요. <button type="button" class="link-btn" data-go="saju">생일 넣기</button></div>
       <div class="mt-tarot"><button type="button" class="btn sm" id="mt-tarot-btn">미팅 전 타로 세 장 보기</button><div class="tarot-three" id="mt-tarot" hidden></div></div>
-      <details class="why mt-edit" id="mt-edit"><summary>일정 바꾸기</summary>
+      <details class="why mt-edit" id="mt-edit"><summary id="mt-edit-sum">일정 바꾸기</summary>
         <p class="small muted" id="mt-edit-locked" hidden></p>
+        <form class="form" id="mt-memo-form" novalidate hidden>
+          <div class="field"><label for="mt-m-memo">메모</label><textarea id="mt-m-memo" rows="3" maxlength="500" placeholder="나만 보는 메모예요."></textarea></div>
+          <button type="submit" class="btn primary">메모 저장</button>
+          <p class="status" id="mt-memo-status" role="status"></p>
+        </form>
         <form class="form" id="mt-edit-form" novalidate>
           <div class="field"><label for="mt-e-title">제목</label><input id="mt-e-title" type="text" maxlength="100" autocomplete="off"></div>
           <div class="row mt-e-when">
@@ -124,6 +133,12 @@
             <div class="field"><label for="mt-e-time">시작</label><input id="mt-e-time" type="time" step="300"></div>
             <div class="field"><label for="mt-e-len">길이</label><select id="mt-e-len"></select></div>
           </div>
+          <div class="field"><label for="mt-e-loc">장소</label><input id="mt-e-loc" type="text" maxlength="100" autocomplete="off"></div>
+          <div class="field"><label for="mt-e-memo">메모</label><textarea id="mt-e-memo" rows="3" maxlength="500" placeholder="나만 보는 메모예요."></textarea></div>
+          <fieldset class="scope" id="mt-e-scope" hidden><legend>반복 일정이에요. 어디까지 바꾸거나 지울까요?</legend>
+            <label class="check"><input type="radio" name="mt-scope" value="one" checked> 이 일정만</label>
+            <label class="check"><input type="radio" name="mt-scope" value="following"> 이 일정과 이후 모두</label>
+          </fieldset>
           <div class="row"><button type="submit" class="btn primary">바꾼 내용 저장</button><button type="button" class="btn danger-ghost" id="mt-delete">일정 지우기</button></div>
           <p class="status" id="mt-edit-status" role="status"></p>
         </form>
@@ -143,9 +158,23 @@
           <div class="field"><label for="ne-time">시작</label><input id="ne-time" type="time" step="300"></div>
           <div class="field"><label for="ne-len">길이</label><select id="ne-len"><option value="30">30분</option><option value="60" selected>1시간</option><option value="90">1시간 30분</option><option value="120">2시간</option><option value="180">3시간</option></select></div>
         </div>
+        <p class="note warn" id="ne-conflict" role="status" hidden></p>
+        <div class="row ne-repeat">
+          <div class="field"><label for="ne-repeat">반복</label><select id="ne-repeat"><option value="">반복 안 함</option><option value="daily">매일</option><option value="weekly">매주</option><option value="biweekly">2주마다</option><option value="monthly">매월</option></select></div>
+          <div class="field" id="ne-until-box" hidden><label for="ne-until">끝나는 날</label><input id="ne-until" type="date"></div>
+        </div>
+        <div class="field"><label for="ne-loc">장소</label><input id="ne-loc" type="text" maxlength="100" autocomplete="off" placeholder="예: 강남역 2번 출구 카페"></div>
+        <div class="field"><label for="ne-memo">메모</label><textarea id="ne-memo" rows="2" maxlength="500" placeholder="나만 보는 메모예요."></textarea></div>
         <p class="status" id="ne-status" role="status"></p>
         <button type="submit" class="btn primary">일정 넣기</button>
       </form>
+    </dialog>
+
+    <dialog class="sheet" id="search" aria-labelledby="sr-title">
+      <div class="sheet-head"><h2 id="sr-title">일정 찾기</h2><button type="button" class="icon-btn" id="sr-close" aria-label="닫기">✕</button></div>
+      <div class="form"><div class="field"><label for="sr-q">제목, 사람, 장소</label><input id="sr-q" type="search" maxlength="50" autocomplete="off" enterkeyhint="search" placeholder="예: 김 대표"></div></div>
+      <p class="small muted" id="sr-note" role="status">지난 1년부터 앞으로 1년까지 찾아요.</p>
+      <ul class="events" id="sr-list"></ul>
     </dialog>
 
     <div class="toast" id="toast" role="status" hidden><span id="toast-text"></span><button type="button" class="link-btn" id="toast-undo">되돌리기</button></div>

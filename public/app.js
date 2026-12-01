@@ -25,7 +25,7 @@ const later = fn => (window.requestIdleCallback ? requestIdleCallback(fn, { time
 const shown = new Set();
 
 const VIEWS = ['today', 'cal', 'chat', 'people', 'saju', 'settings'];
-const SHEETS = ['#meeting', '#new-event'];
+const SHEETS = ['#meeting', '#new-event', '#search'];
 /** 시트를 닫을 때는 아래로 내려가는 움직임을 먼저 보여 줘요(열 때보다 짧게) */
 function closeSheet(d) {
   if (!d.open || d.classList.contains('closing')) return;
@@ -130,15 +130,16 @@ const KO_LONG = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month
 const dateOf = iso => new Date(Date.parse(iso) + 9 * 3600e3).toISOString().slice(0, 10);
 const timeOf = iso => new Date(Date.parse(iso) + 9 * 3600e3).toISOString().slice(11, 16);
 const lenKo = m => (m < 60 ? `${m}분` : `${Math.floor(m / 60)}시간${m % 60 ? ` ${m % 60}분` : ''}`);
+const REPEAT_KO = { daily: '매일', weekly: '매주', biweekly: '2주마다', monthly: '매월' };
 function evRow(e) {
   const mins = Math.max(5, Math.round((Date.parse(e.end) - Date.parse(e.start)) / 60000));
   const src = e.source ? `${e.source.name}에서` : null;
   // 하루 종일·'한가함' 일정은 미팅 카드 없이 한 줄로만
   if (e.allDay || e.busy === false) return el('li', { class: 'ev', 'data-id': e.id }, el('div', { class: 'ev-plain' },
     el('span', { class: 'ev-time' }, e.allDay ? '종일' : timeOf(e.start)),
-    el('span', { class: 'ev-main' }, el('span', { class: 'ev-title' }, e.title), src ? el('span', { class: 'ev-tip' }, src) : null), el('span')));
+    el('span', { class: 'ev-main' }, el('span', { class: 'ev-title' }, e.title), src || e.location ? el('span', { class: 'ev-tip' }, [e.location, src].filter(Boolean).join(' · ')) : null), el('span')));
   const a = e.advice ?? {};
-  const tip = [a.kindKo, a.dressKo, src].filter(Boolean).join(' · ');
+  const tip = [e.location, a.kindKo, a.dressKo, e.seriesId && REPEAT_KO[e.repeat?.freq], src].filter(Boolean).join(' · ');
   const dot = el('span', { class: 'ev-dot', 'aria-hidden': 'true' }); if (a.hex) dot.style.background = a.hex; else dot.hidden = true;
   return el('li', { class: 'ev', 'data-id': e.id }, el('button', { type: 'button', class: 'ev-btn', onclick: () => openMeeting(e.id) },
     el('time', { class: 'ev-time', datetime: e.start }, timeOf(e.start), el('small', {}, lenKo(mins))),
@@ -850,11 +851,17 @@ const kstParts = iso => { const d = new Date(Date.parse(iso) + 9 * 3600e3).toISO
 function fillEdit(id) {
   const e = state.events.find(x => x.id === id);
   $('#mt-edit').open = false; $('#mt-edit-status').textContent = '';
-  $('#mt-edit').hidden = !e;
+  $('#mt-edit').hidden = !e; $('#mt-info').hidden = true;
   if (!e) return;
+  const info = [e.location && ['장소', e.location], e.seriesId && REPEAT_KO[e.repeat?.freq] && ['반복', `${REPEAT_KO[e.repeat.freq]}${e.repeat.until ? `, ${Number(e.repeat.until.slice(5, 7))}월 ${Number(e.repeat.until.slice(8, 10))}일까지` : ''}`], e.memo && ['메모', e.memo]].filter(Boolean);
+  $('#mt-info').hidden = !info.length; $('#mt-info').replaceChildren(...info.flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)]));
   const locked = !!e.source;
-  $('#mt-edit-locked').hidden = !locked; $('#mt-edit-form').hidden = locked;
-  if (locked) { $('#mt-edit-locked').textContent = `${e.source.name}에서 가져온 일정이라 그 캘린더에서 바꾸거나 지워 주세요. 다음에 가져올 때 때마침에도 반영돼요.`; return; }
+  $('#mt-edit-sum').textContent = locked ? '메모 남기기' : '일정 바꾸기';
+  $('#mt-edit-locked').hidden = !locked; $('#mt-edit-form').hidden = locked; $('#mt-memo-form').hidden = !locked;
+  $('#mt-memo-status').textContent = '';
+  if (locked) { $('#mt-m-memo').value = e.memo ?? ''; $('#mt-edit-locked').textContent = `${e.source.name}에서 가져온 일정이라 시간과 제목은 그 캘린더에서 바꾸거나 지워 주세요. 메모는 여기에 남길 수 있어요.`; return; }
+  $('#mt-e-loc').value = e.location ?? ''; $('#mt-e-memo').value = e.memo ?? '';
+  $('#mt-e-scope').hidden = !e.seriesId; $('#mt-e-scope').querySelector('[value=one]').checked = true;
   const { date, time } = kstParts(e.start);
   const len = Math.max(5, Math.round((Date.parse(e.end) - Date.parse(e.start)) / 60000));
   $('#mt-e-title').value = e.title; $('#mt-e-date').value = date; $('#mt-e-time').value = time;
@@ -867,11 +874,18 @@ $('#mt-edit-form').addEventListener('submit', async ev => {
   const date = $('#mt-e-date').value, time = $('#mt-e-time').value;
   if (!date || !time) { st.className = 'status bad'; st.textContent = '날짜와 시작 시각을 넣어 주세요.'; return; }
   try {
-    const { event } = await api(`/api/events/${encodeURIComponent(openId)}/update`, { title: $('#mt-e-title').value, start: `${date}T${time}:00+09:00`, durationMinutes: Number($('#mt-e-len').value) });
+    const { event } = await api(`/api/events/${encodeURIComponent(openId)}/update`, { title: $('#mt-e-title').value, start: `${date}T${time}:00+09:00`, durationMinutes: Number($('#mt-e-len').value), location: $('#mt-e-loc').value, memo: $('#mt-e-memo').value, scope: mtScope() });
     await refresh();
     fillMeeting(await api(`/api/events/${encodeURIComponent(openId)}/advice`)); fillEdit(openId);
     st.className = 'status good'; st.textContent = `저장했어요. ${when(event.start)} 시작이에요.`; $('#mt-edit').open = true;
   } catch (err) { st.className = 'status bad'; st.textContent = err.message; }
+});
+const mtScope = () => (!$('#mt-e-scope').hidden && $('#mt-e-scope').querySelector('[value=following]').checked ? 'following' : 'one');
+$('#mt-memo-form').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const st = $('#mt-memo-status');
+  try { await api(`/api/events/${encodeURIComponent(openId)}/memo`, { memo: $('#mt-m-memo').value }); await refresh(); fillEdit(openId); $('#mt-edit').open = true; $('#mt-memo-status').className = 'status good'; $('#mt-memo-status').textContent = '메모를 저장했어요.'; }
+  catch (err) { st.className = 'status bad'; st.textContent = err.message; }
 });
 let toastTimer = null;
 function toast(text, undo) {
@@ -882,9 +896,9 @@ function toast(text, undo) {
 $('#mt-delete').addEventListener('click', async () => {
   const id = openId;
   try {
-    const { event } = await api(`/api/events/${encodeURIComponent(id)}/delete`, {});
+    const { event, count } = await api(`/api/events/${encodeURIComponent(id)}/delete`, { scope: mtScope() });
     closeSheet($('#meeting')); await refresh();
-    toast(`'${event.title}' 일정을 지웠어요.`, async () => { await api('/api/events/restore', { id }); await refresh(); toast('일정을 되살렸어요.'); });
+    toast(count > 1 ? `'${event.title}' 일정 ${count}개를 지웠어요.` : `'${event.title}' 일정을 지웠어요.`, async () => { await api('/api/events/restore', { id }); await refresh(); toast(count > 1 ? `일정 ${count}개를 되살렸어요.` : '일정을 되살렸어요.'); });
   } catch (err) { $('#mt-edit-status').className = 'status bad'; $('#mt-edit-status').textContent = err.message; }
 });
 
@@ -997,9 +1011,9 @@ const dowOf = date => new Date(`${date}T00:00:00Z`).getUTCDay();
 const WD = ['일', '월', '화', '수', '목', '금', '토'];
 const MARK_KO = { good: '사람과 잘 맞물리는 날', caution: '일정이 바뀌기 쉬운 날' };
 const cal = { mode: 'week', sel: null };
-try { if (localStorage.getItem('ttemachim:cal-mode') === 'month') cal.mode = 'month'; } catch {}
+try { const m = localStorage.getItem('ttemachim:cal-mode'); if (m === 'month' || m === 'day') cal.mode = m; } catch {}
 const calRange = () => {
-  if (cal.mode === 'week') return { from: addDays(cal.sel, -dowOf(cal.sel)), days: 7 };
+  if (cal.mode !== 'month') return { from: addDays(cal.sel, -dowOf(cal.sel)), days: 7 };
   const first = `${cal.sel.slice(0, 8)}01`;
   return { from: addDays(first, -dowOf(first)), days: 42 };
 };
@@ -1014,7 +1028,7 @@ let calSeq = 0;
 async function renderCal(fresh) {
   cal.sel ??= state.today.date;
   const seq = ++calSeq, today = state.today.date;
-  $('#cal-seg').classList.toggle('month', cal.mode === 'month');
+  for (const m of ['week', 'month']) $('#cal-seg').classList.toggle(m, cal.mode === m);
   $('#cal-seg').querySelectorAll('button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.mode === cal.mode)));
   $('#cal-year').textContent = `${cal.sel.slice(0, 4)}년`;
   $('#cal-title').textContent = `${Number(cal.sel.slice(5, 7))}월`;
@@ -1023,12 +1037,12 @@ async function renderCal(fresh) {
   const byDate = new Map(data.days.map(d => [d.date, d]));
   const pick = date => { cal.sel = date; renderCal(true); };
   const week = $('#cal-week'), month = $('#cal-month');
-  if (cal.mode === 'week') {
+  if (cal.mode !== 'month') {
     let pill = week.querySelector('.cal-pill');
     const cells = data.days.map(d => {
       const n = eventsOn(data, d.date).filter(e => !e.allDay).length + pendingOn(data, d.date).length;
       const dots = el('span', { class: 'dots', 'aria-hidden': 'true' }); if (d.mark) dots.append(el('i', { class: d.mark })); for (let i = 0; i < Math.min(n, 3); i++) dots.append(el('i'));
-      return el('button', { type: 'button', role: 'option', class: `d${dowOf(d.date) === 0 ? ' sun' : ''}${d.date === today ? ' is-today' : ''}`, 'aria-selected': String(d.date === cal.sel), 'aria-label': `${Number(d.date.slice(5, 7))}월 ${Number(d.date.slice(8))}일 ${WD[dowOf(d.date)]}요일, 일정 ${n}개${d.mark ? `, ${MARK_KO[d.mark]}` : ''}`, onclick: () => pick(d.date) }, WD[dowOf(d.date)], el('b', {}, String(Number(d.date.slice(8)))), dots);
+      return el('button', { type: 'button', role: 'option', class: `d${dowOf(d.date) === 0 ? ' sun' : ''}${d.holiday ? ' hol' : ''}${d.date === today ? ' is-today' : ''}`, 'aria-selected': String(d.date === cal.sel), 'aria-label': `${Number(d.date.slice(5, 7))}월 ${Number(d.date.slice(8))}일 ${WD[dowOf(d.date)]}요일${d.holiday ? `, ${d.holiday}` : ''}, 일정 ${n}개${d.mark ? `, ${MARK_KO[d.mark]}` : ''}`, onclick: () => pick(d.date) }, WD[dowOf(d.date)], el('b', {}, String(Number(d.date.slice(8)))), dots);
     });
     if (!pill) { pill = el('span', { class: 'cal-pill', 'aria-hidden': 'true' }); }
     week.replaceChildren(pill, ...cells);
@@ -1037,21 +1051,53 @@ async function renderCal(fresh) {
     const m = cal.sel.slice(0, 7);
     month.replaceChildren(...WD.map(w => el('span', { class: 'mh', 'aria-hidden': 'true' }, w)), ...data.days.map(d => {
       const has = eventsOn(data, d.date).length + pendingOn(data, d.date).length > 0;
-      return el('button', { type: 'button', class: `mc${d.date.slice(0, 7) !== m ? ' out' : ''}${d.mark ? ` ${d.mark}` : ''}${d.date === today ? ' is-today' : ''}`, 'aria-selected': String(d.date === cal.sel), 'aria-label': `${Number(d.date.slice(5, 7))}월 ${Number(d.date.slice(8))}일${has ? ', 일정 있음' : ''}${d.mark ? `, ${MARK_KO[d.mark]}` : ''}`, onclick: () => pick(d.date) }, String(Number(d.date.slice(8))), has ? el('i') : null);
+      const lu = d.lunar && (d.lunar.day === 1 || d.lunar.day === 15) ? `${d.lunar.month}.${d.lunar.day}` : '';
+      return el('button', { type: 'button', class: `mc${dowOf(d.date) === 0 ? ' sun' : ''}${d.holiday ? ' hol' : ''}${d.date.slice(0, 7) !== m ? ' out' : ''}${d.mark ? ` ${d.mark}` : ''}${d.date === today ? ' is-today' : ''}`, 'aria-selected': String(d.date === cal.sel), 'aria-label': `${Number(d.date.slice(5, 7))}월 ${Number(d.date.slice(8))}일${d.holiday ? `, ${d.holiday}` : ''}${lu ? `, ${lunarKo(d.lunar)}` : ''}${has ? ', 일정 있음' : ''}${d.mark ? `, ${MARK_KO[d.mark]}` : ''}`, onclick: () => pick(d.date) }, String(Number(d.date.slice(8))), el('small', { 'aria-hidden': 'true' }, lu), has ? el('i') : null);
     }));
   }
-  week.hidden = cal.mode !== 'week'; month.hidden = cal.mode !== 'month';
+  week.hidden = cal.mode === 'month'; month.hidden = cal.mode !== 'month';
   $('#cal-legend').hidden = !state.profile;
   const d = byDate.get(cal.sel);
-  $('#cal-dayline').replaceChildren(el('b', {}, KO_LONG.format(new Date(`${cal.sel}T12:00:00+09:00`))), el('span', { class: 'muted' }, [d?.pillar && `일진 ${d.pillar}`, d?.theme && `${d.theme}의 날`, d?.mark && MARK_KO[d.mark]].filter(Boolean).join(' · ')));
+  $('#cal-hol-note').hidden = !data.days.some(x => x.holiday);
+  $('#cal-dayline').replaceChildren(el('b', {}, KO_LONG.format(new Date(`${cal.sel}T12:00:00+09:00`))), d?.holiday ? el('span', { class: 'tag warn' }, d.holiday) : null, el('span', { class: 'muted' }, [d?.lunar && lunarKo(d.lunar), d?.pillar && `일진 ${d.pillar}`, d?.theme && `${d.theme}의 날`, d?.mark && MARK_KO[d.mark]].filter(Boolean).join(' · ')));
   const rows = [...eventsOn(data, cal.sel).map(e => evRow(e)), ...pendingOn(data, cal.sel).map(p => el('li', { class: 'ev ev-prop' }, el('button', { type: 'button', class: 'ev-btn', 'data-go': 'chat' },
     el('span', { class: 'ev-time' }, timeOf(p.options[0].start), el('small', {}, lenKo(p.durationMinutes))),
     el('span', { class: 'ev-main' }, el('span', { class: 'ev-title' }, p.title), el('span', { class: 'ev-tip' }, '마침이 제안 · 눌러서 고르기')),
     el('span', { class: 'tag gold' }, '승인 대기'))))];
   const list = $('#cal-list');
+  list.hidden = cal.mode === 'day'; $('#cal-tt').hidden = cal.mode !== 'day';
+  if (cal.mode === 'day') { renderTimetable(data, fresh); return; }
   list.classList.toggle('fresh', !!fresh);
   list.replaceChildren(...(rows.length ? rows : [el('li', { class: 'ev-empty' }, '이날은 일정이 없어요. ', el('button', { type: 'button', class: 'link-btn', onclick: () => openNewEvent(cal.sel) }, '일정 넣기'))]));
   if (cal.flash) { const n = list.querySelector(`[data-id="${cal.flash}"]`); if (n) { n.classList.add('ev-new'); cal.flash = null; } }
+}
+const lunarKo = l => `음력 ${l.leap ? '윤' : ''}${l.month}월 ${l.day}일`;
+// 하루 시간표: 한 시간 52px. 겹치는 일정은 나란히, 빈 칸을 누르면 그 시각으로 새 일정.
+const TT_H = 52;
+function renderTimetable(data, fresh) {
+  const date = cal.sel, day0 = Date.parse(`${date}T00:00:00+09:00`), box = $('#cal-tt');
+  const evs = eventsOn(data, date);
+  const all = el('div', { class: 'tt-all' }, ...evs.filter(e => e.allDay).map(e => el('span', { class: 'tag' }, e.title)));
+  const axis = el('div', { class: 'tt-axis' }, ...Array.from({ length: 23 }, (_, i) => { const n = el('span', {}, `${i + 1}시`); n.style.top = `${(i + 1) * TT_H}px`; return n; }));
+  const grid = el('div', { class: 'tt-grid' }, ...Array.from({ length: 24 }, (_, h) => el('button', { type: 'button', class: 'tt-slot', 'aria-label': `${h}시에 새 일정 넣기`, onclick: () => openNewEvent(date, `${String(h).padStart(2, '0')}:00`) })));
+  const items = [...evs.filter(e => !e.allDay).map(e => ({ s: Date.parse(e.start), e: Date.parse(e.end), title: e.title, sub: e.location, cls: e.busy === false ? ' free' : '', id: e.id, open: e.busy === false ? null : () => openMeeting(e.id) })),
+    ...pendingOn(data, date).map(p => ({ s: Date.parse(p.options[0].start), e: Date.parse(p.options[0].start) + p.durationMinutes * 60e3, title: p.title, sub: '승인 대기', cls: ' prop', open: () => go('chat') }))]
+    .map(x => ({ ...x, a: Math.max(0, (x.s - day0) / 60e3), b: Math.min(1440, (x.e - day0) / 60e3) })).filter(x => x.b > x.a).sort((x, y) => x.a - y.a || y.b - x.b);
+  // 겹치는 묶음마다 칸을 나눠요
+  let group = [], end = -1; const flush = () => { const cols = []; for (const x of group) { let c = cols.findIndex(t => t <= x.a); if (c < 0) c = cols.length; cols[c] = x.b; x.col = c; } for (const x of group) x.cols = cols.length; group = []; };
+  for (const x of items) { if (group.length && x.a >= end) flush(); group.push(x); end = Math.max(end, x.b); } flush();
+  for (const x of items) {
+    const h = Math.max(24, (x.b - x.a) / 60 * TT_H - 2);
+    const n = el(x.open ? 'button' : 'div', { class: `tt-ev${x.cls}`, ...(x.open ? { type: 'button', onclick: x.open } : {}), ...(x.id ? { 'data-id': x.id } : {}), 'aria-label': `${timeOf(new Date(x.s).toISOString())} ${x.title}` }, el('b', {}, x.title), h >= 40 ? el('span', {}, [`${timeOf(new Date(x.s).toISOString())}`, x.sub].filter(Boolean).join(' · ')) : null);
+    n.style.top = `${x.a / 60 * TT_H + 1}px`; n.style.height = `${h}px`;
+    n.style.left = `calc(${x.col / x.cols * 100}% + 2px)`; n.style.width = `calc(${100 / x.cols}% - 4px)`;
+    grid.append(n);
+  }
+  const nowMin = (Date.now() - day0) / 60e3;
+  if (date === state.today.date && nowMin >= 0 && nowMin < 1440) { const n = el('div', { class: 'tt-now', 'aria-hidden': 'true' }); n.style.top = `${nowMin / 60 * TT_H}px`; grid.append(n); }
+  box.replaceChildren(all, axis, grid);
+  if (cal.flash) { const n = grid.querySelector(`[data-id="${cal.flash}"]`); if (n) { n.scrollIntoView({ block: 'center' }); cal.flash = null; return; } }
+  if (fresh !== false || !box.dataset.seen) { box.dataset.seen = '1'; const focus = date === state.today.date ? nowMin - 60 : (items[0]?.a ?? 480) - 30; const top = box.getBoundingClientRect().top + window.scrollY; const max = top + Math.max(0, focus) / 60 * TT_H - 220; if (focus > 240) window.scrollTo({ top: max }); }
 }
 /** 주 ↔ 월: 달력 칸 높이가 부드럽게 늘었다 줄어요 */
 async function setCalMode(mode) {
@@ -1060,13 +1106,14 @@ async function setCalMode(mode) {
   cal.mode = mode; try { localStorage.setItem('ttemachim:cal-mode', mode); } catch {}
   box.style.height = `${h0}px`;
   await renderCal(false);
-  const h1 = (mode === 'week' ? $('#cal-week') : $('#cal-month')).scrollHeight;
+  const h1 = (mode === 'month' ? $('#cal-month') : $('#cal-week')).scrollHeight;
   requestAnimationFrame(() => { box.style.height = `${h1}px`; });
   setTimeout(() => { box.style.height = ''; }, 340);
 }
 $('#cal-seg').addEventListener('click', e => { const b = e.target.closest('[data-mode]'); if (b) setCalMode(b.dataset.mode); });
 const calStep = dir => {
-  if (cal.mode === 'week') cal.sel = addDays(cal.sel, 7 * dir);
+  if (cal.mode === 'day') cal.sel = addDays(cal.sel, dir);
+  else if (cal.mode === 'week') cal.sel = addDays(cal.sel, 7 * dir);
   else { const [y, m] = cal.sel.split('-').map(Number); const d = new Date(Date.UTC(y, m - 1 + dir, 1)).toISOString().slice(0, 10); cal.sel = d.slice(0, 7) === state.today.date.slice(0, 7) ? state.today.date : d; }
   renderCal(true);
 };
@@ -1080,19 +1127,41 @@ let neKind = null;
 function paintNeKind() {
   $('#ne-kind').replaceChildren(...Object.entries(KIND_KO).map(([v, label]) => el('button', { type: 'button', role: 'radio', 'aria-checked': String(v === neKind), onclick: () => { neKind = v === neKind ? null : v; paintNeKind(); loadSlots(); } }, label)));
 }
-function openNewEvent(date) {
+function openNewEvent(date, time) {
   const today = state.today.date, d = date && date >= today ? date : today;
   $('#ne-form').reset(); neKind = null; paintNeKind();
   $('#ne-status').textContent = ''; $('#ne-slots-box').hidden = true;
   $('#ne-date').value = d; $('#ne-date').min = addDays(today, -1);
   const h = Number(timeOf(new Date().toISOString()).slice(0, 2));
-  $('#ne-time').value = d === today && h < 22 ? `${String(h + 1).padStart(2, '0')}:00` : '10:00';
+  $('#ne-time').value = time ?? (d === today && h < 22 ? `${String(h + 1).padStart(2, '0')}:00` : '10:00');
+  $('#ne-until-box').hidden = true; neConflict();
   const people = state.people ?? [];
   $('#ne-person-box').hidden = !people.length;
   $('#ne-person').replaceChildren(el('option', { value: '' }, '선택 안 함'), ...people.map(p => el('option', { value: p.id }, p.name)));
   $('#new-event').showModal();
   history.pushState({ view: current, sheet: true }, '', location.href);
 }
+/** 넣기 전에 겹치는 일정을 미리 알려 줘요(막지는 않아요). 반복 일정은 첫 회만 봐요. */
+function neConflict() {
+  const date = $('#ne-date').value, time = $('#ne-time').value, box = $('#ne-conflict');
+  const a = Date.parse(`${date}T${time}:00+09:00`), b = a + Number($('#ne-len').value) * 60e3;
+  const hit = Number.isFinite(a) ? (state.events ?? []).filter(e => !e.allDay && e.busy !== false && Date.parse(e.start) < b && Date.parse(e.end) > a) : [];
+  box.hidden = !hit.length;
+  if (hit.length) box.textContent = `이 시간에 '${hit[0].title}'${hit.length > 1 ? ` 외 ${hit.length - 1}개` : ''} 일정이 있어요. 그대로 넣을 수도 있어요.`;
+}
+for (const q of ['#ne-date', '#ne-time', '#ne-len']) { $(q).addEventListener('change', neConflict); $(q).addEventListener('input', neConflict); }
+const UNTIL_MAX = 366;
+function neRepeat() {
+  const on = !!$('#ne-repeat').value, date = $('#ne-date').value || state.today.date;
+  $('#ne-until-box').hidden = !on;
+  if (!on) return;
+  const [y, m, dd] = date.split('-').map(Number);
+  const def = new Date(Date.UTC(y, m - 1 + 3, dd)).toISOString().slice(0, 10);
+  $('#ne-until').min = date; $('#ne-until').max = addDays(date, UNTIL_MAX - 1);
+  if (!$('#ne-until').value || $('#ne-until').value < date || $('#ne-until').value > $('#ne-until').max) $('#ne-until').value = def;
+}
+$('#ne-repeat').addEventListener('change', neRepeat);
+$('#ne-date').addEventListener('change', neRepeat);
 let slotSeq = 0;
 async function loadSlots() {
   const id = $('#ne-person').value, box = $('#ne-slots-box'), seq = ++slotSeq;
@@ -1104,7 +1173,7 @@ async function loadSlots() {
     const top = r.options.slice(0, 3);
     if (!top.length) { $('#ne-slots-note').textContent = '10일 안에 빈 시간이 없어요. 아래에서 직접 골라 주세요.'; return; }
     const use = (o, btn) => {
-      $('#ne-date').value = dateOf(o.start); $('#ne-time').value = timeOf(o.start);
+      $('#ne-date').value = dateOf(o.start); $('#ne-time').value = timeOf(o.start); neConflict(); neRepeat();
       $('#ne-slots').querySelectorAll('button').forEach(b => b.setAttribute('aria-checked', String(b === btn)));
       $('#ne-slots-note').textContent = o.reason || '두 분 모두 무난한 시간이에요.';
     };
@@ -1125,16 +1194,43 @@ $('#ne-form').addEventListener('submit', async ev => {
   if (!date || !time) { st.textContent = '날짜와 시작 시각을 넣어 주세요.'; return; }
   const btn = ev.submitter ?? $('#ne-form button[type=submit]'); btn.disabled = true;
   try {
-    const r = await api('/api/events', { title, start: `${date}T${time}:00+09:00`, durationMinutes: Number($('#ne-len').value), ...($('#ne-person').value ? { personId: $('#ne-person').value } : {}), ...(neKind ? { kind: neKind } : {}) });
+    const r = await api('/api/events', { title, start: `${date}T${time}:00+09:00`, durationMinutes: Number($('#ne-len').value), ...($('#ne-person').value ? { personId: $('#ne-person').value } : {}), ...(neKind ? { kind: neKind } : {}),
+      location: $('#ne-loc').value, memo: $('#ne-memo').value, ...($('#ne-repeat').value ? { repeat: { freq: $('#ne-repeat').value, until: $('#ne-until').value } } : {}) });
     closeSheet($('#new-event'));
     cal.sel = dateOf(r.event.start); cal.flash = r.event.id;
     await refresh();
     if (current !== 'cal') go('cal'); else await renderCal(false);
     mascot.react('approved');
-    toast(r.conflicts.length ? `넣었어요. '${r.conflicts[0]}' 일정과 시간이 겹쳐요.` : `${when(r.event.start)}에 넣었어요.`);
+    toast(r.count > 1 ? `${REPEAT_KO[r.event.repeat?.freq] ?? '반복'} ${r.count}번 넣었어요.${r.conflictCount ? ` 그중 ${r.conflictCount}번은 다른 일정과 겹쳐요.` : ''}` : r.conflicts.length ? `넣었어요. '${r.conflicts[0]}' 일정과 시간이 겹쳐요.` : `${when(r.event.start)}에 넣었어요.`);
   } catch (err) { st.textContent = err.message; }
   finally { btn.disabled = false; }
 });
+
+// ───── 일정 찾기 ─────
+let srSeq = 0, srTimer = null;
+async function runSearch() {
+  const q = $('#sr-q').value.trim(), seq = ++srSeq, list = $('#sr-list'), note = $('#sr-note');
+  if (!q) { list.replaceChildren(); note.textContent = '지난 1년부터 앞으로 1년까지 찾아요.'; return; }
+  try {
+    const { events } = await api(`/api/events/search?q=${encodeURIComponent(q)}`);
+    if (seq !== srSeq) return;
+    note.textContent = events.length ? `${events.length}개를 찾았어요.` : `'${q}'${iga(q) === '이' ? '으로' : '로'} 찾은 일정이 없어요.`;
+    const rows = []; let last = null;
+    for (const e of events) {
+      const d = dateOf(e.start);
+      if (d !== last) { rows.push(el('li', { class: 'sr-date' }, `${d.slice(0, 4)}년 ${KO.format(new Date(e.start))}`)); last = d; }
+      rows.push(el('li', { class: 'ev' }, el('button', { type: 'button', class: 'ev-btn', onclick: () => { closeSheet($('#search')); cal.sel = d; cal.flash = e.id; setTimeout(() => { if (current !== 'cal') go('cal'); else renderCal(true); }, 200); } },
+        el('span', { class: 'ev-time' }, e.allDay ? '종일' : timeOf(e.start)),
+        el('span', { class: 'ev-main' }, el('span', { class: 'ev-title' }, e.title), el('span', { class: 'ev-tip' }, [e.counterpart, e.location, e.source?.name].filter(Boolean).join(' · ') || ' ')),
+        el('span', { class: 'ev-end' }, chev()))));
+    }
+    list.replaceChildren(...rows);
+  } catch (err) { if (seq === srSeq) note.textContent = err.message; }
+}
+$('#cal-search-btn').addEventListener('click', () => { $('#sr-q').value = ''; runSearch(); $('#search').showModal(); history.pushState({ view: current, sheet: true }, '', location.href); $('#sr-q').focus(); });
+$('#sr-q').addEventListener('input', () => { clearTimeout(srTimer); srTimer = setTimeout(runSearch, 250); });
+$('#sr-close').addEventListener('click', () => closeSheet($('#search')));
+$('#search').addEventListener('close', () => { if (history.state?.sheet) history.back(); });
 
 document.addEventListener('click', e => { const g = e.target.closest('[data-go]'); if (g) go(g.dataset.go); const s = e.target.closest('[data-say]'); if (s) say(s.dataset.say); const c = e.target.closest('[data-card]'); if (c) goCard(c.dataset.card); });
 $('#settings-back').addEventListener('click', () => go('today'));
