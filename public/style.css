@@ -461,3 +461,22 @@ details[open] > summary .chev { transform: rotate(90deg) }
 
 /* 아래에 보이는 항목이 없는 묶음 제목은 숨긴다 */
 .group-t:not(:has(~ .card:not([hidden]))) { display: none }
+
+/* 대화: 마침이를 가운데 위에 크게 두고, 가만히 있을 때도 살짝 떠 있게 한다 */
+.chat-top { position: relative; flex-direction: column; align-items: center; justify-content: flex-start; gap: 0; padding-bottom: 12px; text-align: center }
+.chat-top .me-btn { position: absolute; right: 20px; top: calc(10px + env(safe-area-inset-top, 0px)) }
+.chat-top #provider-chip { position: absolute; left: 20px; top: calc(18px + env(safe-area-inset-top, 0px)) }
+.chat-top .name { margin-top: 2px; font-size: 17px }
+.mascot.lg { width: 112px; height: 112px; border-radius: 28px; animation: mc-float 3.6s ease-in-out infinite; transition: width var(--t-m, 250ms) var(--e-std, ease), height var(--t-m, 250ms) var(--e-std, ease) }
+.mascot.lg::after { content: ""; position: absolute; left: 26%; right: 26%; bottom: -3px; height: 7px; border-radius: 50%; background: rgba(20, 24, 40, .16); filter: blur(3px); animation: mc-shadow 3.6s ease-in-out infinite; pointer-events: none }
+@keyframes mc-float { 0%, 100% { transform: translateY(0) } 50% { transform: translateY(-6px) } }
+@keyframes mc-shadow { 0%, 100% { transform: translateY(0) scaleX(1); opacity: 1 } 50% { transform: translateY(6px) scaleX(.78); opacity: .55 } }
+/* 글자판이 올라오면 대화가 가리지 않게 작게 줄인다 */
+body.typing .mascot.lg { width: 56px; height: 56px }
+body.typing .chat-top .chat-sub { display: none }
+@media (max-height: 620px) { .mascot.lg { width: 84px; height: 84px } }
+@media (prefers-reduced-motion: reduce) { .mascot.lg, .mascot.lg::after { animation: none } }
+/* 대화가 시작되면 내용이 더 보이게 조금 줄인다 */
+#view-chat:has(#log > :nth-child(2)) .mascot.lg { width: 84px; height: 84px }
+#view-chat:has(#log > :nth-child(2)) .chat-sub { display: none }
+body.typing #view-chat#view-chat .mascot.lg { width: 56px; height: 56px }
