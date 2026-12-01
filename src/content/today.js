@@ -63,6 +63,7 @@ export function personalToday(birth, date) {
     sub,
     theme: t.theme,
     mood,
+    relation: rel,
     color: { element: color, elementKo: ELEMENT_KO[color], hex: TIE_HEX[color], ...OUTFIT[color] },
     why: {
       dayPillar: day.ko, dayHanja: day.hanja,

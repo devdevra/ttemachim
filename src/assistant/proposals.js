@@ -58,6 +58,20 @@ export function createSchedule({ events = [], proposals = [], now = () => new Da
       state.proposals.push(p);
       return structuredClone(p);
     },
+    /** 사용자가 화면의 '새 일정'에서 직접 넣음. 모델 도구로 노출하지 않습니다. 겹치는 일정 제목을 함께 돌려줍니다. */
+    create({ title, start, durationMinutes = 60, counterpart = null, personId = null }) {
+      const tt = String(title ?? '').trim();
+      if (!tt || tt.length > 100) throw new TypeError('제목을 1~100자로 주세요.');
+      const t = Date.parse(start);
+      if (Number.isNaN(t)) throw new TypeError('시작 시각 형식이 올바르지 않습니다.');
+      const len = Number(durationMinutes);
+      if (!(Number.isInteger(len) && len >= 5 && len <= 720)) throw new TypeError('길이는 5분에서 12시간 사이로 주세요.');
+      const s = new Date(t).toISOString(), e = new Date(t + len * 60000).toISOString();
+      const conflicts = conflictsFor(s, e).map(x => x.title);
+      const event = { id: newId('evt'), title: tt, start: s, end: e, counterpart, ...(personId ? { personId } : {}), createdBy: 'user' };
+      state.events.push(event);
+      return { event: structuredClone(event), conflicts };
+    },
     /** 사용자가 화면에서 직접 고침(제목·시작·길이). 가져온 일정은 못 고침 */
     update(id, { title, start, durationMinutes }) {
       const e = editable(id);
@@ -80,7 +94,7 @@ export function createSchedule({ events = [], proposals = [], now = () => new Da
     /** 방금 지운 일정 되살리기(서버가 지울 때 저장한 것만 넘김) */
     restore(e) {
       if (state.events.some(x => x.id === e.id)) return structuredClone(state.events.find(x => x.id === e.id));
-      const keep = ['id', 'title', 'start', 'end', 'counterpart', 'personId', 'kind', 'dress', 'fromProposal', 'updatedAt'];
+      const keep = ['id', 'title', 'start', 'end', 'counterpart', 'personId', 'kind', 'dress', 'fromProposal', 'createdBy', 'updatedAt'];
       const ev = Object.fromEntries(keep.filter(k => e[k] !== undefined).map(k => [k, e[k]]));
       state.events.push(ev);
       return structuredClone(ev);

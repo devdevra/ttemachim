@@ -206,12 +206,13 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
     calendar: ((await users.read(ctx.uid, 'calendars'))?.feeds?.length ?? 0) > 0,
     push: ((await users.read(ctx.uid, 'push'))?.subs?.length ?? 0) > 0
   });
+  const withAdvice = (ctx, birth, e) => { const a = meetingAdvice(birth, e, birth ? personOf(ctx, e.personId) : null); return { ...e, advice: { kindKo: a.kindKo, dressKo: a.dressKo, attitude: a.attitude, mood: a.mood, hex: a.outfit.accent?.hex ?? null } }; };
   const stateOf = (ctx, account) => {
     const t = today();
     const birth = birthOf(ctx.profile);
     const from = `${t}T00:00:00+09:00`, to = new Date(Date.parse(from) + 14 * 864e5).toISOString();
     return {
-      today: todayInfo(t), events: ctx.schedule.listEvents(from, to).map(e => { const a = meetingAdvice(birth, e, birth ? personOf(ctx, e.personId) : null); return { ...e, advice: { kindKo: a.kindKo, dressKo: a.dressKo, attitude: a.attitude, mood: a.mood, hex: a.outfit.accent?.hex ?? null } }; }), pending: ctx.schedule.pending(), provider: publicProvider(), login: !!auth, mcp: mcpInfo(),
+      today: todayInfo(t), events: ctx.schedule.listEvents(from, to).map(e => withAdvice(ctx, birth, e)), pending: ctx.schedule.pending(), provider: publicProvider(), login: !!auth, mcp: mcpInfo(),
       account: { name: account?.name ?? null, provider: account?.provider ?? 'local', canDelete: !!auth },
       profile: birth ? { date: birth.date, time: birth.time ?? null, gender: birth.gender ?? null, dayRollover: birth.dayRollover, calendar: ctx.profile?.calendar ?? 'solar', lunar: ctx.profile?.lunar ?? null } : null,
       personal: birth ? personalToday(birth, t) : null,
@@ -250,6 +251,35 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
     'POST /api/calendars/file': (ctx, body) => calCall(() => calendars.addFile(ctx, { text: body.text, name: body.name, consent: body.consent })),
     'POST /api/calendars/sync-stale': ctx => calCall(() => calendars.syncStale(ctx)),
     'GET /api/state': async ctx => [200, { ...stateOf(ctx, await users.get(ctx.uid)), setup: await setupOf(ctx) }],
+    // 일정 탭: 날짜 범위의 일정과 날마다의 일진. 좋은 날·주의 날 표시는 '오늘의 결'과 같은 규칙(내 일지와 합이면 good, 충이면 caution)입니다.
+    'GET /api/calendar': async (ctx, body, res, url) => {
+      const from = url.searchParams.get('from') ?? today();
+      const t0 = /^\d{4}-\d{2}-\d{2}$/.test(from) ? Date.parse(`${from}T00:00:00+09:00`) : NaN;
+      if (Number.isNaN(t0)) return [400, { error: '날짜를 YYYY-MM-DD로 주세요.' }];
+      const n = Math.min(62, Math.max(1, Math.trunc(Number(url.searchParams.get('days'))) || 7));
+      const birth = birthOf(ctx.profile);
+      const days = [];
+      for (let i = 0; i < n; i++) {
+        const date = new Date(t0 + i * 864e5 + 9 * 3600e3).toISOString().slice(0, 10);
+        try {
+          const me = birth ? personalToday(birth, date) : null;
+          days.push({ date, pillar: todayInfo(date).day, theme: me?.theme ?? null, headline: me?.headline ?? null, mark: me?.relation === 'hap' ? 'good' : me?.relation === 'chung' ? 'caution' : null });
+        } catch { days.push({ date, pillar: null, theme: null, headline: null, mark: null }); }
+      }
+      const events = ctx.schedule.listEvents(new Date(t0).toISOString(), new Date(t0 + n * 864e5).toISOString()).map(e => withAdvice(ctx, birth, e));
+      return [200, { from, days, events, pending: ctx.schedule.pending() }];
+    },
+    // 새 일정 시트: 사용자가 화면에서 직접 넣습니다(모델·MCP는 여전히 제안만).
+    'POST /api/events': async (ctx, body) => {
+      const person = typeof body.personId === 'string' && body.personId ? personOf(ctx, body.personId) : null;
+      if (body.personId && !person) return [400, { error: '등록된 사람을 찾을 수 없어요.' }];
+      try {
+        const r = ctx.schedule.create({ title: body.title, start: body.start, durationMinutes: body.durationMinutes ?? 60, counterpart: person?.name ?? null, personId: person?.id ?? null });
+        if (KINDS.includes(body.kind)) ctx.schedule.setMeta(r.event.id, { kind: body.kind }, { kinds: KINDS, dresses: DRESSES, people: [] });
+        await ctx.persist();
+        return [200, { event: ctx.schedule.get(r.event.id), conflicts: r.conflicts }];
+      } catch (err) { return [400, { error: err instanceof TypeError ? err.message : '일정을 넣지 못했어요.' }]; }
+    },
     'POST /api/chat': async (ctx, body) => {
       const text = typeof body.text === 'string' ? body.text.trim() : '';
       if (!text || text.length > 2000) return [400, { error: '보낼 말을 2,000자 안으로 적어 주세요.' }];
