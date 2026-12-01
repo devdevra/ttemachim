@@ -6,6 +6,10 @@
       "destination": "/api/index"
     },
     {
+      "source": "/s/:token",
+      "destination": "/api/index"
+    },
+    {
       "source": "/mcp",
       "destination": "/api/index"
     },
