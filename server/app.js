@@ -25,6 +25,7 @@ import { createBilling, billingMode } from './billing.js';
 import { createCalendars } from './calendars.js';
 import { createPush, PushError } from './push.js';
 import { createExport, ExportError } from './export.js';
+import { createKakaoCal, KakaoCalError } from './kakaocal.js';
 import { createSocialLogin } from './social.js';
 import { createOAuthServer, SCOPE } from './oauth.js';
 
@@ -115,6 +116,8 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
         const { events, proposals } = schedule.snapshot();
         await users.write(uid, 'schedule', { events, proposals });
         await users.write(uid, 'history', ctx.history);
+        // 카카오 톡캘린더에 연결했으면 바로 맞춤(3초 안, 못 끝낸 건 다음 번에)
+        try { await kakaocal.sync(uid, events, 3000); } catch (e) { console.warn('[kakaocal] after save', e?.message); }
         if (uid === 'local' && dataFile && !remote) {
           await mkdir(dirname(dataFile), { recursive: true });
           await writeFile(dataFile, JSON.stringify({ events, proposals }, null, 2));
@@ -181,6 +184,13 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
       return { events: ctx.schedule.listEvents(new Date(Date.now() - 3 * 864e5).toISOString(), new Date(Date.now() + 62 * 864e5).toISOString()) };
     }
   });
+  // 카카오 톡캘린더에 바로 넣기. 카카오 로그인과 같은 REST API 키·돌아올 주소를 씁니다.
+  const kakaocal = createKakaoCal({ store, users, secret, config: socialConfig.kakao, base: auth ? publicUrl : null, ...(fetchImpl ? { fetch: fetchImpl } : {}) });
+  const allEvents = ctx => ctx.schedule.snapshot().events;
+  const kakaoCall = async fn => {
+    try { return [200, await fn()]; }
+    catch (e) { if (e instanceof KakaoCalError) return [e.status, { error: e.message }]; console.error('[kakaocal]', e?.name ?? '', e?.message ?? ''); return [500, { error: '톡캘린더 연결을 처리하지 못했어요.' }]; }
+  };
   const baseOf = res => publicUrl ?? `http://${res?.req?.headers?.host ?? 'localhost'}`;
   const exportCall = async fn => {
     try { return [200, await fn()]; }
@@ -221,6 +231,14 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
     'POST /api/export': (ctx, body, res) => exportCall(() => exporter.create(ctx.uid, baseOf(res), body.consent)),
     'POST /api/export/reset': (ctx, body, res) => exportCall(() => exporter.reset(ctx.uid, baseOf(res))),
     'POST /api/export/delete': ctx => exportCall(() => exporter.remove(ctx.uid)),
+    'GET /api/kakaocal': ctx => kakaoCall(async () => {
+      const st = await kakaocal.status(ctx.uid);
+      if (st.connected && (!st.lastSyncAt || Date.now() - Date.parse(st.lastSyncAt) > 3600e3)) { await kakaocal.sync(ctx.uid, allEvents(ctx), 4000); return kakaocal.status(ctx.uid); }
+      return st;
+    }),
+    'POST /api/kakaocal/connect': (ctx, body) => kakaoCall(() => kakaocal.start(ctx.uid, body.consent)),
+    'POST /api/kakaocal/sync': ctx => kakaoCall(async () => { await kakaocal.sync(ctx.uid, allEvents(ctx), 6000); return kakaocal.status(ctx.uid); }),
+    'POST /api/kakaocal/disconnect': (ctx, body) => kakaoCall(() => kakaocal.disconnect(ctx.uid, body.removeEvents === true)),
     'GET /api/calendars': async ctx => [200, { feeds: await calendars.list(ctx.uid) }],
     'POST /api/calendars': (ctx, body) => calCall(() => calendars.addUrl(ctx, { url: body.url, consent: body.consent })),
     'POST /api/calendars/file': (ctx, body) => calCall(() => calendars.addFile(ctx, { text: body.text, name: body.name, consent: body.consent })),
@@ -397,6 +415,17 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
           if (!(await allowAttempt(store, clientIp(req), 'sso', 30, 900))) return loginPage(res, 429, '/', '시도가 너무 많아요. 15분 뒤에 다시 해 주세요.');
           const go = await social.start(p, safeNext(url.searchParams.get('next')));
           return go ? redirect(go.location, { 'set-cookie': go.cookie }) : loginPage(res, 404, '/', '쓸 수 없는 로그인 방식이에요.');
+        }
+        // 톡캘린더 연결도 카카오 로그인과 같은 돌아올 주소를 씁니다. state로 구분.
+        if (p === 'kakao') {
+          const saved = await kakaocal.claim(url.searchParams.get('state'));
+          if (saved) {
+            const uid = await currentUser(req);
+            let msg = 'ok';
+            try { const ctx = uid ? await openUser(uid) : null; await kakaocal.finish(saved, uid, url, ctx ? allEvents(ctx) : []); }
+            catch (e) { msg = e instanceof KakaoCalError ? e.message : '카카오 연결을 마치지 못했어요. 다시 시도해 주세요.'; if (!(e instanceof KakaoCalError)) console.error('[kakaocal] finish', e?.message); }
+            return redirect(`/#kakaocal=${encodeURIComponent(msg)}`);
+          }
         }
         const r = await social.finish(p, req, url);
         if (r.error) return loginPage(res, 400, safeNext(r.next), r.error, { 'set-cookie': r.clear });

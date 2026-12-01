@@ -423,6 +423,57 @@ async function renderPush() {
     el('div', { class: 'row' }, test, off),
     el('p', { class: 'muted small' }, `알림을 받는 기기 ${r.devices.length}대`));
 }
+// 카카오 톡캘린더에 바로 넣기
+function kakaoSay(text, cls = '') { const st = $('#kakao-status'); st.className = `status ${cls}`; st.textContent = text; }
+const KO_DT = iso => `${KO.format(new Date(iso))} ${KO_T.format(new Date(iso))}`;
+async function renderKakao() {
+  const card = $('#kakao-card'), box = $('#kakao-body');
+  let r; try { r = await api('/api/kakaocal'); } catch { card.hidden = true; return; }
+  card.hidden = !r.available && !r.connected;
+  if (card.hidden) return;
+  if (!r.connected) {
+    const consent = el('input', { type: 'checkbox', id: 'kakao-consent' });
+    const go = el('button', { type: 'button', class: 'btn primary', onclick: async () => {
+      if (!consent.checked) { kakaoSay('안내를 확인하고 체크해 주세요.', 'bad'); consent.focus(); return; }
+      go.disabled = true;
+      try { const { location: to } = await api('/api/kakaocal/connect', { consent: true }); location.href = to; }
+      catch (e) { kakaoSay(e.message, 'bad'); go.disabled = false; }
+    } }, '카카오로 연결하기');
+    box.replaceChildren(
+      el('label', { class: 'check' }, consent, el('span', {}, '때마침 일정의 제목과 시간이 카카오 톡캘린더에 저장되고, 그 뒤로는 카카오의 개인정보 처리방침을 따른다는 것을 확인했어요. 때마침은 톡캘린더의 다른 일정을 읽지 않아요.')),
+      el('div', { class: 'row' }, go));
+    return;
+  }
+  const line = r.lastError ? el('p', { class: 'small bad' }, r.lastError)
+    : el('p', { class: 'small muted' }, `연결됨 · 일정 ${r.count}개를 넣어 두었어요${r.lastSyncAt ? ` · 마지막 확인 ${KO_DT(r.lastSyncAt)}` : ''}`);
+  const sync = el('button', { type: 'button', class: 'btn sm', onclick: async () => {
+    sync.disabled = true;
+    try { const s = await api('/api/kakaocal/sync', {}); kakaoSay(s.lastError ?? '톡캘린더와 맞췄어요.', s.lastError ? 'bad' : 'good'); await renderKakao(); }
+    catch (e) { kakaoSay(e.message, 'bad'); sync.disabled = false; }
+  } }, '지금 맞추기');
+  const reconnect = r.lastError ? el('button', { type: 'button', class: 'btn sm', onclick: async () => {
+    try { const { location: to } = await api('/api/kakaocal/connect', { consent: true }); location.href = to; } catch (e) { kakaoSay(e.message, 'bad'); }
+  } }, '다시 연결하기') : null;
+  const keep = el('input', { type: 'checkbox', id: 'kakao-remove' });
+  const off = el('button', { type: 'button', class: 'btn sm danger-ghost', onclick: async () => {
+    if (off.dataset.confirm !== '1') { off.dataset.confirm = '1'; off.textContent = '한 번 더 누르면 연결을 끊어요'; return; }
+    try { const d = await api('/api/kakaocal/disconnect', { removeEvents: keep.checked }); kakaoSay(d.warning ?? (keep.checked ? '연결을 끊고 톡캘린더의 때마침 캘린더를 지웠어요.' : '연결을 끊었어요. 이미 넣은 일정은 톡캘린더에 남아 있어요.'), d.warning ? 'bad' : ''); await renderKakao(); }
+    catch (e) { kakaoSay(e.message, 'bad'); }
+  } }, '연결 끊기');
+  box.replaceChildren(line, el('div', { class: 'row' }, sync, reconnect),
+    el('details', { class: 'cal-help' }, el('summary', {}, '연결 끊기'),
+      el('label', { class: 'check' }, keep, el('span', {}, "톡캘린더의 '때마침' 캘린더와 그 안의 일정도 함께 지우기")),
+      el('div', { class: 'row' }, off)));
+}
+/** 카카오 동의 화면에서 돌아왔을 때 */
+function kakaoReturn() {
+  const m = /^#kakaocal=(.*)$/.exec(location.hash);
+  if (!m) return false;
+  history.replaceState(null, '', '/');
+  let msg = 'ok'; try { msg = decodeURIComponent(m[1]); } catch {}
+  later(() => kakaoSay(msg === 'ok' ? '카카오 톡캘린더에 연결했어요. 때마침 일정을 넣었어요.' : msg, msg === 'ok' ? 'good' : 'bad'));
+  return true;
+}
 // 내 캘린더로 내보내기(비밀 구독 주소)
 function exportSay(text, cls = '') { const st = $('#export-status'); st.className = `status ${cls}`; st.textContent = text; }
 async function renderExport() {
@@ -764,10 +815,12 @@ refresh().then(async () => {
   // 연결한 캘린더가 1시간 넘게 지났으면 뒤에서 다시 가져와요.
   later(() => renderPush());
   later(() => renderExport());
+  later(() => renderKakao());
   later(() => api('/api/calendars/sync-stale', {}).then(r => { if (r.synced) refresh(); }).catch(() => {}));
   if (await billingReturn()) return;
   let v = 'today'; try { v = localStorage.getItem('ttemachim:view') || v; } catch {}
   if (location.hash === '#settings') { v = 'settings'; history.replaceState(null, '', '/'); }
+  if (kakaoReturn()) v = 'settings';
   go(v);
   // 그날 처음 볼 때 한 번 손 인사
   try { if (localStorage.getItem('ttemachim:greeted') !== state.today.date) { localStorage.setItem('ttemachim:greeted', state.today.date); setTimeout(() => mascot.react('greet'), 600); } } catch {}
