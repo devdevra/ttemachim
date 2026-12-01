@@ -97,7 +97,7 @@ export function sourceLabel(host) {
   return h;
 }
 
-function sealer(secret) {
+export function sealer(secret) {
   const key = createHash('sha256').update(`ttemachim:calendar:${secret ?? 'local-only'}`).digest();
   return {
     seal(text) { const iv = randomBytes(12); const c = createCipheriv('aes-256-gcm', key, iv); const enc = Buffer.concat([c.update(text, 'utf8'), c.final()]); return [iv, c.getAuthTag(), enc].map(b => b.toString('base64url')).join('.'); },

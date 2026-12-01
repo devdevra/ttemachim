@@ -24,6 +24,7 @@ import { createPlans, AI_LIMITS, MCP_PER_MINUTE } from './plans.js';
 import { createBilling, billingMode } from './billing.js';
 import { createCalendars } from './calendars.js';
 import { createPush, PushError } from './push.js';
+import { createExport, ExportError } from './export.js';
 import { createSocialLogin } from './social.js';
 import { createOAuthServer, SCOPE } from './oauth.js';
 
@@ -172,6 +173,19 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
       };
     }
   });
+  // 내 캘린더로 내보내기(비밀 구독 주소). 캘린더 앱은 로그인 없이 주소의 토큰으로 옵니다.
+  const exporter = createExport({
+    store, users, secret, today,
+    async load(uid) {
+      const ctx = await openUser(uid);
+      return { events: ctx.schedule.listEvents(new Date(Date.now() - 3 * 864e5).toISOString(), new Date(Date.now() + 62 * 864e5).toISOString()), birth: birthOf(ctx.profile), personFor: e => personOf(ctx, e.personId) };
+    }
+  });
+  const baseOf = res => publicUrl ?? `http://${res?.req?.headers?.host ?? 'localhost'}`;
+  const exportCall = async fn => {
+    try { return [200, await fn()]; }
+    catch (e) { if (e instanceof ExportError) return [e.status, { error: e.message }]; console.error('[export]', e?.name ?? '', e?.message ?? ''); return [500, { error: '내보내기를 처리하지 못했어요.' }]; }
+  };
   const pushCall = async fn => {
     try { return [200, await fn()]; }
     catch (e) { if (e instanceof PushError) return [e.status, { error: e.message }]; console.error('[push]', e?.name ?? '', e?.message ?? ''); return [500, { error: '알림을 처리하지 못했어요.' }]; }
@@ -203,6 +217,10 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
     'POST /api/push/unsubscribe': (ctx, body) => pushCall(() => push.unsubscribe(ctx.uid, body.endpoint)),
     'POST /api/push/settings': (ctx, body) => pushCall(() => push.settings(ctx.uid, body)),
     'POST /api/push/test': ctx => pushCall(() => push.test(ctx.uid)),
+    'GET /api/export': (ctx, body, res) => exportCall(() => exporter.status(ctx.uid, baseOf(res))),
+    'POST /api/export': (ctx, body, res) => exportCall(() => exporter.create(ctx.uid, baseOf(res), body.consent)),
+    'POST /api/export/reset': (ctx, body, res) => exportCall(() => exporter.reset(ctx.uid, baseOf(res))),
+    'POST /api/export/delete': ctx => exportCall(() => exporter.remove(ctx.uid)),
     'GET /api/calendars': async ctx => [200, { feeds: await calendars.list(ctx.uid) }],
     'POST /api/calendars': (ctx, body) => calCall(() => calendars.addUrl(ctx, { url: body.url, consent: body.consent })),
     'POST /api/calendars/file': (ctx, body) => calCall(() => calendars.addFile(ctx, { text: body.text, name: body.name, consent: body.consent })),
@@ -315,6 +333,7 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
       if (body.confirm !== true) return [400, { error: '탈퇴를 확인해 주세요.' }];
       await billing.forget(ctx.uid);
       await push.forget(ctx.uid);
+      await exporter.remove(ctx.uid);
       const u = await users.remove(ctx.uid);
       if (u?.provider === 'kakao') await social.unlink('kakao', u.sub);
       res.setHeader('set-cookie', auth.clearCookie());
@@ -389,6 +408,17 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
         return redirect('/login', { 'set-cookie': auth.clearCookie() });
       }
       if (url.pathname === '/mcp') return mcp(req, res);
+      // 구독 캘린더(구글·애플·아웃룩이 로그인 없이 가져감). 주소의 토큰이 곧 열쇠라 기록에 주소를 남기지 않습니다.
+      const calPath = /^\/cal\/([A-Za-z0-9_-]{1,64})\.ics$/.exec(url.pathname);
+      if (calPath) {
+        if (req.method !== 'GET' && req.method !== 'HEAD') return send(405, { error: 'GET만 됩니다.' });
+        let text;
+        try { text = await exporter.feed(calPath[1]); }
+        catch (e) { if (e instanceof ExportError) return send(e.status, { error: e.message }); throw e; }
+        if (text == null) { res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'x-robots-tag': 'noindex' }); return res.end('없는 캘린더예요.'); }
+        res.writeHead(200, { 'content-type': 'text/calendar; charset=utf-8', 'content-disposition': 'inline; filename="ttemachim.ics"', 'cache-control': 'private, max-age=300', 'x-robots-tag': 'noindex, nofollow', 'referrer-policy': 'no-referrer' });
+        return res.end(req.method === 'HEAD' ? undefined : text);
+      }
       // 매일 결제 크론(Vercel Cron이 Authorization: Bearer <CRON_SECRET>을 보냄).
       // 알림 예약 실행: Vercel 크론(하루 한 번, /api/cron/notify-daily)과 5분 간격 외부 예약(QStash 등, /api/cron/notify).
       if (url.pathname === '/api/cron/notify' || url.pathname === '/api/cron/notify-daily') {

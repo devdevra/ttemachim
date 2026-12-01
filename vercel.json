@@ -2,6 +2,10 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "rewrites": [
     {
+      "source": "/cal/:path*",
+      "destination": "/api/index"
+    },
+    {
       "source": "/mcp",
       "destination": "/api/index"
     },

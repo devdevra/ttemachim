@@ -423,6 +423,48 @@ async function renderPush() {
     el('div', { class: 'row' }, test, off),
     el('p', { class: 'muted small' }, `알림을 받는 기기 ${r.devices.length}대`));
 }
+// 내 캘린더로 내보내기(비밀 구독 주소)
+function exportSay(text, cls = '') { const st = $('#export-status'); st.className = `status ${cls}`; st.textContent = text; }
+async function renderExport() {
+  const box = $('#export-body');
+  let r; try { r = await api('/api/export'); } catch (e) { box.replaceChildren(el('p', { class: 'small bad' }, e.message)); return; }
+  if (!r.url) {
+    const consent = el('input', { type: 'checkbox', id: 'export-consent' });
+    const make = el('button', { type: 'button', class: 'btn primary', onclick: async () => {
+      if (!consent.checked) { exportSay('안내를 확인하고 체크해 주세요.', 'bad'); consent.focus(); return; }
+      make.disabled = true;
+      try { await api('/api/export', { consent: true }); exportSay('구독 주소를 만들었어요.', 'good'); await renderExport(); }
+      catch (e) { exportSay(e.message, 'bad'); make.disabled = false; }
+    } }, '구독 주소 만들기');
+    box.replaceChildren(el('label', { class: 'check' }, consent, el('span', {}, '이 주소를 아는 사람은 로그인 없이 일정 제목과 조언을 볼 수 있다는 것을 확인했어요. 주소는 언제든 새로 만들거나 끌 수 있어요.')), el('div', { class: 'row' }, make));
+    return;
+  }
+  const webcal = r.url.replace(/^https?:/, 'webcal:');
+  const field = el('input', { type: 'text', readonly: 'readonly', value: r.url, 'aria-label': '구독 주소', class: 'export-url', onfocus: () => field.select() });
+  const copy = el('button', { type: 'button', class: 'btn sm', onclick: async () => {
+    try { await navigator.clipboard.writeText(r.url); exportSay('주소를 복사했어요.', 'good'); } catch { field.select(); exportSay('주소를 길게 눌러 복사해 주세요.'); }
+  } }, '복사');
+  const google = el('a', { class: 'btn sm', href: `https://www.google.com/calendar/render?cid=${encodeURIComponent(webcal)}`, target: '_blank', rel: 'noopener noreferrer' }, '구글 캘린더에 추가');
+  const apple = el('a', { class: 'btn sm', href: webcal }, '애플 캘린더에 추가');
+  const reset = el('button', { type: 'button', class: 'btn sm', onclick: async () => {
+    if (reset.dataset.confirm !== '1') { reset.dataset.confirm = '1'; reset.textContent = '한 번 더 누르면 예전 주소는 바로 막혀요'; return; }
+    try { await api('/api/export/reset', {}); exportSay('새 주소를 만들었어요. 캘린더 앱에 새 주소로 다시 구독해 주세요.', 'good'); await renderExport(); } catch (e) { exportSay(e.message, 'bad'); }
+  } }, '주소 새로 만들기');
+  const off = el('button', { type: 'button', class: 'btn sm danger-ghost', onclick: async () => {
+    if (off.dataset.confirm !== '1') { off.dataset.confirm = '1'; off.textContent = '한 번 더 누르면 구독이 멈춰요'; return; }
+    try { await api('/api/export/delete', {}); exportSay('내보내기를 껐어요. 캘린더 앱에서도 구독을 지워 주세요.'); await renderExport(); } catch (e) { exportSay(e.message, 'bad'); }
+  } }, '내보내기 끄기');
+  box.replaceChildren(
+    el('div', { class: 'row export-row' }, field, copy),
+    el('div', { class: 'row' }, google, apple),
+    el('details', { class: 'cal-help' }, el('summary', {}, '추가하는 법과 새로 고침'),
+      el('dl', {},
+        el('dt', {}, '구글 캘린더'), el('dd', {}, "컴퓨터에서 '구글 캘린더에 추가'를 누르거나, calendar.google.com > 다른 캘린더 추가 > URL로 추가에 주소를 붙여 넣으세요. 휴대폰 앱에서는 추가할 수 없어요. 구글은 구독 캘린더를 하루에 한 번쯤 다시 읽어서 바뀐 내용이 늦게 보일 수 있어요."),
+        el('dt', {}, '애플 캘린더'), el('dd', {}, "아이폰에서 '애플 캘린더에 추가'를 누르거나, 캘린더 앱 > 캘린더 > 캘린더 추가 > 구독 캘린더 추가에 주소를 넣으세요."),
+        el('dt', {}, '아웃룩'), el('dd', {}, 'outlook.com 캘린더 > 캘린더 추가 > 웹에서 구독에 주소를 넣으세요. 보통 몇 시간마다 새로 고쳐요.'),
+        el('dt', {}, '무엇이 보이나요'), el('dd', {}, '때마침에서 만든 일정(설명란에 조언)과, 앞으로 14일의 하루 조언이 하루 종일 일정으로 보여요. 다른 캘린더에서 가져온 일정은 두 번 보이지 않게 넣지 않고, 그 조언은 하루 조언 설명란에 적어요.'))),
+    el('div', { class: 'row' }, reset, off));
+}
 const VIA = { google: 'Google', kakao: '카카오', password: '운영자 비밀번호' };
 function renderAccount() {
   $('#account-box').hidden = !state.login;
@@ -721,6 +763,7 @@ refresh().then(async () => {
   later(() => mascot.upgrade());
   // 연결한 캘린더가 1시간 넘게 지났으면 뒤에서 다시 가져와요.
   later(() => renderPush());
+  later(() => renderExport());
   later(() => api('/api/calendars/sync-stale', {}).then(r => { if (r.synced) refresh(); }).catch(() => {}));
   if (await billingReturn()) return;
   let v = 'today'; try { v = localStorage.getItem('ttemachim:view') || v; } catch {}
