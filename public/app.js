@@ -91,10 +91,12 @@ function renderToday() {
   const me = state.personal;
   $('#color-card').hidden = !me;
   renderSetup();
-  $('#today-headline').hidden = !me; $('#today-sub').hidden = !me?.sub;
+  $('#today-headline').hidden = !me; $('#today-sub').hidden = !me?.sub; $('#today-reason').hidden = !me?.reasons;
   if (me) {
     $('#today-headline').textContent = me.headline;
     $('#today-sub').textContent = me.sub ?? '';
+    $('#today-reason').textContent = [me.reasons?.headline, me.reasons?.sub].filter(Boolean).join(' ');
+    $('#color-reason').textContent = me.reasons?.color ?? '';
     $('#today-pillar').textContent = `일진 ${t.day} · ${me.theme}의 날`;
     $('#today-element').textContent = '';
     $('#color-swatch').style.background = me.color.hex;
@@ -695,6 +697,7 @@ async function renderSaju() {
     const fill = el('span', { class: 'bar-fill' }); fill.style.width = `${(c.elements[e] / max) * 100}%`; fill.style.background = EL_HEX[e];
     return el('li', {}, el('span', { class: 'bar-label' }, EL_KO[e]), el('span', { class: 'bar' }, fill), el('span', { class: 'bar-n' }, `${c.elements[e]}`));
   }));
+  renderMonth();
   renderFortune();
   const d = c.daeun;
   $('#daeun-title').hidden = $('#daeun').hidden = !d;
@@ -819,6 +822,66 @@ $('#mt-tarot-btn').addEventListener('click', async () => {
   $('#mt-tarot').hidden = false; $('#mt-tarot-btn').hidden = true;
 });
 
+// 이번 달 흐름
+let moYm = null;
+const ymAdd = (ym, n) => { const [y, m] = ym.split('-').map(Number); const d = new Date(Date.UTC(y, m - 1 + n, 1)); return d.toISOString().slice(0, 7); };
+async function renderMonth() {
+  const base = state.today.date.slice(0, 7); moYm ??= base;
+  let f; try { f = await api(`/api/month?ym=${moYm}`); } catch { $('#month-card').hidden = true; return; }
+  if (f.ym !== moYm) return;
+  $('#month-card').hidden = false;
+  const [y, m] = f.ym.split('-').map(Number);
+  $('#mo-title').textContent = f.ym === base ? `이번 달 흐름 · ${m}월` : `${y}년 ${m}월 흐름`;
+  $('#mo-prev').disabled = f.ym <= ymAdd(base, -1); $('#mo-next').disabled = f.ym >= ymAdd(base, 3);
+  const dm = d => `${Number(d.slice(8))}일`;
+  $('#mo-terms').replaceChildren(...f.terms.map(t => el('p', { class: 'mo-term' }, el('b', {}, t.changes ? `${dm(t.from)}부터는 ${t.word}의 달` : `${t.word}의 달`), el('span', { class: 'reason' }, t.line))));
+  const wd = d => WD[dowOf(d)];
+  const chips = (box, days, onTap) => box.replaceChildren(...(days.length ? days.map(d => { const b = el('button', { type: 'button', class: `chip${d < f.today ? ' past' : ''}`, 'aria-label': `${m}월 ${dm(d)} ${wd(d)}요일` }, `${dm(d)}(${wd(d)})`); b.addEventListener('click', () => onTap(d)); return b; }) : [el('p', { class: 'muted small' }, '이 달에는 없어요.')]));
+  const toCal = d => { cal.sel = d; go('cal'); };
+  chips($('#mo-good'), f.good, toCal); chips($('#mo-caution'), f.caution, toCal);
+  $('#mo-watch-box').hidden = !f.watch.length;
+  $('#mo-watch').replaceChildren(...f.watch.map(e => { const b = el('button', { type: 'button', class: 'ev-btn' }, el('span', { class: 'ev-time' }, `${dm(e.date)}`, el('small', {}, `${wd(e.date)}요일`)), el('span', { class: 'ev-main' }, el('span', { class: 'ev-title' }, e.title)), el('span', { class: 'ev-end' }, '›')); b.addEventListener('click', () => openMeeting(e.id)); return el('li', {}, b); }));
+  $('#mo-open-box').hidden = !f.open.length;
+  if (f.open.length) chips($('#mo-open'), f.open, d => openNewEvent(d));
+}
+$('#mo-prev').addEventListener('click', () => { moYm = ymAdd(moYm, -1); renderMonth(); });
+$('#mo-next').addEventListener('click', () => { moYm = ymAdd(moYm, 1); renderMonth(); });
+
+// 날씨 지역(설정). 인증키가 없는 서버에서는 카드가 보이지 않아요.
+function weatherSay(text, cls = '') { const st = $('#weather-status'); st.className = `status ${cls}`; st.textContent = text; }
+// 기상청 격자(5km) 변환. 서버의 src/content/weather.js toGrid와 같은 식이에요. 정확한 좌표는 기기 밖으로 나가지 않아요.
+function toGrid(lat, lon) {
+  const RE = 6371.00877 / 5, D = Math.PI / 180, s1 = 30 * D, s2 = 60 * D;
+  const sn = Math.log(Math.cos(s1) / Math.cos(s2)) / Math.log(Math.tan(Math.PI / 4 + s2 / 2) / Math.tan(Math.PI / 4 + s1 / 2));
+  const sf = Math.tan(Math.PI / 4 + s1 / 2) ** sn * Math.cos(s1) / sn;
+  const ro = RE * sf / Math.tan(Math.PI / 4 + 38 * D / 2) ** sn, ra = RE * sf / Math.tan(Math.PI / 4 + lat * D / 2) ** sn;
+  const th = (lon - 126) * D * sn;
+  return { nx: Math.floor(ra * Math.sin(th) + 43 + 0.5), ny: Math.floor(ro - ra * Math.cos(th) + 136 + 0.5) };
+}
+function paintWeather(w) {
+  $('#weather-card').hidden = !w?.enabled;
+  if (!w?.enabled) return;
+  $('#weather-sum').textContent = w.region?.label ?? '정하지 않음'; $('#weather-sum').classList.toggle('on', !!w.region);
+  $('#weather-region').replaceChildren(el('option', { value: '' }, w.region && !w.region.id ? '내 위치' : '고르기'), ...w.regions.map(r => { const o = el('option', { value: r.id }, r.label); if (w.region?.id === r.id) o.selected = true; return o; }));
+  $('#weather-off').hidden = !w.region;
+}
+async function renderWeather() { try { paintWeather(await api('/api/weather')); } catch { $('#weather-card').hidden = true; } }
+async function saveWeather(body, done) {
+  try { paintWeather(await api(body ? '/api/weather' : '/api/weather/clear', body ?? {})); weatherSay(done, 'good'); renderBriefing(); }
+  catch (e) { weatherSay(e.message, 'bad'); }
+}
+$('#weather-region').addEventListener('change', e => { if (e.target.value) saveWeather({ region: e.target.value }, '날씨 지역을 정했어요.'); });
+$('#weather-off').addEventListener('click', () => saveWeather(null, '날씨를 껐어요.'));
+$('#weather-here').addEventListener('click', () => {
+  if (!navigator.geolocation) { weatherSay('이 브라우저에서는 위치를 쓸 수 없어요. 지역을 골라 주세요.', 'bad'); return; }
+  weatherSay('위치를 확인하는 중이에요…');
+  navigator.geolocation.getCurrentPosition(
+    p => saveWeather(toGrid(p.coords.latitude, p.coords.longitude), '현재 위치로 맞췄어요.'),
+    () => weatherSay('위치를 받지 못했어요. 지역을 골라 주세요.', 'bad'),
+    { enableHighAccuracy: false, timeout: 8000, maximumAge: 3600e3 });
+});
+$('#brief-weather-go').addEventListener('click', () => goCard('weather-card'));
+
 // 신년운세
 async function renderFortune() {
   let f; try { f = await api('/api/fortune'); } catch { $('#fortune-card').hidden = true; return; }
@@ -838,8 +901,13 @@ async function renderFortune() {
 // 오늘 브리핑: 오늘 일정이 있을 때만 보여 줍니다.
 async function renderBriefing() {
   let b; try { b = await api('/api/briefing'); } catch { return; }
-  $('#briefing').hidden = b.empty;
-  if (b.empty) return;
+  // 날씨 한 줄(기상청). 일정이 없는 날에도 날씨가 있으면 카드를 보여 줍니다.
+  const w = b.weather;
+  $('#brief-weather').hidden = !w; $('#brief-weather').textContent = w ? `${w.line}${w.clothes ? ` ${w.clothes}` : ''} (${w.source})` : '';
+  $('#brief-weather-setup').hidden = !b.weatherSetup;
+  $('#briefing').hidden = b.empty && !w && !b.weatherSetup;
+  $('.brief-outfit').hidden = b.empty;
+  if (b.empty) { $('#brief-alerts').replaceChildren(); $('#brief-free').textContent = ''; return; }
   const o = b.outfit;
   $('#brief-swatch').hidden = !o.accent; if (o.accent) $('#brief-swatch').style.background = o.accent.hex;
   $('#brief-outfit').textContent = o.line;
@@ -917,7 +985,7 @@ $('#mt-delete').addEventListener('click', async () => {
 });
 
 // 준비 체크리스트와 미팅 후 메모(개인 기록)
-let lastPrep = '';
+let lastPrep = '', lastUmbrella = false;
 const saveNotes = async patch => { const { event } = await api(`/api/events/${encodeURIComponent(openId)}/notes`, patch); keepEv(event); const i = state.events.findIndex(x => x.id === event.id); if (i >= 0) state.events[i] = { ...state.events[i], ...event, todos: event.todos, after: event.after, afterSkip: event.afterSkip }; return event; };
 function fillNotes(id) {
   const e = evById(id), box = $('#mt-todo-box'), ab = $('#mt-after-box');
@@ -933,7 +1001,7 @@ function fillNotes(id) {
   $('#mt-todo-form').onsubmit = ev => { ev.preventDefault(); const v = $('#mt-todo-input').value.trim(); if (!v) return; $('#mt-todo-input').value = ''; put([...todos, { text: v }]); };
   $('#mt-todo-suggest').onclick = () => {
     const have = new Set(todos.map(t => t.text));
-    const add = [lastPrep, e.location && '가는 길과 이동 시간 확인하기', e.personId && '지난 만남 기록 다시 보기'].filter(Boolean).map(x => x.slice(0, 60)).filter(x => !have.has(x)).slice(0, 10 - todos.length);
+    const add = [lastPrep, lastUmbrella && '우산 챙기기', e.location && '가는 길과 이동 시간 확인하기', e.personId && '지난 만남 기록 다시 보기'].filter(Boolean).map(x => x.slice(0, 60)).filter(x => !have.has(x)).slice(0, 10 - todos.length);
     if (!add.length) { $('#mt-todo-status').className = 'status'; $('#mt-todo-status').textContent = '추천 항목이 이미 들어 있어요.'; return; }
     put([...todos, ...add.map(text => ({ text }))]);
   };
@@ -972,6 +1040,9 @@ function fillMeeting(c) {
   $('#mt-att-row').hidden = !c.attitude; $('#mt-attitude').textContent = c.attitude ?? '';
   $('#mt-prep').textContent = c.prep; lastPrep = typeof c.prep === 'string' ? c.prep : '';
   $('#mt-time-row').hidden = !c.timing; $('#mt-timing').textContent = c.timing ?? '';
+  for (const k of ['outfit', 'attitude', 'timing']) { const n = $(`#mt-${k}-why`), t = c.reasons?.[k] ?? ''; n.hidden = !t; n.textContent = t; }
+  const mw = c.weather ?? null; lastUmbrella = !!mw?.umbrella;
+  $('#mt-weather-row').hidden = !mw; $('#mt-weather').textContent = mw ? `${mw.line}${mw.clothes ? ` ${mw.clothes}` : ''}` : ''; $('#mt-weather-src').textContent = mw ? `${mw.source} 예보` : '';
   $('#mt-cta').hidden = !c.needsProfile;
   const people = state?.people ?? [];
   $('#mt-person-box').hidden = !people.length || c.needsProfile;
@@ -1124,6 +1195,7 @@ async function renderCal(fresh) {
   $('#cal-legend').hidden = !state.profile;
   const d = byDate.get(cal.sel);
   $('#cal-hol-note').hidden = !data.days.some(x => x.holiday);
+  $('#cal-reason').hidden = !(d?.mark && d.reason); $('#cal-reason').textContent = d?.mark ? d.reason ?? '' : '';
   $('#cal-dayline').replaceChildren(el('b', {}, KO_LONG.format(new Date(`${cal.sel}T12:00:00+09:00`))), ...(d?.holiday ? [el('span', { class: 'tag warn' }, d.holiday)] : []), el('span', { class: 'muted' }, [d?.lunar && lunarKo(d.lunar), d?.pillar && `일진 ${d.pillar}`, d?.theme && `${d.theme}의 날`, d?.mark && MARK_KO[d.mark]].filter(Boolean).join(' · ')));
   const rows = [...eventsOn(data, cal.sel).map(e => evRow(e)), ...pendingOn(data, cal.sel).map(p => el('li', { class: 'ev ev-prop' }, el('button', { type: 'button', class: 'ev-btn', 'data-go': 'chat' },
     el('span', { class: 'ev-time' }, timeOf(p.options[0].start), el('small', {}, lenKo(p.durationMinutes))),
@@ -1358,6 +1430,7 @@ refresh().then(async () => {
   later(() => renderPush());
   later(() => renderExport());
   later(() => renderKakao());
+  later(() => renderWeather());
   later(() => api('/api/calendars/sync-stale', {}).then(r => { if (r.synced) refresh(); }).catch(() => {}));
   if (await billingReturn()) return;
   let v = 'today'; try { v = localStorage.getItem('ttemachim:view') || v; } catch {}

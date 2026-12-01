@@ -4,6 +4,7 @@ import { fourPillars, BRANCHES } from '../engine/pillars.js';
 import { tenGod, natalChart, ELEMENTS, ELEMENT_KO, STEM_ELEMENT, TEN_GODS } from '../engine/chart.js';
 import { THEMES, OUTFIT, TIE_HEX, branchRelation, supportElement, personalToday } from './today.js';
 import { compatCard, pillarOf } from './people.js';
+import { attitudeReason, relationReason, colorReason as colorWhy } from './reason.js';
 
 /** 저장된 프로필에서 계산용 입력값만 꺼냅니다(계산 결과는 저장하지 않음). */
 export const birthFromProfile = profile => (profile?.date ? { date: profile.date, time: profile.time ?? undefined, gender: profile.gender ?? undefined, dayRollover: profile.dayRollover ?? 'midnight' } : null);
@@ -119,7 +120,7 @@ export function meetingAdvice(birth, event, person = null) {
     eventId: event.id ?? null, title: event.title, start: event.start, end: event.end ?? null, date, time,
     ...meta, kindKo: KIND_KO[meta.kind], dressKo: DRESS_KO[meta.dress],
     outfit: { base: b.base, accent: null, line: `${DRESS_KO[meta.dress]} 자리예요. ${b.base}.` },
-    attitude: null, prep: PREP[meta.kind], timing: null, mood: 'calm', why: null,
+    attitude: null, prep: PREP[meta.kind], timing: null, mood: 'calm', reasons: null, why: null,
     needsProfile: !birth, person: person ? { id: person.id, name: person.name, line: null } : null
   };
   if (!birth) return card;
@@ -157,6 +158,7 @@ export function meetingAdvice(birth, event, person = null) {
       card.timing = [card.timing, `${person.name}에게도 일정이 바뀌기 쉬운 날이에요. 전날 한 번 더 확인하세요.`].filter(Boolean).join(' ');
     }
   }
+  card.reasons = { attitude: attitudeReason(group), outfit: colorWhy(ELEMENT_KO[color], o.name, group === '관성'), timing: relationReason(rel, '미팅 시각과') };
   card.why = {
     dayPillar: p.day.ko, dayHanja: p.day.hanja, tenGod: god, group,
     hourBranch: BRANCHES[p.hour.branch],

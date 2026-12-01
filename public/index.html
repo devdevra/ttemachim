@@ -27,6 +27,7 @@
         <div class="hero-text">
           <p class="headline" id="today-headline" hidden></p>
           <p class="sub" id="today-sub" hidden></p>
+          <p class="reason" id="today-reason" hidden></p>
           <p class="pillar" id="today-pillar"></p>
           <p class="muted small" id="today-element"></p>
         </div>
@@ -56,6 +57,8 @@
       </div>
       <div class="card briefing" id="briefing" hidden>
         <p class="card-title">오늘 브리핑</p>
+        <p class="small" id="brief-weather" hidden></p>
+        <p class="small muted" id="brief-weather-setup" hidden>날씨 지역을 정하면 비 소식을 알려 드려요. <button type="button" class="link-btn" id="brief-weather-go">지역 정하기</button></p>
         <div class="brief-outfit"><span class="swatch" id="brief-swatch" aria-hidden="true"></span><p id="brief-outfit"></p></div>
         <ul class="brief-alerts" id="brief-alerts"></ul>
         <p class="small muted" id="brief-free"></p>
@@ -63,6 +66,7 @@
       <div class="card color-card" id="color-card" hidden>
         <div class="color-head"><span class="swatch" id="color-swatch" aria-hidden="true"></span><p class="card-title" id="color-title"></p></div>
         <p class="small" id="color-tip"></p>
+        <p class="reason" id="color-reason"></p>
         <details class="why"><summary>왜 이렇게 나왔나요?</summary><ul class="why-list" id="why-list"></ul><p class="muted small">명리 규칙으로 계산한 참고 정보예요.</p></details>
       </div>
       <div class="card tarot" id="tarot-today">
@@ -96,6 +100,7 @@
       </div>
       <p class="cal-legend small muted" id="cal-legend" hidden><span><i class="lg good"></i>사람과 잘 맞물리는 날</span><span><i class="lg caution"></i>일정이 바뀌기 쉬운 날</span></p>
       <div class="dayline" id="cal-dayline"></div>
+      <p class="reason" id="cal-reason" hidden></p>
       <ul class="events" id="cal-list" aria-live="polite"></ul>
       <div class="tt" id="cal-tt" hidden></div>
       <p class="small muted" id="cal-hol-note" hidden>임시공휴일과 선거일은 빠질 수 있어요.</p>
@@ -115,11 +120,12 @@
       <div class="pick" role="radiogroup" aria-label="격식" id="mt-dress"></div>
       <div class="person-pick" id="mt-person-box" hidden><label for="mt-person" class="small muted">만나는 사람</label><select id="mt-person"></select></div>
       <div class="advice">
-        <div class="adv-row"><span class="adv-label">입을 옷</span><div class="adv-body"><span class="swatch sm" id="mt-swatch" aria-hidden="true"></span><p id="mt-outfit"></p></div></div>
-        <div class="adv-row" id="mt-att-row"><span class="adv-label">대화</span><p class="adv-body" id="mt-attitude"></p></div>
+        <div class="adv-row"><span class="adv-label">입을 옷</span><div class="adv-body"><span class="swatch sm" id="mt-swatch" aria-hidden="true"></span><div><p id="mt-outfit"></p><p class="reason" id="mt-outfit-why" hidden></p></div></div></div>
+        <div class="adv-row" id="mt-att-row"><span class="adv-label">대화</span><div class="adv-body"><p id="mt-attitude"></p><p class="reason" id="mt-attitude-why" hidden></p></div></div>
         <div class="adv-row" id="mt-person-row" hidden><span class="adv-label">상대</span><p class="adv-body" id="mt-person-line"></p></div>
         <div class="adv-row"><span class="adv-label">준비</span><p class="adv-body" id="mt-prep"></p></div>
-        <div class="adv-row" id="mt-time-row" hidden><span class="adv-label">시간</span><p class="adv-body" id="mt-timing"></p></div>
+        <div class="adv-row" id="mt-weather-row" hidden><span class="adv-label">날씨</span><div class="adv-body"><p id="mt-weather"></p><p class="reason" id="mt-weather-src"></p></div></div>
+        <div class="adv-row" id="mt-time-row" hidden><span class="adv-label">시간</span><div class="adv-body"><p id="mt-timing"></p><p class="reason" id="mt-timing-why" hidden></p></div></div>
       </div>
       <section class="mt-box" id="mt-after-box" hidden>
         <h3>어땠나요?</h3>
@@ -277,6 +283,17 @@
       </form>
 
       <div id="chart-box" hidden>
+        <div class="card month" id="month-card" hidden>
+          <div class="card-head"><p class="eyebrow" id="mo-title"></p>
+            <div class="mo-nav"><button type="button" class="icon-btn" id="mo-prev" aria-label="이전 달"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button><button type="button" class="icon-btn" id="mo-next" aria-label="다음 달"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button></div>
+          </div>
+          <div id="mo-terms"></div>
+          <div class="mo-sec" id="mo-good-box"><p class="mo-h"><i class="lg good"></i>사람과 잘 맞물리는 날</p><div class="mo-days" id="mo-good"></div></div>
+          <div class="mo-sec" id="mo-caution-box"><p class="mo-h"><i class="lg caution"></i>일정이 바뀌기 쉬운 날</p><div class="mo-days" id="mo-caution"></div></div>
+          <div class="mo-sec" id="mo-watch-box" hidden><p class="mo-h">챙길 일정</p><ul class="events" id="mo-watch"></ul><p class="reason">바뀌기 쉬운 날에 잡힌 일정이에요. 전날 한 번 더 확인하세요.</p></div>
+          <div class="mo-sec" id="mo-open-box" hidden><p class="mo-h">비어 있는 좋은 날</p><div class="mo-days" id="mo-open"></div><p class="reason">누르면 그 날짜로 새 일정을 넣을 수 있어요.</p></div>
+          <p class="muted small">일진과 내 태어난 날을 맞대 본 참고 정보예요.</p>
+        </div>
         <div class="card"><p class="card-title" id="chart-summary"></p><p class="muted small" id="chart-birth"></p></div>
         <div class="pillars" id="pillars" role="table" aria-label="네 기둥"></div>
         <div class="card fortune" id="fortune-card" hidden>
@@ -361,6 +378,16 @@
           </div>
           <ul class="integrations" id="integrations"></ul>
           <p class="muted small">어느 앱에서 연결해도 일정은 이 앱에서 승인한 것만 들어가요. 마침이는 Claude Haiku 5.5로 답해요.</p>
+        </div>
+      </details>
+      <details class="card sec" id="weather-card" hidden>
+        <summary><span class="sec-t">날씨 지역</span><span class="sec-v" id="weather-sum"></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></summary>
+        <div class="sec-body">
+          <p class="muted small">오늘 브리핑과 미팅 카드에 비 소식과 기온을 한 줄로 알려 드려요. 예보는 글피까지 나와요.</p>
+          <div class="field inline"><label for="weather-region">지역</label><select id="weather-region"></select></div>
+          <div class="row"><button type="button" class="btn sm" id="weather-here">현재 위치로 맞추기</button><button type="button" class="btn sm danger-ghost" id="weather-off" hidden>날씨 끄기</button></div>
+          <p class="muted small">현재 위치는 이 기기에서 약 5km 단위 칸 번호로 바꾼 뒤 그 번호만 저장해요. 정확한 위치는 보내지 않아요. 날씨 자료: 기상청.</p>
+          <p class="status" id="weather-status" role="status"></p>
         </div>
       </details>
       <p class="group-t">화면</p>

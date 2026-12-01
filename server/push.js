@@ -76,7 +76,7 @@ const cut = (s, n) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 /** 아침 브리핑 알림 문구. brief는 dailyBriefing 결과 */
 export function morningMessage(brief, { hideTitles = false } = {}) {
   const p = brief.personal;
-  const tail = p ? [p.headline, `오늘의 색은 ${p.color.name}이에요.`].filter(Boolean).join(' ') : '생년월일을 넣으면 오늘의 조언도 함께 와요.';
+  const tail = [p ? [p.headline, `오늘의 색은 ${p.color.name}이에요.`].filter(Boolean).join(' ') : '생년월일을 넣으면 오늘의 조언도 함께 와요.', brief.weather?.line].filter(Boolean).join(' ');
   if (brief.empty) return { title: '오늘은 일정이 없어요', body: cut(tail, 160), url: '/', tag: `brief-${brief.date}` };
   const first = brief.cards[0];
   const title = hideTitles ? `오늘 일정 ${brief.cards.length}개 · 첫 일정 ${first.time}` : `오늘 일정 ${brief.cards.length}개 · 첫 일정 ${first.time} ${first.title}`;
@@ -207,7 +207,7 @@ export function createPush({ store, users, secret, publicUrl, load, send = webpu
         // 아침 브리핑: 정확 모드면 고른 시각부터 정오 전까지, 하루 한 번 모드면 그 크론 때.
         const morningDue = s.morning && !sent.morning && hour < 12 && (isPrecise ? hour >= s.morningHour : daily);
         if (morningDue) {
-          const msg = morningMessage(who.briefing(date), s);
+          const msg = morningMessage(await who.briefing(date), s);
           if (await deliver(uid, doc, msg, { ttl: BRIEF_TTL })) { out.morning++; }
           sent.morning = true; changed = true; // 실패해도 다시 시도하지 않음(같은 아침에 여러 번 오는 것보다 나음)
         }

@@ -555,3 +555,20 @@ body.typing #view-chat#view-chat .mascot.lg { width: 56px; height: 56px }
 .mic-note[hidden] { display: none }
 @keyframes mic-pulse { 50% { box-shadow: 0 0 0 8px color-mix(in srgb, var(--mark) 22%, transparent) } }
 @media (prefers-reduced-motion: reduce) { .mic[aria-pressed="true"] { animation: none } }
+
+/* 3단계: 조언 근거 한 줄 */
+.reason { margin-top: 3px; font-size: 13px; line-height: 1.45; color: var(--muted) }
+.reason[hidden] { display: none }
+#cal-reason { margin-top: -10px }
+
+/* 3단계: 이번 달 흐름 */
+.mo-nav { display: flex; gap: 6px }
+.mo-nav .icon-btn:disabled { opacity: .35; cursor: default }
+.mo-term { display: flex; flex-direction: column }
+.mo-term b { font: 700 17px/1.35 var(--display) }
+.mo-term + .mo-term { margin-top: 8px }
+.mo-sec { display: flex; flex-direction: column; gap: 6px }
+.mo-sec[hidden] { display: none }
+.mo-h { font-size: 13px; font-weight: 700; color: var(--muted) }
+.mo-days { display: flex; flex-wrap: wrap; gap: 8px }
+.mo-days .chip.past { opacity: .45 }

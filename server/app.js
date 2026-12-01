@@ -17,6 +17,8 @@ import { compatCard, findTimes, dayPillarIndex, pillarOf, MAX_PEOPLE } from '../
 import { randomBytes } from 'node:crypto';
 import { dailyTarot, meetingTarot } from '../src/content/tarot.js';
 import { yearlyFortune, fortuneYearFor } from '../src/content/fortune.js';
+import { monthFlow } from '../src/content/month.js';
+import { createWeather, WeatherError } from './weather.js';
 import { createMcpHandler } from './mcp.js';
 import { memoryStore } from './store.js';
 import { createAuth, allowAttempt, escapeHtml, page, PAGE_HEADERS } from './auth.js';
@@ -65,7 +67,7 @@ export function todayInfo(date) {
  * @param {typeof fetch} [opts.fetch] 소셜 로그인 서버 호출(테스트용).
  * @param {Function} [opts.pushSend] 알림 보내기(테스트용 web-push sendNotification 대체).
  */
-export async function createApp({ dataFile, today = () => kstToday(), ai = { kind: 'demo' }, providerFactory = createProvider, publicUrl, mcpToken, store = memoryStore(), ownerPassword, social: socialConfig = {}, secret, aiDailyLimit, aiLimits = AI_LIMITS, billing: billingConfig = {}, cronSecret, trustProxy = false, fetch: fetchImpl, pushSend } = {}) {
+export async function createApp({ dataFile, today = () => kstToday(), ai = { kind: 'demo' }, providerFactory = createProvider, publicUrl, mcpToken, store = memoryStore(), ownerPassword, social: socialConfig = {}, secret, aiDailyLimit, aiLimits = AI_LIMITS, billing: billingConfig = {}, cronSecret, trustProxy = false, fetch: fetchImpl, pushSend, kmaKey, kmaEndpoint } = {}) {
   const remote = !!store.persistent;
   const socialOn = Object.values(socialConfig).some(c => c?.clientId);
   const loginOn = !!ownerPassword || socialOn;
@@ -163,6 +165,13 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
   }
 
   const personOf = (ctx, id) => (id ? ctx.people.find(p => p.id === id) ?? null : null);
+  // 날씨(기상청 단기예보). 인증키가 없으면 꺼져 있고, 받아 오지 못하면 날씨 줄만 빠집니다.
+  const weather = createWeather({ store, users, key: kmaKey, ...(kmaEndpoint ? { endpoint: kmaEndpoint } : {}), ...(fetchImpl ? { fetch: fetchImpl } : {}) });
+  const weatherCall = async fn => {
+    try { return [200, await fn()]; }
+    catch (e) { if (e instanceof WeatherError) return [e.status, { error: e.message }]; console.error('[weather]', e?.message ?? ''); return [500, { error: '날씨 설정을 처리하지 못했어요.' }]; }
+  };
+  const safeWeather = async fn => { try { return await fn(); } catch { return null; } };
   // 휴대폰 알림. 예약 실행이 사람마다 일정·사주를 읽어 아침 브리핑과 미팅 전 알림을 만듭니다(AI 호출 없음).
   const push = createPush({
     store, users, secret, publicUrl, send: pushSend,
@@ -172,7 +181,7 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
       const personFor = e => personOf(ctx, e.personId);
       return {
         events: (from, to) => ctx.schedule.listEvents(from, to),
-        briefing: date => { const from = `${date}T00:00:00+09:00`; return dailyBriefing(birth, ctx.schedule.listEvents(from, new Date(Date.parse(from) + 864e5).toISOString()), date, personFor); },
+        briefing: async date => { const from = `${date}T00:00:00+09:00`; return { ...dailyBriefing(birth, ctx.schedule.listEvents(from, new Date(Date.parse(from) + 864e5).toISOString()), date, personFor), weather: await safeWeather(() => weather.day(uid, date)) }; },
         advice: e => meetingAdvice(birth, e, birth ? personFor(e) : null)
       };
     }
@@ -234,6 +243,9 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
     'GET /api/push': async ctx => pushCall(() => push.status(ctx.uid)),
     'POST /api/push/subscribe': (ctx, body) => pushCall(() => push.subscribe(ctx.uid, body.subscription, body.label)),
     'POST /api/push/unsubscribe': (ctx, body) => pushCall(() => push.unsubscribe(ctx.uid, body.endpoint)),
+    'GET /api/weather': ctx => weatherCall(() => weather.status(ctx.uid)),
+    'POST /api/weather': (ctx, body) => weatherCall(() => weather.setRegion(ctx.uid, body)),
+    'POST /api/weather/clear': ctx => weatherCall(() => weather.clear(ctx.uid)),
     'POST /api/push/settings': (ctx, body) => pushCall(() => push.settings(ctx.uid, body)),
     'POST /api/push/test': ctx => pushCall(() => push.test(ctx.uid)),
     'GET /api/export': (ctx, body, res) => exportCall(() => exporter.status(ctx.uid, baseOf(res))),
@@ -265,7 +277,7 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
         const date = new Date(t0 + i * 864e5 + 9 * 3600e3).toISOString().slice(0, 10);
         try {
           const me = birth ? personalToday(birth, date) : null;
-          days.push({ date, pillar: todayInfo(date).day, theme: me?.theme ?? null, headline: me?.headline ?? null, mark: me?.relation === 'hap' ? 'good' : me?.relation === 'chung' ? 'caution' : null, holiday: holidayName(date), lunar: lunarOf(date) });
+          days.push({ date, pillar: todayInfo(date).day, theme: me?.theme ?? null, headline: me?.headline ?? null, mark: me?.relation === 'hap' ? 'good' : me?.relation === 'chung' ? 'caution' : null, reason: me ? (me.reasons.sub ?? me.reasons.headline).replace(/^오늘(과|은)/, '이날$1') : null, holiday: holidayName(date), lunar: lunarOf(date) });
         } catch { days.push({ date, pillar: null, theme: null, headline: null, mark: null, holiday: holidayName(date), lunar: lunarOf(date) }); }
       }
       const events = ctx.schedule.listEvents(new Date(t0).toISOString(), new Date(t0 + n * 864e5).toISOString()).map(e => withAdvice(ctx, birth, e));
@@ -345,7 +357,7 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
       const date = url.searchParams.get('date') ?? today();
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return [400, { error: '날짜를 YYYY-MM-DD로 넣어 주세요.' }];
       const from = `${date}T00:00:00+09:00`;
-      try { return [200, dailyBriefing(birthOf(ctx.profile), ctx.schedule.listEvents(from, new Date(Date.parse(from) + 864e5).toISOString()), date, e => personOf(ctx, e.personId))]; }
+      try { return [200, { ...dailyBriefing(birthOf(ctx.profile), ctx.schedule.listEvents(from, new Date(Date.parse(from) + 864e5).toISOString()), date, e => personOf(ctx, e.personId)), weather: await safeWeather(() => weather.day(ctx.uid, date)), weatherSetup: weather.enabled && !(await users.read(ctx.uid, 'weather')) }]; }
       catch { return [400, { error: '계산할 수 없는 날짜예요.' }]; }
     },
     // 음력 입력 도우미: 그해 달 목록(윤달·길이), 날짜까지 주면 양력도.
@@ -366,6 +378,16 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
       const year = url.searchParams.has('year') ? Number(url.searchParams.get('year')) : fortuneYearFor(t);
       if (!Number.isInteger(year) || year < now || year > now + 1) return [400, { error: '올해와 다음 해만 볼 수 있어요.' }];
       return [200, yearlyFortune(birth, year)];
+    },
+    // 이번 달 흐름: 잘 맞물리는 날, 바뀌기 쉬운 날, 그날에 걸린 내 일정. 올해 앞뒤 1년만.
+    'GET /api/month': async (ctx, body, res, url) => {
+      const birth = birthOf(ctx.profile);
+      if (!birth) return [400, { error: '내 생년월일을 먼저 넣어 주세요.', needsProfile: true }];
+      const t = today(), ym = url.searchParams.get('ym') ?? t.slice(0, 7);
+      if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(ym) || Math.abs(Number(ym.slice(0, 4)) - Number(t.slice(0, 4))) > 1) return [400, { error: '올해 앞뒤 1년만 볼 수 있어요.' }];
+      const from = Date.parse(`${ym}-01T00:00:00+09:00`);
+      try { return [200, monthFlow(birth, ym, ctx.schedule.listEvents(new Date(from).toISOString(), new Date(from + 32 * 864e5).toISOString()), t, holidayName)]; }
+      catch (e) { return [400, { error: e instanceof RangeError ? e.message : '이 달은 계산할 수 없어요.' }]; }
     },
     'GET /api/people': async ctx => {
       const birth = birthOf(ctx.profile);
@@ -591,7 +613,7 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
           if (!event) return send(404, { error: '일정을 찾을 수 없어요.' });
           if (ev[2] === 'detail' && req.method === 'GET') return send(200, { event });
           if (ev[2] === 'tarot' && req.method === 'GET') return send(200, meetingTarot(ctx.uid, event));
-          if (ev[2] === 'advice' && req.method === 'GET') return send(200, meetingAdvice(birthOf(ctx.profile), event, birthOf(ctx.profile) ? personOf(ctx, event.personId) : null));
+          if (ev[2] === 'advice' && req.method === 'GET') return send(200, { ...meetingAdvice(birthOf(ctx.profile), event, birthOf(ctx.profile) ? personOf(ctx, event.personId) : null), weather: await safeWeather(() => weather.at(ctx.uid, event.start)) });
           if (ev[2] === 'meta' && req.method === 'POST') {
             try { const e = ctx.schedule.setMeta(ev[1], { kind: body.kind, dress: body.dress, personId: body.personId }, { kinds: KINDS, dresses: DRESSES, people: ctx.people.map(p => p.id) }); await ctx.persist(); return send(200, meetingAdvice(birthOf(ctx.profile), e, birthOf(ctx.profile) ? personOf(ctx, e.personId) : null)); }
             catch (err) { return send(400, { error: '자리 성격이나 격식 값이 올바르지 않아요.' }); }

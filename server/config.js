@@ -31,6 +31,9 @@ export function configFromEnv(env = process.env, { defaultUrl, vercel = false } 
       production: !!env.VERCEL || vercel
     },
     cronSecret: env.CRON_SECRET || undefined,
+    // 날씨: 공공데이터포털 '기상청_단기예보 조회서비스' 인증키. 없으면 날씨 기능이 꺼집니다.
+    kmaKey: env.KMA_SERVICE_KEY || undefined,
+    ...(env.KMA_ENDPOINT ? { kmaEndpoint: env.KMA_ENDPOINT } : {}),
     trustProxy: vercel,
     // 서비스 AI: 운영자 키(ANTHROPIC_API_KEY)가 있으면 Claude Haiku 5.5, 없으면 체험 모드. 키는 SDK가 환경 변수에서 직접 읽습니다.
     ai: env.ANTHROPIC_API_KEY ? { kind: 'claude', model: env.TTEMACHIM_AI_MODEL || SERVICE_MODEL, effort: env.TTEMACHIM_AI_EFFORT || 'medium' } : { kind: 'demo' },
