@@ -24,15 +24,53 @@ const mascot = createMascot({ hero: $('#mascot-hero'), chat: $('#mascot-chat') }
 const later = fn => (window.requestIdleCallback ? requestIdleCallback(fn, { timeout: 3000 }) : setTimeout(fn, 1500));
 const shown = new Set();
 
-function go(view) {
-  for (const v of ['today', 'chat', 'saju', 'settings']) $(`#view-${v}`).hidden = v !== view;
+const VIEWS = ['today', 'chat', 'saju', 'settings'];
+let current = 'today';
+let pendingGo = null;
+const finePointer = () => window.matchMedia?.('(pointer: fine)').matches;
+
+/** 화면을 바꿔요. 뒤로 가기 기록은 nav()가 맡아요. */
+function show(view) {
+  if (!VIEWS.includes(view)) view = 'today';
+  const changed = view !== current;
+  current = view;
+  for (const v of VIEWS) $(`#view-${v}`).hidden = v !== view;
   document.querySelectorAll('.tabs button').forEach(b => { if (b.dataset.go === view) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   document.body.classList.toggle('chatting', view === 'chat');
-  if (view === 'chat') { chatIntro(); renderPendingInLog(); $('#input').focus({ preventScroll: true }); scrollLog(); }
+  if (changed && view !== 'chat') window.scrollTo(0, 0);
+  if (view === 'chat') { chatIntro(); renderPendingInLog(); if (finePointer()) $('#input').focus({ preventScroll: true }); scrollLog(); }
   if (view === 'saju') renderSaju();
   mascot.show(view === 'chat' ? 'chat' : 'hero');
   try { localStorage.setItem('ttemachim:view', view); } catch {}
 }
+const urlOf = view => (view === 'today' ? location.pathname + location.search : `#${view}`);
+/**
+ * 탭으로 옮길 때. 기록은 늘 [오늘, (다른 탭)] 두 칸까지만 둬요.
+ * 그래서 휴대폰 뒤로 가기는 다른 탭에서 오늘로, 오늘에서는 앱 밖으로 나가요(안드로이드 기본 규칙과 같아요).
+ */
+function go(view) {
+  if (history.state?.sheet) { pendingGo = view; return; } // 열린 시트가 먼저 닫히고 나서 옮겨요
+  if (view === current) { window.scrollTo({ top: 0, behavior: 'smooth' }); if (view === 'chat') scrollLog(); return; }
+  const onTop = (history.state?.view || location.hash.slice(1) || 'today') !== 'today';
+  if (view === 'today') { if (onTop) history.back(); }
+  else if (onTop) history.replaceState({ view }, '', urlOf(view));
+  else history.pushState({ view }, '', urlOf(view));
+  show(view);
+}
+function startNav(view) {
+  if (history.state?.view && !history.state.sheet) { show(history.state.view); return; } // 새로고침: 기록 그대로
+  history.replaceState({ view: 'today' }, '', urlOf('today'));
+  if (view !== 'today') history.pushState({ view }, '', urlOf(view));
+  show(view);
+}
+window.addEventListener('popstate', e => {
+  const h = location.hash.slice(1);
+  const st = e.state || { view: VIEWS.includes(h) ? h : 'today' }; // 주소에 #chat 같은 걸 직접 넣었을 때도
+  const sheet = $('#meeting');
+  if (sheet.open && !st.sheet) sheet.close();
+  show(st.view || 'today');
+  if (pendingGo) { const v = pendingGo; pendingGo = null; go(v); }
+});
 
 function renderToday() {
   const t = state.today;
@@ -83,7 +121,7 @@ function renderToday() {
   const n = state.pending.length;
   $('#pending-today').hidden = !n; $('#pending-count').textContent = `${n}건이 승인을 기다려요.`;
   $('#badge').hidden = !n; $('#badge').textContent = String(n);
-  $('#provider-chip').textContent = state.provider.kind === 'demo' ? '체험 모드' : 'Claude Haiku';
+  $('#provider-chip').hidden = state.provider.kind !== 'demo'; $('#provider-chip').textContent = '체험 모드';
 }
 
 // 처음 쓰는 사람 안내: 오늘 탭 '시작하기' 세 단계. 권한 창은 여기서 띄우지 않고 해당 카드로 데려가기만 해요.
@@ -317,7 +355,7 @@ async function billingReturn() {
   const q = new URLSearchParams(location.search), r = q.get('billing');
   if (!r) return false;
   history.replaceState(null, '', '/');
-  go('settings');
+  startNav('settings');
   const st = $('#plan-status');
   if (r === 'success') {
     st.className = 'status'; st.textContent = '결제하는 중이에요…';
@@ -797,7 +835,7 @@ async function openMeeting(id) {
   openId = id;
   fillEdit(id);
   $('#mt-tarot').hidden = true; $('#mt-tarot-btn').hidden = false;
-  try { fillMeeting(await api(`/api/events/${encodeURIComponent(id)}/advice`)); $('#meeting').showModal(); }
+  try { fillMeeting(await api(`/api/events/${encodeURIComponent(id)}/advice`)); $('#meeting').showModal(); history.pushState({ view: current, sheet: true }, '', location.href); }
   catch (err) { alertBubble(err.message); }
 }
 function alertBubble(msg) { const n = el('p', { class: 'status bad', role: 'alert' }, msg); $('#events').before(n); setTimeout(() => n.remove(), 4000); }
@@ -835,6 +873,8 @@ function fillMeeting(c) {
   }
 }
 $('#mt-close').addEventListener('click', () => $('#meeting').close());
+// 시트가 닫히면(닫기 버튼, Esc, 휴대폰 뒤로 가기 모두) 시트용 기록 한 칸을 걷어 내요.
+$('#meeting').addEventListener('close', () => { if (history.state?.sheet) history.back(); });
 
 // 자주 만나는 사람
 async function renderPeople() {
@@ -891,6 +931,9 @@ $('#meeting').addEventListener('click', e => { if (e.target.closest('[data-go]')
 
 document.addEventListener('click', e => { const g = e.target.closest('[data-go]'); if (g) go(g.dataset.go); const s = e.target.closest('[data-say]'); if (s) say(s.dataset.say); const c = e.target.closest('[data-card]'); if (c) goCard(c.dataset.card); });
 $('#setup-later').addEventListener('click', () => { try { localStorage.setItem('ttemachim:setup-later', '1'); } catch {} $('#setup-card').hidden = true; });
+// 휴대폰에서 글을 쓰는 동안만 하단 바를 접어 키보드 위 공간을 넓혀요.
+$('#input').addEventListener('focus', () => { if (!finePointer()) document.body.classList.add('typing'); });
+$('#input').addEventListener('blur', () => document.body.classList.remove('typing'));
 $('#composer').addEventListener('submit', e => { e.preventDefault(); say($('#input').value); });
 refresh().then(async () => {
   later(() => mascot.upgrade());
@@ -901,9 +944,9 @@ refresh().then(async () => {
   later(() => api('/api/calendars/sync-stale', {}).then(r => { if (r.synced) refresh(); }).catch(() => {}));
   if (await billingReturn()) return;
   let v = 'today'; try { v = localStorage.getItem('ttemachim:view') || v; } catch {}
-  if (location.hash === '#settings') { v = 'settings'; history.replaceState(null, '', '/'); }
   if (kakaoReturn()) v = 'settings';
-  go(v);
+  const h = location.hash.slice(1); if (VIEWS.includes(h)) v = h;
+  startNav(v);
   // 그날 처음 볼 때 한 번 손 인사
   try { if (localStorage.getItem('ttemachim:greeted') !== state.today.date) { localStorage.setItem('ttemachim:greeted', state.today.date); setTimeout(() => mascot.react('greet'), 600); } } catch {}
 })

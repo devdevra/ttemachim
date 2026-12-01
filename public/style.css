@@ -80,7 +80,7 @@ p { margin: 0 }
 .bubble.err { align-self: flex-start; background: transparent; border: 1.5px solid var(--mark); color: var(--fg) }
 .bubble.wait { color: var(--muted) }
 .quick { display: flex; gap: 8px; flex-wrap: wrap }
-.composer { display: flex; gap: 8px; margin: 0 -16px -24px; padding: 10px 12px calc(14px + env(safe-area-inset-bottom, 0px)); background: var(--surface); border-top: 1px solid var(--line-soft); position: sticky; bottom: 0 }
+.composer { display: flex; gap: 8px; margin: 0 -16px -24px; padding: 10px 12px; background: var(--surface); border-top: 1px solid var(--line-soft) }
 .composer input { flex: 1; min-width: 0; height: 52px; padding: 0 16px; border-radius: 999px; border: 1.5px solid var(--line); background: var(--bg) }
 .send { width: 52px; height: 52px; border: 0; border-radius: 999px; background: var(--accent); color: var(--on-accent); cursor: pointer; display: grid; place-items: center }
 .send svg { fill: none; stroke: currentColor; stroke-width: 2.2px; stroke-linecap: round; stroke-linejoin: round }
@@ -93,13 +93,22 @@ p { margin: 0 }
 .status.bad { color: var(--mark) }
 .status.good { color: var(--ok) }
 .tabs { position: sticky; bottom: 0; display: grid; grid-template-columns: repeat(4, 1fr); background: var(--surface); border-top: 1px solid var(--line-soft); padding-bottom: env(safe-area-inset-bottom, 0px) }
-.tabs button { min-height: 56px; border: 0; background: none; cursor: pointer; font-weight: 500; color: var(--muted); position: relative }
+.tabs button { min-height: 60px; padding: 6px 0 4px; border: 0; background: none; cursor: pointer; font-size: 13px; font-weight: 500; color: var(--muted); position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px }
+.tab-ic { fill: none; stroke: currentColor; stroke-width: 1.9px; stroke-linecap: round; stroke-linejoin: round }
+.tabs button[aria-current="page"] .tab-ic { stroke-width: 2.4px }
 .tabs button[aria-current="page"] { color: var(--accent); font-weight: 700; box-shadow: inset 0 3px 0 var(--accent) }
-.badge { position: absolute; top: 10px; margin-left: 4px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--mark); color: #fff; font-size: 12px; line-height: 18px }
+.badge { position: absolute; top: 4px; left: calc(50% + 6px); min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--mark); color: #fff; font-size: 12px; line-height: 18px }
 .badge[hidden] { display: none }
 button:focus-visible, input:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px }
-body.chatting .tabs { display: none }
-@media (min-width: 521px) { body.chatting .tabs { display: grid } }
+/* 대화: 화면 높이에 맞춰 대화창만 스크롤하고, 하단 바는 그대로 보여요(Apple HIG: 탭 바는 늘 보이게). */
+body.chatting .app { height: 100dvh; min-height: 0 }
+body.chatting main { overflow: hidden }
+body.chatting .log { min-height: 0 }
+/* 휴대폰에서 글을 쓰는 동안만 하단 바를 접어요. */
+body.typing .tabs { display: none }
+body.typing .composer { padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px)) }
+.tag { align-self: center; font-size: 13px; font-weight: 500; color: var(--muted); padding: 2px 10px; border-radius: 999px; background: var(--soft) }
+.tag[hidden] { display: none }
 .linkbtn { display: flex; align-items: center; justify-content: center; text-decoration: none }
 .form .label { font-weight: 700; font-size: 15px }
 .seg { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px }
@@ -283,7 +292,6 @@ body.chatting .tabs { display: none }
 .cal-seg .seg-opt { min-height: 40px; padding: 0 14px; font-weight: 400 }
 .lf-row input, .lf-row select { height: 48px; padding: 0 10px; border-radius: 14px; border: 1.5px solid var(--line); background: var(--bg); color: inherit; font: inherit }
 .people .people-empty { border: 0; background: none }
-.chat-top .chip { align-self: center }
 
 /* 내 캘린더 가져오기 */
 .cal-feeds { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px }
