@@ -36,7 +36,9 @@
         <span class="next-k"><span id="next-when"></span><span class="next-cd" id="next-cd"></span></span>
         <span class="next-t" id="next-title"></span>
         <span class="next-m" id="next-meta"></span>
-        <span class="next-story" id="next-story" hidden><span class="next-eyebrow" id="next-eyebrow"></span><span class="next-line" id="next-line"></span><span class="next-act" id="next-act"></span></span>
+        <span class="next-story" id="next-story" hidden><span class="next-eyebrow" id="next-eyebrow"></span><span class="next-line" id="next-line"></span>
+          <span class="next-brief" id="next-brief" hidden><span class="next-outfit" id="next-outfit"><i class="sw" id="next-swatch" aria-hidden="true"></i><span id="next-outfit-t"></span></span><ul class="next-alerts" id="next-alerts"></ul></span>
+          <span class="next-act" id="next-act"></span></span>
       </button>
       <div class="card story-card" id="story-card" hidden>
         <p class="eyebrow" id="story-eyebrow"></p>
@@ -46,6 +48,7 @@
       <div class="block">
         <div class="block-head"><h2>오늘 일정</h2><button type="button" class="link-btn small" data-go="cal">전체 일정</button></div>
         <ul class="events" id="events"></ul>
+        <p class="small muted day-notes" id="day-notes" hidden></p>
       </div>
       <div class="block" id="after-ask" hidden>
         <div class="block-head"><h2>방금 끝난 미팅</h2></div>
@@ -57,7 +60,7 @@
       </div>
       <div class="card setup" id="setup-card" hidden>
         <div class="card-head"><p class="card-title">시작하기</p><span class="muted small" id="setup-count"></span></div>
-        <p class="muted small">세 가지만 해 두면 마침이가 내 하루에 맞춰 알려 드려요.</p>
+        <p class="muted small">네 가지만 해 두면 마침이가 내 하루에 맞춰 알려 드려요.</p>
         <ol class="setup-list" id="setup-list"></ol>
         <button type="button" class="link-btn small" id="setup-later">나중에 할게요</button>
       </div>
@@ -398,6 +401,18 @@
         </div>
       </details>
       <p class="group-t">화면</p>
+      <details class="card sec" id="voice-card">
+        <summary><span class="sec-t">사주 말투</span><span class="sec-v" id="voice-sum"></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></summary>
+        <div class="sec-body">
+          <fieldset class="seg" id="voice-pick">
+            <legend>조언 앞에 사주 이야기를 얼마나 붙일까요?</legend>
+            <label class="seg-opt"><input type="radio" name="voice" value="more"> 많이</label>
+            <label class="seg-opt"><input type="radio" name="voice" value="some"> 조금</label>
+            <label class="seg-opt"><input type="radio" name="voice" value="work"> 실무만</label>
+          </fieldset>
+          <p class="muted small">많이: "협력의 날(비견)이라, …" · 조금: "협력의 날이라, …" · 실무만: 할 일만. 휴대폰 알림에도 같이 적용돼요.</p>
+        </div>
+      </details>
       <details class="card sec" id="font-card">
         <summary><span class="sec-t">글꼴</span><span class="sec-v" id="font-sum"></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></summary>
         <div class="sec-body">

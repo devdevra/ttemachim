@@ -9,6 +9,7 @@
 //   push:tick                5분 간격 예약 실행이 마지막으로 온 시각(정확 모드 판단)
 import { hkdfSync, createECDH, randomBytes } from 'node:crypto';
 import * as webpush from 'web-push';
+import { leadOf } from '../src/content/story.js';
 
 export const MAX_DEVICES = 5;
 export const MORNING_HOURS = [7, 8, 9];
@@ -73,10 +74,15 @@ export function kstNow(ms) {
 const hm = iso => new Date(Date.parse(iso) + 9 * 3600e3).toISOString().slice(11, 16);
 const cut = (s, n) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
-/** 아침 브리핑 알림 문구. brief는 dailyBriefing 결과 */
-export function morningMessage(brief, { hideTitles = false } = {}) {
+/**
+ * 아침 브리핑 알림 문구. brief는 dailyBriefing 결과.
+ * 오늘의 자리(primaryId)가 있으면 화면과 같은 틀 "[오늘의 결]이라, [시각·자리]에서는 [행동 하나]"로 시작해요.
+ */
+export function morningMessage(brief, { hideTitles = false } = {}, { primaryId = null, sajuVoice = 'some' } = {}) {
   const p = brief.personal;
-  const tail = [p ? [p.headline, `오늘의 색은 ${p.color.name}이에요.`].filter(Boolean).join(' ') : '생년월일을 넣으면 오늘의 조언도 함께 와요.', brief.weather?.line].filter(Boolean).join(' ');
+  const pc = primaryId ? brief.cards?.find(c => c.eventId === primaryId) : null;
+  const story = pc?.attitude ? `${leadOf(p?.why?.tenGod, sajuVoice)}${pc.time} ${hideTitles ? '자리' : pc.title}에서는 ${pc.attitude}` : null;
+  const tail = [p ? [story ?? p.headline, `오늘의 색은 ${p.color.name}이에요.`].filter(Boolean).join(' ') : '생년월일을 넣으면 오늘의 조언도 함께 와요.', brief.weather?.line].filter(Boolean).join(' ');
   if (brief.empty) return { title: '오늘은 일정이 없어요', body: cut(tail, 160), url: '/', tag: `brief-${brief.date}` };
   const first = brief.cards[0];
   const title = hideTitles ? `오늘 일정 ${brief.cards.length}개 · 첫 일정 ${first.time}` : `오늘 일정 ${brief.cards.length}개 · 첫 일정 ${first.time} ${first.title}`;
@@ -85,10 +91,10 @@ export function morningMessage(brief, { hideTitles = false } = {}) {
 }
 
 /** 미팅 전 알림 문구. card는 meetingAdvice 결과 */
-export function meetingMessage(card, minutes, { hideTitles = false } = {}) {
+export function meetingMessage(card, minutes, { hideTitles = false } = {}, { sajuVoice = 'some' } = {}) {
   const when = minutes <= 1 ? '곧' : minutes >= 60 && minutes % 60 === 0 ? `${minutes / 60}시간 뒤` : `${minutes}분 뒤`;
   const title = hideTitles ? `${when}에 미팅이 있어요` : `${when} · ${card.time} ${card.title}`;
-  const body = [`${card.kindKo} 자리 · ${card.dressKo}.`, card.attitude ?? card.prep?.[0] ?? ''].filter(Boolean).join(' ');
+  const body = [`${card.kindKo} 자리 · ${card.dressKo}.`, card.attitude ? `${leadOf(card.why?.tenGod, sajuVoice)}${card.attitude}` : card.prep ?? ''].filter(Boolean).join(' ');
   return { title: cut(title, 80), body: cut(body, 160), url: card.eventId && /^[\w-]{1,80}$/.test(card.eventId) ? `/?event=${card.eventId}` : '/', tag: `mtg-${card.eventId ?? card.start}` };
 }
 
@@ -98,7 +104,7 @@ export function meetingMessage(card, minutes, { hideTitles = false } = {}) {
  * @param {object} o.users createUsers 결과
  * @param {string} [o.secret] TTEMACHIM_SECRET (VAPID 키를 만듦)
  * @param {string} [o.publicUrl] VAPID subject(애플은 URL이나 mailto만 받음)
- * @param {(uid:string)=>Promise<object|null>} o.load 사람 하나의 { birth, events(from,to), briefing(date), advice(event) }
+ * @param {(uid:string)=>Promise<object|null>} o.load 사람 하나의 { birth, events(from,to), briefing(date), advice(event), story?(date) → { primaryId, sajuVoice } }
  * @param {Function} [o.send] 테스트용 web-push sendNotification 대체
  * @param {()=>number} [o.now]
  */
@@ -207,7 +213,7 @@ export function createPush({ store, users, secret, publicUrl, load, send = webpu
         // 아침 브리핑: 정확 모드면 고른 시각부터 정오 전까지, 하루 한 번 모드면 그 크론 때.
         const morningDue = s.morning && !sent.morning && hour < 12 && (isPrecise ? hour >= s.morningHour : daily);
         if (morningDue) {
-          const msg = morningMessage(await who.briefing(date), s);
+          const msg = morningMessage(await who.briefing(date), s, await who.story?.(date, t) ?? {});
           if (await deliver(uid, doc, msg, { ttl: BRIEF_TTL })) { out.morning++; }
           sent.morning = true; changed = true; // 실패해도 다시 시도하지 않음(같은 아침에 여러 번 오는 것보다 나음)
         }
@@ -225,7 +231,7 @@ export function createPush({ store, users, secret, publicUrl, load, send = webpu
             const k = `${e.id ?? ''}|${e.start}`;
             if (sent.ev[k]) continue;
             const minutes = Math.round((start - t) / 60e3);
-            const msg = meetingMessage(who.advice(e), minutes, s);
+            const msg = meetingMessage(who.advice(e), minutes, s, await who.story?.(date, t) ?? {});
             if (await deliver(uid, doc, msg, { ttl: (start - t) / 1000, urgency: 'high' })) out.meetings++;
             sent.ev[k] = 1; changed = true;
           }

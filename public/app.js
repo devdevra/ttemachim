@@ -115,7 +115,9 @@ function renderToday() {
   const mine = state.events.filter(e => dateOf(e.start) <= t.date && dateOf(new Date(Date.parse(e.end) - 1).toISOString()) >= t.date);
   $('#events').replaceChildren(...(mine.length ? mine.map(e => evRow(e)) : [el('li', { class: 'ev-empty' }, '오늘은 일정이 없어요. ', el('button', { type: 'button', class: 'link-btn', onclick: () => openNewEvent(t.date) }, '일정 넣기'), state.setup?.calendar ? null : ' · ', state.setup?.calendar ? null : el('button', { type: 'button', class: 'link-btn', 'data-card': 'cal-card' }, '내 캘린더 가져오기'))]));
   // 오늘 끝난 미팅 가운데 기록이 없는 것: 한 줄로 물어봐요(알림으로 재촉하지 않음).
-  const ended = mine.filter(e => !e.allDay && e.busy !== false && Date.parse(e.end) <= Date.now() && !e.after && !e.afterSkip).slice(-2);
+  // 맨 위 카드가 이미 '방금 끝난 자리'로 묻는 일정은 빼요.
+  const asked = story?.line?.scene === 'post_meeting' ? story.line.eventId : null;
+  const ended = mine.filter(e => !e.allDay && e.busy !== false && Date.parse(e.end) <= Date.now() && !e.after && !e.afterSkip && e.id !== asked).slice(-2);
   $('#after-ask').hidden = !ended.length;
   $('#after-list').replaceChildren(...ended.map(e => el('li', { class: 'ev' }, el('button', { type: 'button', class: 'ev-btn', onclick: () => openMeeting(e.id) },
     el('span', { class: 'ev-time' }, timeOf(e.start)), el('span', { class: 'ev-main' }, el('span', { class: 'ev-title' }, e.title), el('span', { class: 'ev-tip' }, '어땠나요? 한 줄 남기기')), el('span', { class: 'ev-end' }, chev())))));
@@ -128,6 +130,7 @@ function renderToday() {
 
 // 처음 쓰는 사람 안내: 오늘 탭 '시작하기' 세 단계. 권한 창은 여기서 띄우지 않고 해당 카드로 데려가기만 해요.
 const SETUP_STEPS = [
+  { key: 'meeting', title: '중요한 미팅 하나 넣기', why: '그 자리에 맞는 옷차림과 대화 조언을 바로 받아요.', add: true },
   { key: 'birth', title: '생일 넣기', why: '나만의 오늘의 색과 미팅 조언이 생겨요.', go: 'saju' },
   { key: 'calendar', title: '내 캘린더 가져오기', why: '원래 쓰던 일정에도 조언을 붙이고 겹치는 시간을 피해요.', card: 'cal-card' },
   { key: 'push', title: '휴대폰 알림 켜기', why: '아침 브리핑과 미팅 전 한 줄을 알림으로 받아요.', card: 'push-card' }
@@ -181,6 +184,17 @@ function renderNext() {
   card.hidden = !e; clearInterval(nextTimer);
   $('#next-story').hidden = !focus;
   if (focus) { $('#next-eyebrow').textContent = line.eyebrow; $('#next-line').textContent = line.short ?? line.text; $('#next-act').textContent = line.action ? `${line.action.label} ›` : ''; }
+  // 오늘 브리핑 합치기: 오늘 자리를 가리키면 옷 한 벌·주의할 시간은 이 카드에, 날씨·빈 시간은 오늘 일정 아래로.
+  const merged = !!focus && ['morning', 'pre_meeting'].includes(line.scene) && dateOf(focus.start) === state.today.date && !!story?.day;
+  const o = merged ? story.day.outfit : null;
+  $('#next-brief').hidden = !merged || (!o && !story.day.alerts.length);
+  if (merged) {
+    $('#next-outfit').hidden = !o; $('#next-outfit-t').textContent = (o?.eventId === focus.id ? o.short : o?.line) ?? '';
+    $('#next-swatch').hidden = !o?.hex; if (o?.hex) $('#next-swatch').style.background = o.hex;
+    $('#next-alerts').replaceChildren(...story.day.alerts.map(a => el('li', {}, a.text)));
+  }
+  document.body.classList.toggle('brief-merged', merged);
+  renderDayNotes();
   renderStoryCard(line && !focus ? line : null);
   if (!e) return;
   card.onclick = () => openMeeting(e.id);
@@ -205,14 +219,14 @@ function renderNext() {
   nextTimer = setInterval(tick, 30000);
 }
 function renderSetup() {
-  const s = state.setup ?? { birth: !!state.personal, calendar: false, push: false };
+  const s = state.setup ?? { meeting: false, birth: !!state.personal, calendar: false, push: false };
   const done = SETUP_STEPS.filter(x => s[x.key]).length;
   let later = false; try { later = localStorage.getItem('ttemachim:setup-later') === '1'; } catch {}
   $('#setup-card').hidden = done === SETUP_STEPS.length || later;
   $('#setup-count').textContent = `${done}/${SETUP_STEPS.length}`;
   $('#setup-list').replaceChildren(...SETUP_STEPS.map(x => {
     const ok = !!s[x.key];
-    const attrs = { type: 'button', class: `setup-step${ok ? ' done' : ''}`, ...(x.go ? { 'data-go': x.go } : { 'data-card': x.card }) };
+    const attrs = { type: 'button', class: `setup-step${ok ? ' done' : ''}`, ...(x.add ? { onclick: () => openNewEvent(state.today.date) } : x.go ? { 'data-go': x.go } : { 'data-card': x.card }) };
     if (ok) attrs['aria-label'] = `${x.title}, 끝났어요`;
     return el('li', {}, el('button', attrs,
       el('span', { class: 'setup-mark', 'aria-hidden': 'true' }, ok ? '✓' : ''),
@@ -918,9 +932,19 @@ async function renderFortune() {
   $('#fy-why').textContent = `${f.why} ${f.note}`;
 }
 
+// 브리핑을 맨 위 카드에 합쳤을 때: 날씨와 빈 시간 한 줄만 오늘 일정 아래에.
+let lastBrief = null;
+function renderDayNotes() {
+  const b = lastBrief, on = document.body.classList.contains('brief-merged') && b && !b.empty;
+  const w = on ? b.weather : null;
+  const text = on ? [w && `${w.line}${w.clothes ? ` ${w.clothes}` : ''}`, b.free.length && `빈 시간 ${b.free.map(f => `${f.from}~${f.to}`).join(', ')}${b.freeTip ? `. ${b.freeTip}` : ''}`].filter(Boolean).join(' · ') : '';
+  $('#day-notes').hidden = !text; $('#day-notes').textContent = text;
+  $('#briefing').hidden = on || (!b || (b.empty && !b.weather && !b.weatherSetup));
+}
 // 오늘 브리핑: 오늘 일정이 있을 때만 보여 줍니다.
 async function renderBriefing() {
   let b; try { b = await api('/api/briefing'); } catch { return; }
+  lastBrief = b;
   // 날씨 한 줄(기상청). 일정이 없는 날에도 날씨가 있으면 카드를 보여 줍니다.
   const w = b.weather;
   $('#brief-weather').hidden = !w; $('#brief-weather').textContent = w ? `${w.line}${w.clothes ? ` ${w.clothes}` : ''} (${w.source})` : '';
@@ -933,6 +957,7 @@ async function renderBriefing() {
   $('#brief-outfit').textContent = o.line;
   $('#brief-alerts').replaceChildren(...b.alerts.map(a => el('li', {}, a.text)));
   $('#brief-free').textContent = b.free.length ? `빈 시간 ${b.free.map(f => `${f.from}~${f.to}`).join(', ')}${b.freeTip ? `. ${b.freeTip}` : ''}` : '';
+  renderDayNotes();
 }
 
 // 미팅 카드(아래에서 올라오는 시트)
@@ -1180,6 +1205,13 @@ function applyFont(v, save = false) {
   document.querySelectorAll('#font-pick input').forEach(i => { i.checked = i.value === v; });
 }
 { let f = 'title'; try { f = localStorage.getItem('ttemachim:font') || f; } catch {} applyFont(f); }
+// 사주 말투: 화면·알림 문장의 앞머리("협력의 날이라,")를 얼마나 말할지. 알림에도 쓰여 계정에 저장해요.
+const VOICE_KO = { more: '많이', some: '조금', work: '실무만' };
+function paintVoice(v) { $('#voice-sum').textContent = VOICE_KO[v] ?? ''; document.querySelectorAll('#voice-pick input').forEach(i => { i.checked = i.value === v; }); }
+$('#voice-card').addEventListener('toggle', async () => { if (!$('#voice-card').open) return; try { paintVoice((await api('/api/prefs')).sajuVoice); } catch {} }, { once: true });
+$('#voice-pick').addEventListener('change', async e => {
+  try { paintVoice((await api('/api/prefs', { sajuVoice: e.target.value })).sajuVoice); renderStory(); } catch (err) { toast(err.message); }
+});
 document.querySelector('#font-pick')?.addEventListener('change', e => applyFont(e.target.value, true));
 try { const m = localStorage.getItem('ttemachim:cal-mode'); if (m === 'month' || m === 'day') cal.mode = m; } catch {}
 const calRange = () => {

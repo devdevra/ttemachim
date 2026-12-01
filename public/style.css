@@ -583,3 +583,8 @@ body.typing #view-chat#view-chat .mascot.lg { width: 56px; height: 56px }
 .story-card .btn { align-self: flex-start }
 .pin-btn { align-self: flex-start; min-height: 44px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line, rgba(0, 0, 0, .12)); background: transparent; color: var(--fg); cursor: pointer; font-size: 14px; font-weight: 500 }
 .pin-btn[aria-pressed="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg); font-weight: 700 }
+.next-brief { display: flex; flex-direction: column; gap: 4px; margin-top: 2px; font-size: 13.5px; line-height: 1.5; opacity: .92 }
+.next-outfit { display: flex; gap: 8px; align-items: flex-start }
+.next-outfit .sw { flex: none; width: 12px; height: 12px; margin-top: 4px; border-radius: 50%; box-shadow: 0 0 0 2px rgba(255, 255, 255, .5) }
+.next-alerts { margin: 0; padding-left: 18px }
+.day-notes { margin: 8px 0 0 }

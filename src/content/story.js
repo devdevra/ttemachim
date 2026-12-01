@@ -2,7 +2,7 @@
 // 규칙만 쓰고 AI는 쓰지 않습니다. 메모·체크리스트의 내용은 담지 않고 상태(있음/없음, 개수)만 담습니다.
 // 근거: 1단계 설계 문서(때마침 1단계 설계: 스토리 스냅샷과 장면 판정).
 import { inferMeta, kstParts, meetingAdvice, dailyBriefing } from './meeting.js';
-import { personalToday } from './today.js';
+import { personalToday, THEMES } from './today.js';
 
 const DRESS_RANK = { casual: 0, smart: 1, formal: 2 };
 const MIN = 60e3;
@@ -140,15 +140,27 @@ export function buildStorySnapshot({ birth = null, events = [], personFor = () =
     day: {
       events: dayEvents,
       free: brief.free ?? [], freeTip: brief.freeTip ?? null, alerts: brief.alerts ?? [],
+      outfit: brief.outfit ? { line: brief.outfit.line, short: brief.cards.find(c => c.eventId === brief.outfit.basedOn?.eventId)?.outfit.line ?? brief.outfit.line, hex: brief.outfit.accent?.hex ?? null, eventId: brief.outfit.basedOn?.eventId ?? null } : null,
       morningSent: !!pushSent?.morning,
       tomorrowFirst: tf ? { eventId: tf.id ?? null, title: tf.title, start: tf.start, time: kstParts(tf.start).time } : null
     },
     weather: weather ?? null,
     missing,
-    prefs: { sajuVoice: ['more', 'some', 'work'].includes(prefs.sajuVoice) ? prefs.sajuVoice : 'some' }
+    prefs: { sajuVoice: SAJU_VOICES.includes(prefs?.sajuVoice) ? prefs.sajuVoice : 'some' }
   };
   snap.line = storyLine(snap);
   return snap;
+}
+
+export const SAJU_VOICES = ['more', 'some', 'work'];
+/**
+ * 문장 앞머리 "[오늘의 결]이라, ". 사주 말투 조절: more는 십신 이름까지, some은 주제만, work는 빼고 행동만.
+ * @param {string|undefined} tenGod 그날 십신
+ */
+export function leadOf(tenGod, voice = 'some') {
+  const th = tenGod && THEMES[tenGod]?.theme;
+  if (!th || voice === 'work') return '';
+  return voice === 'more' ? `${th}의 날(${tenGod})이라, ` : `${th}의 날이라, `;
 }
 
 // 일정 없는 날 한 가지: 오늘의 결(십신 묶음)마다. 아침 브리핑의 빈 시간 팁과 같은 말.
@@ -168,7 +180,7 @@ const EMPTY_TIP = {
 export function storyLine(snap) {
   const { scene } = snap.meta;
   const t = snap.today, f = snap.focus;
-  const lead = t ? `${t.theme}의 날이라, ` : '';
+  const lead = leadOf(t?.why?.tenGod, snap.prefs?.sajuVoice);
   const out = (eyebrow, text, extra = {}) => ({ scene, eyebrow, text, eventId: null, mood: t?.mood ?? 'calm', action: null, ...extra });
   const place = x => `${x.time} ${x.title}`;
   const left = x => (x.todos.total > x.todos.done ? ` 준비할 것이 ${x.todos.total - x.todos.done}개 남았어요.` : '');
@@ -191,7 +203,10 @@ export function storyLine(snap) {
     return out('오늘 정리', `오늘 자리 ${done.length}개를 마쳤어요. ${open ? `기록이 없는 자리가 ${open}개 있어요. ` : ''}${tail}`, { eventId: tf?.eventId ?? null, mood: 'sleepy', action: tf ? { kind: 'open', label: '내일 자리 보기' } : null });
   }
   // 빈 날(또는 남은 일정 없는 낮)
-  if (!t) return out('오늘 할 한 가지', '생일을 넣으면 오늘에 맞는 한 가지를 알려 드려요.', { action: { kind: 'birth', label: '생일 넣기' } });
+  // 생일이 없으면: 일정이 없을 땐 중요한 미팅 하나부터(첫 실행 순서), 일정이 있으면 생일을 권해요.
+  if (!t) return scene === 'empty_day'
+    ? out('처음이라면', '가장 중요한 미팅 하나를 넣어 보세요. 그 자리에 맞는 옷차림과 대화 한 줄을 바로 알려 드려요.', { action: { kind: 'add', label: '미팅 넣기' } })
+    : out('오늘 할 한 가지', '생일을 넣으면 오늘에 맞는 한 가지를 알려 드려요.', { action: { kind: 'birth', label: '생일 넣기' } });
   const free = scene === 'empty_day' ? '일정 없는 오늘은' : '남은 시간은';
   return out('오늘 할 한 가지', `${lead}${free} ${EMPTY_TIP[t.theme] ?? EMPTY_TIP.준비}`, { action: scene === 'empty_day' ? { kind: 'add', label: '일정 넣기' } : null });
 }

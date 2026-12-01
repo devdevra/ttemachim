@@ -2,7 +2,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { pickPrimary, sceneOf, buildStorySnapshot } from '../src/content/story.js';
+import { pickPrimary, sceneOf, buildStorySnapshot, leadOf } from '../src/content/story.js';
+import { morningMessage, meetingMessage } from '../server/push.js';
+import { dailyBriefing, meetingAdvice } from '../src/content/meeting.js';
 import { createApp } from '../server/app.js';
 
 const D = '2026-12-02';
@@ -223,7 +225,8 @@ test('한 문장: 장면마다 틀을 따르고 금지어가 없음', () => {
   assert.equal(eve.eventId, 'c');
   assert.match(eve.text, /오늘 자리 2개를 마쳤어요\. 기록이 없는 자리가 2개 있어요\. 내일은 08:00 조찬부터예요\./);
   assert.match(lineAt([], '09:00').text, /의 날이라, 일정 없는 오늘은 /);
-  assert.equal(lineAt([], '09:00', null).action.kind, 'birth');
+  assert.equal(lineAt([], '09:00', null).action.kind, 'add'); // 첫 실행: 미팅 하나 먼저
+  assert.equal(lineAt([ev('a', '단가 협상', '08:00', '08:30', { after: 'x' })], '09:00', null).action.kind, 'birth');
   assert.match(lineAt([a], '08:00', null).text, /^14:00 단가 협상 전에 /);
   // 한 달치 날짜 x 장면에서 금지어 없음
   for (let d = 1; d <= 31; d++) {
@@ -235,4 +238,56 @@ test('한 문장: 장면마다 틀을 따르고 금지어가 없음', () => {
     }
     assert.doesNotMatch(buildStorySnapshot({ birth: me, events: [], now: at('09:00', date) }).line.text, FORBIDDEN);
   }
+});
+
+// ── 3단계: 사주 말투, 알림 문구, 합친 브리핑 ──
+test('사주 말투: 많이는 십신까지, 조금은 주제만, 실무만은 앞머리 없음', () => {
+  assert.equal(leadOf('비견', 'more'), '협력의 날(비견)이라, ');
+  assert.equal(leadOf('비견', 'some'), '협력의 날이라, ');
+  assert.equal(leadOf('비견', 'work'), '');
+  assert.equal(leadOf(undefined, 'some'), '');
+  const a = ev('a', '단가 협상', '14:00', '15:00');
+  const work = buildStorySnapshot({ birth: me, events: [a], now: at('08:00'), prefs: { sajuVoice: 'work' } }).line;
+  assert.match(work.text, /^14:00 단가 협상에서는 /);
+  assert.equal(buildStorySnapshot({ birth: me, events: [a], now: at('08:00'), prefs: { sajuVoice: 'loud' } }).prefs.sajuVoice, 'some');
+});
+
+test('알림 문구도 같은 틀: 아침은 오늘의 자리, 미팅 전은 결 + 대화 한 줄, 제목 숨기기 지킴', () => {
+  const a = ev('a', 'A사 투자 미팅', '15:00', '16:00'), b = ev('b', '팀 회의', '10:00', '11:00');
+  const brief = dailyBriefing(me, [a, b], D);
+  const m = morningMessage(brief, {}, { primaryId: 'a', sajuVoice: 'some' });
+  assert.match(m.body, /^.+의 날이라, 15:00 A사 투자 미팅에서는 /);
+  const hidden = morningMessage(brief, { hideTitles: true }, { primaryId: 'a' });
+  assert.ok(!hidden.body.includes('A사') && !hidden.title.includes('A사'), hidden.body);
+  assert.match(hidden.body, /15:00 자리에서는 /);
+  assert.doesNotMatch(morningMessage(brief, {}, { primaryId: 'a', sajuVoice: 'work' }).body, /의 날/);
+  const mm = meetingMessage(meetingAdvice(me, a), 30, {}, { sajuVoice: 'more' });
+  assert.match(mm.body, /^첫 만남 자리 · 정장\. .+의 날\(.+\)이라, /);
+  assert.equal(meetingMessage(meetingAdvice(null, a), 30).body, `첫 만남 자리 · 정장. ${meetingAdvice(null, a).prep}`);
+});
+
+test('합친 브리핑: 스냅샷에 옷 한 벌(자리 기준 짧은 문장)과 주의할 시간', () => {
+  const a = ev('a', 'A사 투자 미팅', '15:00', '16:00'), b = ev('b', '팀 회의', '15:30', '16:30');
+  const snap = buildStorySnapshot({ birth: me, events: [a, b], now: at('08:00') });
+  assert.equal(snap.day.outfit.eventId, 'a');
+  assert.match(snap.day.outfit.short, /^정장 자리예요/);
+  assert.match(snap.day.outfit.line, /^15:00 A사 투자 미팅 기준으로/);
+  assert.equal(snap.day.alerts[0].type, 'overlap');
+  assert.match(snap.day.alerts[0].text, /A사 투자 미팅과 15:30 팀 회의/);
+});
+
+test('사주 말투 저장 API: 정해진 값만, 탈퇴하면 지움', async () => {
+  const app = await createApp({ today: () => D, clock: () => at('08:00') });
+  const srv = createServer(app.handle);
+  await new Promise(r => srv.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${srv.address().port}`;
+  const post = async (p, body) => { const r = await fetch(base + p, { method: 'POST', headers: { 'content-type': 'application/json', 'x-ttemachim': '1' }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json() }; };
+  try {
+    assert.equal((await (await fetch(`${base}/api/prefs`)).json()).sajuVoice, 'some');
+    assert.equal((await post('/api/prefs', { sajuVoice: 'loud' })).status, 400);
+    assert.equal((await post('/api/prefs', { sajuVoice: 'work' })).body.sajuVoice, 'work');
+    assert.equal((await (await fetch(`${base}/api/story`)).json()).prefs.sajuVoice, 'work');
+    const { USER_KINDS } = await import('../server/users.js');
+    assert.ok(USER_KINDS.includes('prefs'));
+  } finally { await new Promise(r => srv.close(r)); }
 });

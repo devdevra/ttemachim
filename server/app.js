@@ -13,7 +13,7 @@ import { holidayName } from '../src/content/holidays.js';
 import { natalChart } from '../src/engine/chart.js';
 import { personalToday, compatTaste } from '../src/content/today.js';
 import { meetingAdvice, dailyBriefing, birthFromProfile, kstParts, KINDS, DRESSES, KIND_KO as KIND_KO_SERVER } from '../src/content/meeting.js';
-import { buildStorySnapshot } from '../src/content/story.js';
+import { buildStorySnapshot, pickPrimary, SAJU_VOICES } from '../src/content/story.js';
 import { compatCard, findTimes, dayPillarIndex, pillarOf, MAX_PEOPLE } from '../src/content/people.js';
 import { randomBytes } from 'node:crypto';
 import { dailyTarot, meetingTarot } from '../src/content/tarot.js';
@@ -184,7 +184,12 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
       return {
         events: (from, to) => ctx.schedule.listEvents(from, to),
         briefing: async date => { const from = `${date}T00:00:00+09:00`; return { ...dailyBriefing(birth, ctx.schedule.listEvents(from, new Date(Date.parse(from) + 864e5).toISOString()), date, personFor), weather: await safeWeather(() => weather.day(uid, date)) }; },
-        advice: e => meetingAdvice(birth, e, birth ? personFor(e) : null)
+        advice: e => meetingAdvice(birth, e, birth ? personFor(e) : null),
+        story: async (date, at = clock()) => {
+          const from = `${date}T00:00:00+09:00`;
+          const p = pickPrimary(ctx.schedule.listEvents(from, new Date(Date.parse(from) + 864e5).toISOString()), at);
+          return { primaryId: p?.event.id ?? null, sajuVoice: (await users.read(uid, 'prefs'))?.sajuVoice ?? 'some' };
+        }
       };
     }
   });
@@ -212,8 +217,10 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
     try { return [200, await fn()]; }
     catch (e) { if (e instanceof PushError) return [e.status, { error: e.message }]; console.error('[push]', e?.name ?? '', e?.message ?? ''); return [500, { error: '알림을 처리하지 못했어요.' }]; }
   };
-  /** 처음 쓰는 사람 안내의 세 단계가 끝났는지(새 저장 키 없음) */
+  /** 처음 쓰는 사람 안내의 네 단계가 끝났는지(새 저장 키 없음) */
   const setupOf = async ctx => ({
+    // 첫 실행은 캘린더 연결보다 '중요한 미팅 하나'를 먼저: 직접 넣은 일정이 하나라도 있으면 끝
+    meeting: ctx.schedule.snapshot().events.some(e => !e.source),
     birth: !!birthOf(ctx.profile),
     calendar: ((await users.read(ctx.uid, 'calendars'))?.feeds?.length ?? 0) > 0,
     push: ((await users.read(ctx.uid, 'push'))?.subs?.length ?? 0) > 0
@@ -369,12 +376,22 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
       const from = `${date}T00:00:00+09:00`;
       const events = ctx.schedule.listEvents(from, new Date(Date.parse(from) + 2 * 864e5).toISOString());
       const setup = await setupOf(ctx);
+      const prefs = (await users.read(ctx.uid, 'prefs')) ?? {};
       return [200, buildStorySnapshot({
+        prefs,
         birth: birthOf(ctx.profile), events, personFor: e => personOf(ctx, e.personId),
         pushSent: await store.get(`push:sent:${ctx.uid}:${date}`),
         weather: await safeWeather(() => weather.day(ctx.uid, date)), weatherEnabled: weather.enabled,
         setup, now
       })];
+    },
+    // 화면 설정(서버에 저장하는 것): 사주 말투. 알림 문구에도 쓰여서 기기가 아니라 계정에 둬요.
+    'GET /api/prefs': async ctx => [200, { sajuVoice: (await users.read(ctx.uid, 'prefs'))?.sajuVoice ?? 'some' }],
+    'POST /api/prefs': async (ctx, body) => {
+      if (!SAJU_VOICES.includes(body?.sajuVoice)) return [400, { error: '사주 말투 값이 올바르지 않아요.' }];
+      const next = { ...((await users.read(ctx.uid, 'prefs')) ?? {}), sajuVoice: body.sajuVoice };
+      await users.write(ctx.uid, 'prefs', next);
+      return [200, { sajuVoice: next.sajuVoice }];
     },
     // 음력 입력 도우미: 그해 달 목록(윤달·길이), 날짜까지 주면 양력도.
     'GET /api/lunar': async (ctx, body, res, url) => {

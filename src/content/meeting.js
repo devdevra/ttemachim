@@ -105,6 +105,8 @@ export function kstParts(iso) {
   return { date: d.slice(0, 10), time: d.slice(11, 16) };
 }
 const dayNumber = date => Math.floor(Date.parse(`${date}T00:00:00Z`) / 864e5);
+/** 받침이 있으면 '과', 없으면 '와'(한글이 아니면 '와') */
+const gwa = w => { const c = String(w).charCodeAt(String(w).length - 1) - 0xAC00; return c >= 0 && c < 11172 && c % 28 ? '과' : '와'; };
 const groupOf = god => GROUPS[Math.floor(TEN_GODS.indexOf(god) / 2)];
 
 /**
@@ -188,7 +190,7 @@ export function dailyBriefing(birth, events, date, personFor = () => null) {
   for (let i = 1; i < list.length; i++) {
     const prevEnd = Date.parse(list[i - 1].end ?? list[i - 1].start), next = Date.parse(list[i].start);
     const gap = (next - prevEnd) / 60000;
-    if (gap < 0) alerts.push({ type: 'overlap', text: `${cards[i - 1].time} ${list[i - 1].title}와 ${cards[i].time} ${list[i].title} 시간이 겹쳐요.` });
+    if (gap < 0) alerts.push({ type: 'overlap', text: `${cards[i - 1].time} ${list[i - 1].title}${gwa(list[i - 1].title)} ${cards[i].time} ${list[i].title} 시간이 겹쳐요.` });
     else if (gap < 15) alerts.push({ type: 'tight', text: `${cards[i - 1].title} 끝나고 ${cards[i].title}까지 ${Math.round(gap)}분이라 이동 시간이 빠듯해요.` });
   }
   for (const c of cards) if (c.why?.relation && c.timing === TIMING.chung) alerts.push({ type: 'chung', text: `${c.time} ${c.title}: ${TIMING.chung}` });
