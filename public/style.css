@@ -1,6 +1,8 @@
-/* 제목 글꼴: 리틱체(REATIC) 1.0.0, © 2026 리틱인더스트리. 본문은 Noto Sans KR. */
+/* 제목 글꼴: 리틱체(REATIC) 1.0.0, © 2026 리틱인더스트리. 본문은 좁은 폭(Narrow), 없는 글자(한자 등)는 Noto Sans KR. */
 @font-face { font-family: 'REATIC'; src: url('/assets/fonts/REATIC-Regular.woff2') format('woff2'); font-weight: 400; font-display: swap }
 @font-face { font-family: 'REATIC'; src: url('/assets/fonts/REATIC-Bold.woff2') format('woff2'); font-weight: 700; font-display: swap }
+@font-face { font-family: 'REATIC Narrow'; src: url('/assets/fonts/REATIC-Narrow.woff2') format('woff2'); font-weight: 400 500; font-display: swap }
+@font-face { font-family: 'REATIC Narrow'; src: url('/assets/fonts/REATIC-NarrowBold.woff2') format('woff2'); font-weight: 700 800; font-display: swap }
 /* 때마침 화면 v2: 모바일 먼저, 덜어낸 디자인, 짧은 모션.
    색 역할: 남색=누르는 것·내 일정, 금색=마침이 제안(승인 대기), 초록=좋은 날, 빨강=주의·오류.
    모션: 누름 100ms, 탭 200ms, 시트 열기 250ms(감속)·닫기 200ms(가속), 목록 등장 300ms. 동작 줄이기면 모두 끔. */
@@ -9,7 +11,7 @@
   --bg: #FAF8F4; --surface: #FFFFFF; --fill: #F2F0EA; --soft: #EEF1F8; --fg: #1B1F2E; --muted: #5F6478; --faint: #9A9EAD; --line: #E3DFD5; --line-soft: #EEEBE4;
   --accent: #2B3A67; --on-accent: #FFFFFF; --mark: #B8432F; --mark-soft: #FBECE8; --ok: #2F7F6F; --ok-soft: #E6F2EE; --gold: #B98A2B; --gold-soft: #FBF5E7; --gold-ink: #7A5C18;
   --shadow: 0 1px 2px rgba(27, 31, 46, .04), 0 4px 16px rgba(27, 31, 46, .05);
-  --display: 'REATIC', 'Noto Sans KR', sans-serif; --body: 'Noto Sans KR', system-ui, sans-serif;
+  --display: 'REATIC', 'Noto Sans KR', sans-serif; --body: 'REATIC Narrow', 'Noto Sans KR', system-ui, sans-serif;
   --e-std: cubic-bezier(.4, 0, .2, 1); --e-out: cubic-bezier(0, 0, .2, 1); --e-in: cubic-bezier(.4, 0, 1, 1);
   --t-press: 100ms; --t-s: 200ms; --t-m: 250ms; --t-l: 300ms;
   --tabs-h: 62px; --safe-b: env(safe-area-inset-bottom, 0px);
@@ -38,8 +40,8 @@ h1 { margin: 0; font: 700 28px/1.2 var(--display); letter-spacing: -.4px }
 h1.name { font-size: 19px; letter-spacing: 0 }
 h2 { margin: 0; font: 700 17px/1.3 var(--display) }
 p { margin: 0 }
-.over { font-size: 13px; font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums }
-.eyebrow { font-size: 13px; font-weight: 700; color: var(--accent); font-variant-numeric: tabular-nums }
+.over { font-size: 13px; font-weight: 500; color: var(--muted) }
+.eyebrow { font-size: 13px; font-weight: 700; color: var(--accent) }
 .muted { color: var(--muted) }
 .small { font-size: 13.5px }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
@@ -84,7 +86,7 @@ p { margin: 0 }
 
 /* 다음 일정 */
 .next { width: 100%; text-align: left; border: 0; cursor: pointer; background: var(--accent); color: var(--on-accent); border-radius: 24px; padding: 18px 20px; display: flex; flex-direction: column; gap: 8px; box-shadow: 0 10px 24px rgba(43, 58, 103, .22) }
-.next-k { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; font-weight: 500; opacity: .85; font-variant-numeric: tabular-nums }
+.next-k { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; font-weight: 500; opacity: .85 }
 .next-cd { font-weight: 700; opacity: 1 }
 .next-cd b { display: inline-block }
 .next-cd b.tick { animation: roll var(--t-l) var(--e-out) }
@@ -142,10 +144,10 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .events.fresh li:nth-child(2) { animation-delay: 40ms } .events.fresh li:nth-child(3) { animation-delay: 80ms } .events.fresh li:nth-child(4) { animation-delay: 120ms } .events.fresh li:nth-child(n+5) { animation-delay: 160ms }
 .events li.ev-new { animation: flash-row 1.4s var(--e-out) }
 @keyframes flash-row { 0%, 25% { background: var(--soft) } }
-.ev-btn, .ev-plain { width: 100%; display: grid; grid-template-columns: 58px 1fr auto; gap: 12px; align-items: center; min-height: 64px; padding: 12px 2px; border: 0; background: none; color: inherit; font: inherit; text-align: left; border-radius: 12px }
+.ev-btn, .ev-plain { width: 100%; display: grid; grid-template-columns: 68px 1fr auto; gap: 12px; align-items: center; min-height: 64px; padding: 12px 2px; border: 0; background: none; color: inherit; font: inherit; text-align: left; border-radius: 12px }
 .ev-btn { cursor: pointer }
-.ev-time { font-weight: 700; font-size: 15px; line-height: 1.2; color: var(--accent); font-variant-numeric: tabular-nums }
-.ev-time small { display: block; font-weight: 500; font-size: 12px; color: var(--faint) }
+.ev-time { font-weight: 700; font-size: 15px; line-height: 1.2; color: var(--accent) }
+.ev-time small { display: block; white-space: nowrap; font-weight: 500; font-size: 12px; color: var(--faint) }
 .ev-plain .ev-time { color: var(--muted) }
 .ev-main { display: flex; flex-direction: column; gap: 1px; min-width: 0 }
 .ev-title { font-weight: 700; font-size: 15.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
@@ -169,7 +171,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .cal-pill { position: absolute; top: 0; bottom: 0; left: 0; width: calc(100% / 7); border-radius: 16px; background: var(--fg); transition: transform var(--t-m) var(--e-std); pointer-events: none }
 .cal-pill[hidden] { display: none }
 .d { position: relative; z-index: 1; border: 0; background: none; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 8px 0 9px; min-height: 68px; font-size: 12px; font-weight: 500; color: var(--muted); border-radius: 16px }
-.d b { font-size: 17px; font-weight: 700; color: var(--fg); font-variant-numeric: tabular-nums; transition: color var(--t-s) var(--e-std) }
+.d b { font-size: 17px; font-weight: 700; color: var(--fg); transition: color var(--t-s) var(--e-std) }
 .d.sun b, .d.hol b { color: var(--mark) }
 .d[aria-selected="true"], .d[aria-selected="true"] b { color: var(--bg) }
 .d.is-today:not([aria-selected="true"]) b { color: var(--accent); text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 2px }
@@ -179,7 +181,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .d[aria-selected="true"] .dots i { background: var(--bg) }
 .cal-month { row-gap: 4px }
 .mh { text-align: center; font-size: 11.5px; font-weight: 700; color: var(--faint); padding: 2px 0 6px }
-.mc { border: 0; background: none; cursor: pointer; height: 54px; display: flex; flex-direction: column; align-items: center; gap: 2px; padding-top: 7px; font-size: 14px; font-weight: 700; border-radius: 12px; font-variant-numeric: tabular-nums; color: var(--fg) }
+.mc { border: 0; background: none; cursor: pointer; height: 54px; display: flex; flex-direction: column; align-items: center; gap: 2px; padding-top: 7px; font-size: 14px; font-weight: 700; border-radius: 12px; color: var(--fg) }
 .mc.sun, .mc.hol { color: var(--mark) }
 .mc.out { color: var(--faint); font-weight: 500 }
 .mc small { font-size: 9.5px; font-weight: 500; line-height: 10px; height: 10px; color: var(--faint) }
@@ -218,7 +220,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .kinds { display: flex; flex-direction: column; gap: 8px }
 .opt { min-height: 58px; padding: 9px 14px; border-radius: 14px; border: 0; background: var(--fill); text-align: left; cursor: pointer; display: flex; flex-direction: column; justify-content: center; gap: 1px; overflow: hidden; max-height: 120px; transition: transform var(--t-press) var(--e-std), background-color var(--t-s), box-shadow var(--t-s), opacity var(--t-l), max-height var(--t-l) var(--e-std), min-height var(--t-l) var(--e-std), padding var(--t-l) var(--e-std), margin var(--t-l) var(--e-std) }
 .opt[aria-checked="true"] { background: var(--soft); box-shadow: inset 0 0 0 2px var(--accent) }
-.opt b { font-size: 15px; font-variant-numeric: tabular-nums }
+.opt b { font-size: 15px }
 .opt span { font-size: 13px; color: var(--muted) }
 .opt .warn { color: var(--mark) }
 .opt:disabled { cursor: default; transform: none }
@@ -309,7 +311,7 @@ body.typing .composer { padding-bottom: calc(10px + var(--safe-b)) }
 .mt-e-when { display: grid; grid-template-columns: 1fr 1fr; gap: 10px }
 .mt-e-when .field:last-child { grid-column: 1 / -1 }
 .slots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px }
-.slot-btn { border: 0; background: var(--fill); border-radius: 14px; padding: 10px; text-align: left; font-size: 12.5px; color: var(--muted); cursor: pointer; min-height: 62px; font-variant-numeric: tabular-nums }
+.slot-btn { border: 0; background: var(--fill); border-radius: 14px; padding: 10px; text-align: left; font-size: 12.5px; color: var(--muted); cursor: pointer; min-height: 62px }
 .slot-btn b { display: block; font-size: 14px; color: var(--fg) }
 .slot-btn[aria-checked="true"] { background: var(--soft); box-shadow: inset 0 0 0 2px var(--accent) }
 .toast { position: fixed; left: 16px; right: 16px; bottom: calc(var(--tabs-h) + var(--safe-b) + 14px); z-index: 50; display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 13px 16px; border-radius: 16px; background: var(--fg); color: var(--bg); box-shadow: 0 6px 20px rgba(0, 0, 0, .2); max-width: 488px; margin: 0 auto; animation: rise var(--t-m) var(--e-out); font-size: 14.5px }
@@ -370,7 +372,7 @@ body.typing .composer { padding-bottom: calc(10px + var(--safe-b)) }
 .fy-areas dt { font-weight: 700; color: var(--muted) }
 .fy-areas dd { margin: 0 }
 .fy-months { list-style: none; padding: 0; margin: 4px 0; display: grid; gap: 2px }
-.fy-months li { display: grid; grid-template-columns: 3.4em 2.6em 1fr auto; gap: 8px; align-items: center; font-size: 14px; padding: 6px 8px; border-radius: 10px; font-variant-numeric: tabular-nums }
+.fy-months li { display: grid; grid-template-columns: 3.4em 2.6em 1fr auto; gap: 8px; align-items: center; font-size: 14px; padding: 6px 8px; border-radius: 10px }
 .fy-months li.good { background: var(--ok-soft) }
 .fy-months li.caution { background: var(--mark-soft) }
 .fm-when { color: var(--muted) }
@@ -510,7 +512,7 @@ body.typing #view-chat#view-chat .mascot.lg { width: 56px; height: 56px }
 .tt-all { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; padding: 0 0 10px 44px }
 .tt-all:empty { display: none }
 .tt-axis { position: relative }
-.tt-axis span { position: absolute; right: 8px; transform: translateY(-50%); font-size: 11.5px; font-weight: 500; color: var(--faint); font-variant-numeric: tabular-nums; white-space: nowrap }
+.tt-axis span { position: absolute; right: 8px; transform: translateY(-50%); font-size: 11.5px; font-weight: 500; color: var(--faint); white-space: nowrap }
 .tt-grid { position: relative; border-top: 1px solid var(--line-soft) }
 .tt-slot { display: block; width: 100%; height: 52px; border: 0; border-bottom: 1px solid var(--line-soft); background: none; cursor: pointer; padding: 0 }
 .tt-slot:active { background: var(--fill) }
