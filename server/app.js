@@ -12,7 +12,8 @@ import { lunarToSolar, lunarMonths, solarToLunar } from '../src/engine/lunar.js'
 import { holidayName } from '../src/content/holidays.js';
 import { natalChart } from '../src/engine/chart.js';
 import { personalToday, compatTaste } from '../src/content/today.js';
-import { meetingAdvice, dailyBriefing, birthFromProfile, KINDS, DRESSES, KIND_KO as KIND_KO_SERVER } from '../src/content/meeting.js';
+import { meetingAdvice, dailyBriefing, birthFromProfile, kstParts, KINDS, DRESSES, KIND_KO as KIND_KO_SERVER } from '../src/content/meeting.js';
+import { buildStorySnapshot } from '../src/content/story.js';
 import { compatCard, findTimes, dayPillarIndex, pillarOf, MAX_PEOPLE } from '../src/content/people.js';
 import { randomBytes } from 'node:crypto';
 import { dailyTarot, meetingTarot } from '../src/content/tarot.js';
@@ -55,6 +56,7 @@ export function todayInfo(date) {
  * @param {object} [opts.ai] 서비스 AI 설정(운영자 키). { kind:'claude', model, effort } 또는 { kind:'demo' }. 키는 SDK가 ANTHROPIC_API_KEY에서 읽습니다.
  * @param {(cfg:object) => object} [opts.providerFactory]
  * @param {object} [opts.store] 키-값 저장소(store.js). persistent면 배포용입니다.
+ * @param {() => number} [opts.clock] 지금 시각(밀리초). 테스트용이며 요청으로는 바꿀 수 없습니다.
  * @param {string} [opts.publicUrl] 바깥에서 보이는 주소. OAuth issuer, MCP 리소스, 소셜 로그인 돌아올 주소의 기준입니다.
  * @param {string} [opts.ownerPassword] 운영자 비밀번호 로그인(사용자 아이디 'owner').
  * @param {object} [opts.social] { google:{clientId,clientSecret}, kakao:{clientId,clientSecret,adminKey} }
@@ -67,7 +69,7 @@ export function todayInfo(date) {
  * @param {typeof fetch} [opts.fetch] 소셜 로그인 서버 호출(테스트용).
  * @param {Function} [opts.pushSend] 알림 보내기(테스트용 web-push sendNotification 대체).
  */
-export async function createApp({ dataFile, today = () => kstToday(), ai = { kind: 'demo' }, providerFactory = createProvider, publicUrl, mcpToken, store = memoryStore(), ownerPassword, social: socialConfig = {}, secret, aiDailyLimit, aiLimits = AI_LIMITS, billing: billingConfig = {}, cronSecret, trustProxy = false, fetch: fetchImpl, pushSend, kmaKey, kmaEndpoint } = {}) {
+export async function createApp({ dataFile, today = () => kstToday(), ai = { kind: 'demo' }, providerFactory = createProvider, publicUrl, mcpToken, store = memoryStore(), ownerPassword, social: socialConfig = {}, secret, aiDailyLimit, aiLimits = AI_LIMITS, billing: billingConfig = {}, cronSecret, trustProxy = false, fetch: fetchImpl, pushSend, kmaKey, kmaEndpoint, clock = () => Date.now() } = {}) {
   const remote = !!store.persistent;
   const socialOn = Object.values(socialConfig).some(c => c?.clientId);
   const loginOn = !!ownerPassword || socialOn;
@@ -360,6 +362,20 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
       try { return [200, { ...dailyBriefing(birthOf(ctx.profile), ctx.schedule.listEvents(from, new Date(Date.parse(from) + 864e5).toISOString()), date, e => personOf(ctx, e.personId)), weather: await safeWeather(() => weather.day(ctx.uid, date)), weatherSetup: weather.enabled && !(await users.read(ctx.uid, 'weather')) }]; }
       catch { return [400, { error: '계산할 수 없는 날짜예요.' }]; }
     },
+    // 스토리 스냅샷: 오늘 가장 중요한 자리와 지금 장면. 시각은 서버 시계만 씁니다(밖에서 넣을 수 없음).
+    'GET /api/story': async ctx => {
+      const now = clock();
+      const date = kstParts(new Date(now).toISOString()).date;
+      const from = `${date}T00:00:00+09:00`;
+      const events = ctx.schedule.listEvents(from, new Date(Date.parse(from) + 2 * 864e5).toISOString());
+      const setup = await setupOf(ctx);
+      return [200, buildStorySnapshot({
+        birth: birthOf(ctx.profile), events, personFor: e => personOf(ctx, e.personId),
+        pushSent: await store.get(`push:sent:${ctx.uid}:${date}`),
+        weather: await safeWeather(() => weather.day(ctx.uid, date)), weatherEnabled: weather.enabled,
+        setup, now
+      })];
+    },
     // 음력 입력 도우미: 그해 달 목록(윤달·길이), 날짜까지 주면 양력도.
     'GET /api/lunar': async (ctx, body, res, url) => {
       const year = Number(url.searchParams.get('year'));
@@ -615,7 +631,7 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
           if (ev[2] === 'tarot' && req.method === 'GET') return send(200, meetingTarot(ctx.uid, event));
           if (ev[2] === 'advice' && req.method === 'GET') return send(200, { ...meetingAdvice(birthOf(ctx.profile), event, birthOf(ctx.profile) ? personOf(ctx, event.personId) : null), weather: await safeWeather(() => weather.at(ctx.uid, event.start)) });
           if (ev[2] === 'meta' && req.method === 'POST') {
-            try { const e = ctx.schedule.setMeta(ev[1], { kind: body.kind, dress: body.dress, personId: body.personId }, { kinds: KINDS, dresses: DRESSES, people: ctx.people.map(p => p.id) }); await ctx.persist(); return send(200, meetingAdvice(birthOf(ctx.profile), e, birthOf(ctx.profile) ? personOf(ctx, e.personId) : null)); }
+            try { const e = ctx.schedule.setMeta(ev[1], { kind: body.kind, dress: body.dress, personId: body.personId, pinned: body.pinned }, { kinds: KINDS, dresses: DRESSES, people: ctx.people.map(p => p.id) }); await ctx.persist(); return send(200, meetingAdvice(birthOf(ctx.profile), e, birthOf(ctx.profile) ? personOf(ctx, e.personId) : null)); }
             catch (err) { return send(400, { error: '자리 성격이나 격식 값이 올바르지 않아요.' }); }
           }
           if (ev[2] === 'notes' && req.method === 'POST') {

@@ -264,15 +264,22 @@ export function createSchedule({ events = [], proposals = [], now = () => new Da
     /** 자리 성격·격식 저장. 사용자가 화면에서 고른 값만 받습니다. null이면 추정으로 되돌림 */
     /** 지운 상대를 일정과 후보에서 풉니다. */
     unlinkPerson(personId) { for (const x of [...state.events, ...state.proposals]) if (x.personId === personId) delete x.personId; },
-    setMeta(id, { kind, dress, personId }, allowed) {
+    setMeta(id, { kind, dress, personId, pinned }, allowed) {
       const e = state.events.find(x => x.id === id);
       if (!e) throw new RangeError('일정을 찾을 수 없습니다.');
+      if (pinned !== undefined && pinned !== null && typeof pinned !== 'boolean') throw new TypeError('pinned 값이 올바르지 않습니다.');
       for (const [k, v, ok] of [['kind', kind, allowed.kinds], ['dress', dress, allowed.dresses], ['personId', personId, allowed.people ?? []]]) {
         if (v === undefined) continue;
         if (v === null) delete e[k];
         else if (ok.includes(v)) e[k] = v;
         else throw new TypeError(`${k} 값이 올바르지 않습니다.`);
       }
+      // 오늘의 자리 고정: 하루(한국 날짜)에 하나만. 고정하면 같은 날 다른 고정은 풉니다.
+      if (pinned === true) {
+        const day = x => new Date(Date.parse(x.start) + 9 * 3600e3).toISOString().slice(0, 10);
+        for (const x of state.events) if (x !== e && x.pinned && day(x) === day(e)) delete x.pinned;
+        e.pinned = true;
+      } else if (pinned === false || pinned === null) delete e.pinned;
       return structuredClone(e);
     }
   };

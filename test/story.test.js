@@ -1,0 +1,204 @@
+// 스토리 스냅샷: 오늘의 자리(primary)와 장면(scene) 골든 테스트.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { pickPrimary, sceneOf, buildStorySnapshot } from '../src/content/story.js';
+import { createApp } from '../server/app.js';
+
+const D = '2026-12-02';
+const at = (hm, date = D) => Date.parse(`${date}T${hm}:00+09:00`);
+const iso = (hm, date = D) => new Date(at(hm, date)).toISOString();
+const ev = (id, title, s, e, extra = {}) => ({ id, title, start: iso(s, extra.date), end: iso(e, extra.endDate ?? extra.date), ...extra });
+const scene = (events, hm) => { const now = at(hm); return sceneOf(events, pickPrimary(events, now), now); };
+const me = { date: '1990-05-15', time: '10:30', gender: 'male' };
+
+// ── 장면 ──
+test('장면 1: 일정 없는 날은 empty_day', () => {
+  assert.equal(scene([], '09:00').scene, 'empty_day');
+});
+
+test('장면 2: 아침, 첫 일정까지 여유 있으면 morning', () => {
+  assert.deepEqual(scene([ev('a', '단가 협상', '10:00', '11:00')], '08:00'), { scene: 'morning', reason: 'default', eventId: null });
+});
+
+test('장면 3: 13:40, 14:00 미팅 → 임박한 미팅 전', () => {
+  assert.deepEqual(scene([ev('a', '단가 협상', '14:00', '15:00')], '13:40'), { scene: 'pre_meeting', reason: 'imminent', eventId: 'a' });
+});
+
+test('장면 4: 정확히 30분 전도 임박', () => {
+  assert.equal(scene([ev('a', '팀 회의', '14:00', '15:00')], '13:30').reason, 'imminent');
+});
+
+test('장면 5: 핵심 자리가 60분 안이면 미팅 전(primary_soon)', () => {
+  assert.deepEqual(scene([ev('a', 'A사 투자 미팅', '14:00', '15:00')], '13:15'), { scene: 'pre_meeting', reason: 'primary_soon', eventId: 'a' });
+});
+
+test('장면 6: 60분 안 일정이 핵심 자리가 아니면 morning', () => {
+  const list = [ev('a', '주간 회의', '10:00', '10:30'), ev('b', 'A사 투자 미팅', '16:00', '17:00')];
+  assert.equal(scene(list, '09:15').scene, 'morning');
+});
+
+test('장면 7: 미팅 중이면 in_meeting', () => {
+  assert.deepEqual(scene([ev('a', '단가 협상', '14:00', '15:00')], '14:20'), { scene: 'in_meeting', reason: 'during', eventId: 'a' });
+});
+
+test('장면 8: 15:30, 마지막 미팅 뒤 메모 없음 → post_meeting', () => {
+  assert.deepEqual(scene([ev('a', '단가 협상', '14:00', '15:00')], '15:30'), { scene: 'post_meeting', reason: 'no_memo', eventId: 'a' });
+});
+
+test('장면 9: 메모를 남겼거나 건너뛰었으면 미팅 후가 아님', () => {
+  assert.equal(scene([ev('a', '단가 협상', '14:00', '15:00', { after: '좋았음' })], '15:30').scene, 'morning');
+  assert.equal(scene([ev('a', '단가 협상', '14:00', '15:00', { afterSkip: true })], '15:30').scene, 'morning');
+});
+
+test('장면 10: 끝난 지 2시간이 지나면 미팅 후가 아님(2시간 정각은 포함)', () => {
+  const list = [ev('a', '단가 협상', '11:00', '12:00')];
+  assert.equal(scene(list, '14:00').scene, 'post_meeting');
+  assert.equal(scene(list, '14:01').scene, 'morning');
+});
+
+test('장면 11: 메모 없는 미팅이 둘이면 가장 최근 것', () => {
+  const list = [ev('a', '팀 회의', '13:00', '13:30'), ev('b', '단가 협상', '14:00', '15:00')];
+  assert.equal(scene(list, '15:10').eventId, 'b');
+});
+
+test('장면 12: 임박한 미팅이 미팅 후보다 먼저', () => {
+  const list = [ev('a', '팀 회의', '13:00', '14:00'), ev('b', '단가 협상', '14:20', '15:00')];
+  assert.deepEqual(scene(list, '14:05'), { scene: 'pre_meeting', reason: 'imminent', eventId: 'b' });
+});
+
+test('장면 13: 미팅 중이 미팅 후보다 먼저', () => {
+  const list = [ev('a', '팀 회의', '13:00', '14:00'), ev('b', '단가 협상', '14:00', '16:00')];
+  assert.equal(scene(list, '14:40').scene, 'in_meeting');
+});
+
+test('장면 14: 17:30, 일정 다 끝나고 메모 정리됨 → evening', () => {
+  const list = [ev('a', '단가 협상', '14:00', '15:00', { after: '정리' })];
+  assert.deepEqual(scene(list, '17:30'), { scene: 'evening', reason: 'day_done', eventId: null });
+});
+
+test('장면 15: 17시 이후라도 메모 없는 방금 미팅이 있으면 미팅 후가 먼저', () => {
+  assert.equal(scene([ev('a', '단가 협상', '16:00', '17:00')], '17:30').scene, 'post_meeting');
+});
+
+test('장면 16: 16:59는 아직 저녁이 아님, 남은 일정이 있으면 저녁이 아님', () => {
+  const done = [ev('a', '단가 협상', '10:00', '11:00', { after: 'x' })];
+  assert.equal(scene(done, '16:59').scene, 'morning');
+  assert.equal(scene([...done, ev('b', '저녁 식사', '19:00', '21:00')], '17:30').scene, 'morning');
+});
+
+test('장면 17: 하루 종일·한가함 일정만 있으면 empty_day', () => {
+  const list = [
+    { id: 'x', title: '휴가', start: iso('00:00'), end: iso('00:00', '2026-12-03'), allDay: true },
+    ev('y', '헬스', '12:00', '13:00', { busy: false })
+  ];
+  assert.equal(scene(list, '12:10').scene, 'empty_day');
+});
+
+test('장면 18: 자정을 넘는 일정은 시작한 날의 것', () => {
+  const late = ev('n', '야간 회식', '23:30', '00:30', { date: '2026-12-01', endDate: D });
+  assert.equal(scene([late], '00:10').scene, 'empty_day');
+  assert.equal(sceneOf([late], null, at('23:40', '2026-12-01')).scene, 'in_meeting');
+});
+
+// ── 오늘의 자리 ──
+test('자리 1: 고정한 일정이 격식보다 먼저', () => {
+  const p = pickPrimary([ev('a', 'A사 투자 미팅', '10:00', '11:00'), ev('b', '팀 회의', '15:00', '16:00', { pinned: true })], at('08:00'));
+  assert.equal(p.event.id, 'b'); assert.equal(p.pickedBy, 'pinned');
+});
+
+test('자리 2: 격식이 높은 자리', () => {
+  const p = pickPrimary([ev('a', '팀 회의', '10:00', '11:00'), ev('b', 'A사 투자 미팅', '15:00', '16:00')], at('08:00'));
+  assert.equal(p.event.id, 'b'); assert.equal(p.pickedBy, 'dress');
+});
+
+test('자리 3: 같은 캐주얼이면 상대 있는 자리(팀 회의 vs 김 대표 점심)', () => {
+  const p = pickPrimary([ev('a', '팀 회의', '10:00', '11:00'), ev('b', '김 대표와 점심', '12:00', '13:00', { counterpart: '김 대표' })], at('08:00'));
+  assert.equal(p.event.id, 'b'); assert.equal(p.pickedBy, 'person');
+});
+
+test('자리 4: 상대도 같으면 내부 회의가 아닌 자리', () => {
+  const p = pickPrimary([ev('a', '주간 회의', '10:00', '11:00'), ev('b', '커피', '15:00', '15:30')], at('08:00'));
+  assert.equal(p.event.id, 'b'); assert.equal(p.pickedBy, 'kind');
+});
+
+test('자리 5: 모두 같으면 이른 자리, 하나뿐이어도 time', () => {
+  const p = pickPrimary([ev('b', '주간 회의', '15:00', '16:00'), ev('a', '팀 회의', '10:00', '11:00')], at('08:00'));
+  assert.equal(p.event.id, 'a'); assert.equal(p.pickedBy, 'time');
+  assert.equal(pickPrimary([ev('a', '팀 회의', '10:00', '11:00')], at('08:00')).pickedBy, 'time');
+});
+
+test('자리 6: 끝난 일정은 빼고 고름, 남은 게 없으면 null', () => {
+  const list = [ev('a', 'A사 투자 미팅', '09:00', '10:00'), ev('b', '팀 회의', '15:00', '16:00')];
+  assert.equal(pickPrimary(list, at('11:00')).event.id, 'b');
+  assert.equal(pickPrimary(list, at('16:30')), null);
+});
+
+// ── 스냅샷 ──
+test('스냅샷: 메모·체크리스트 내용은 담지 않고 상태만, 알림·빈 정보·내일 첫 일정', () => {
+  const a = ev('a', '단가 협상', '14:00', '15:00', { memo: '비밀 메모', todos: [{ id: 't1', text: '견적서 출력', done: true }, { id: 't2', text: '명함' }], counterpart: '박 이사' });
+  const b = ev('b', '팀 회의', '10:00', '11:00', { after: '회의 정리 내용' });
+  const c = ev('c', '조찬', '08:00', '09:00', { date: '2026-12-03' });
+  const snap = buildStorySnapshot({ birth: me, events: [a, b, c], pushSent: { morning: true, ev: { [`a|${a.start}`]: 1 } }, now: at('13:40'), setup: { calendar: false } });
+  const text = JSON.stringify(snap);
+  for (const secret of ['비밀 메모', '견적서 출력', '명함', '회의 정리 내용']) assert.ok(!text.includes(secret), secret);
+  assert.equal(snap.meta.scene, 'pre_meeting');
+  assert.equal(snap.meta.date, D);
+  assert.equal(snap.primary.eventId, 'a');
+  assert.deepEqual(snap.primary.todos, { total: 2, done: 1 });
+  assert.ok(snap.primary.advice.attitude);
+  const [db, da] = snap.day.events;
+  assert.equal(db.status, 'ended'); assert.equal(db.memo, 'saved'); assert.equal(db.preSent, false);
+  assert.equal(da.status, 'upcoming'); assert.equal(da.preSent, true);
+  assert.equal(snap.day.morningSent, true);
+  assert.equal(snap.day.tomorrowFirst.eventId, 'c');
+  assert.deepEqual(snap.missing, ['personBirth', 'calendar']);
+  assert.equal(snap.prefs.sajuVoice, 'some');
+  assert.ok(snap.today.headline);
+});
+
+test('스냅샷: 사주 없으면 today는 null, missing에 birth', () => {
+  const snap = buildStorySnapshot({ events: [], now: at('09:00'), setup: { calendar: true }, weatherEnabled: true });
+  assert.equal(snap.today, null);
+  assert.equal(snap.primary, null);
+  assert.deepEqual(snap.missing, ['birth', 'weather']);
+  assert.equal(snap.meta.scene, 'empty_day');
+});
+
+// ── 저장과 API ──
+test('고정은 하루에 하나: 같은 날 다른 일정을 고정하면 앞의 고정이 풀림, 다른 날은 그대로', async () => {
+  const now = at('08:00');
+  const app = await createApp({ today: () => D, clock: () => now });
+  const ctx = await app.openUser('local');
+  const add = (title, start) => { ctx.schedule.approve(ctx.schedule.propose({ title, durationMinutes: 60, options: [{ start, reason: 't' }] }).id, 0); return ctx.schedule.snapshot().events.at(-1).id; };
+  const a = add('팀 회의', `${D}T10:00:00+09:00`);
+  const b = add('A사 투자 미팅', `${D}T15:00:00+09:00`);
+  const c = add('조찬', '2026-12-03T08:00:00+09:00');
+  await ctx.persist();
+  const srv = createServer(app.handle);
+  await new Promise(r => srv.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${srv.address().port}`;
+  const post = async (p, body) => { const r = await fetch(base + p, { method: 'POST', headers: { 'content-type': 'application/json', 'x-ttemachim': '1' }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json() }; };
+  try {
+    let story = await (await fetch(`${base}/api/story`)).json();
+    assert.equal(story.primary.eventId, b);
+    assert.equal(story.primary.pickedBy, 'dress');
+    assert.equal(story.meta.scene, 'morning');
+    assert.equal((await post(`/api/events/${a}/meta`, { pinned: 'yes' })).status, 400);
+    assert.equal((await post(`/api/events/${c}/meta`, { pinned: true })).status, 200);
+    assert.equal((await post(`/api/events/${a}/meta`, { pinned: true })).status, 200);
+    story = await (await fetch(`${base}/api/story`)).json();
+    assert.equal(story.primary.eventId, a);
+    assert.equal(story.primary.pickedBy, 'pinned');
+    await post(`/api/events/${b}/meta`, { pinned: true });
+    const s = (await app.openUser('local')).schedule;
+    assert.equal(s.get(a).pinned, undefined);
+    assert.equal(s.get(b).pinned, true);
+    assert.equal(s.get(c).pinned, true);
+    await post(`/api/events/${b}/meta`, { pinned: false });
+    assert.equal((await app.openUser('local')).schedule.get(b).pinned, undefined);
+    // 시각은 바깥에서 넣을 수 없음
+    const q = await (await fetch(`${base}/api/story?now=2026-12-02T14:50:00%2B09:00`)).json();
+    assert.equal(q.meta.now, new Date(now).toISOString());
+  } finally { await new Promise(r => srv.close(r)); }
+});
