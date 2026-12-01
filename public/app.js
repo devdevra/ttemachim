@@ -436,7 +436,7 @@ async function renderExport() {
       try { await api('/api/export', { consent: true }); exportSay('구독 주소를 만들었어요.', 'good'); await renderExport(); }
       catch (e) { exportSay(e.message, 'bad'); make.disabled = false; }
     } }, '구독 주소 만들기');
-    box.replaceChildren(el('label', { class: 'check' }, consent, el('span', {}, '이 주소를 아는 사람은 로그인 없이 일정 제목과 조언을 볼 수 있다는 것을 확인했어요. 주소는 언제든 새로 만들거나 끌 수 있어요.')), el('div', { class: 'row' }, make));
+    box.replaceChildren(el('label', { class: 'check' }, consent, el('span', {}, '이 주소를 아는 사람은 로그인 없이 일정 제목과 시간을 볼 수 있다는 것을 확인했어요. 주소는 언제든 새로 만들거나 끌 수 있어요.')), el('div', { class: 'row' }, make));
     return;
   }
   const webcal = r.url.replace(/^https?:/, 'webcal:');
@@ -462,7 +462,7 @@ async function renderExport() {
         el('dt', {}, '구글 캘린더'), el('dd', {}, "컴퓨터에서 '구글 캘린더에 추가'를 누르거나, calendar.google.com > 다른 캘린더 추가 > URL로 추가에 주소를 붙여 넣으세요. 휴대폰 앱에서는 추가할 수 없어요. 구글은 구독 캘린더를 하루에 한 번쯤 다시 읽어서 바뀐 내용이 늦게 보일 수 있어요."),
         el('dt', {}, '애플 캘린더'), el('dd', {}, "아이폰에서 '애플 캘린더에 추가'를 누르거나, 캘린더 앱 > 캘린더 > 캘린더 추가 > 구독 캘린더 추가에 주소를 넣으세요."),
         el('dt', {}, '아웃룩'), el('dd', {}, 'outlook.com 캘린더 > 캘린더 추가 > 웹에서 구독에 주소를 넣으세요. 보통 몇 시간마다 새로 고쳐요.'),
-        el('dt', {}, '무엇이 보이나요'), el('dd', {}, '때마침에서 만든 일정(설명란에 조언)과, 앞으로 14일의 하루 조언이 하루 종일 일정으로 보여요. 다른 캘린더에서 가져온 일정은 두 번 보이지 않게 넣지 않고, 그 조언은 하루 조언 설명란에 적어요.'))),
+        el('dt', {}, '무엇이 보이나요'), el('dd', {}, '때마침 앱이나 AI(MCP)로 직접 만든 일정만 제목과 시간으로 보여요. 다른 캘린더에서 가져온 일정은 두 번 보이지 않게 넣지 않아요. 조언은 때마침 앱에서 보세요.'))),
     el('div', { class: 'row' }, reset, off));
 }
 const VIA = { google: 'Google', kakao: '카카오', password: '운영자 비밀번호' };

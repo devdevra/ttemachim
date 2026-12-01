@@ -5,32 +5,22 @@ import { buildFeed, fold, icsText } from '../server/export.js';
 import { parseIcs } from '../src/calendar/ics.js';
 import { createApp } from '../server/app.js';
 
-const birth = { date: '1990-05-15', time: '09:30', gender: 'male' };
 const events = [
   { id: 'ev_1', title: '투자사 미팅, 2차; 최종', start: '2026-12-02T01:00:00Z', end: '2026-12-02T02:00:00Z', kind: 'negotiation' },
   { id: 'ext_1', title: 'A사 미팅', start: '2026-12-02T05:00:00Z', end: '2026-12-02T06:00:00Z', source: { feed: 'cal_1', name: '구글 캘린더' } },
   { id: 'ev_old', title: '지난달 일정', start: '2026-10-01T01:00:00Z', end: '2026-10-01T02:00:00Z' }
 ];
 
-test('내보내기 본문: 표준 파서로 다시 읽히고, 가져온 일정은 다시 넣지 않고, 하루 조언 14일', () => {
-  const text = buildFeed({ events, birth, today: '2026-12-01', now: Date.parse('2026-12-01T00:00:00Z') });
+test('내보내기 본문: 앱·MCP로 만든 일정만, 표준 파서로 다시 읽힘, 조언·오늘의 색 없음', () => {
+  const text = buildFeed({ events, today: '2026-12-01', now: Date.parse('2026-12-01T00:00:00Z') });
   for (const line of text.split('\r\n')) assert.ok(Buffer.byteLength(line) <= 75, line);
   assert.ok(text.endsWith('\r\n'));
   const r = parseIcs(text, { from: '2026-11-30T00:00:00Z', to: '2027-02-01T00:00:00Z' });
   assert.equal(r.name, '때마침');
-  const mine = r.events.find(e => e.title === '투자사 미팅, 2차; 최종'); // 쉼표·세미콜론 이스케이프
-  assert.ok(mine);
+  assert.deepEqual(r.events.map(e => e.title), ['투자사 미팅, 2차; 최종']); // 쉼표·세미콜론 이스케이프, 가져온 일정·지난 일정 없음
+  const mine = r.events[0];
   assert.deepEqual([mine.start, mine.end, mine.busy], ['2026-12-02T01:00:00.000Z', '2026-12-02T02:00:00.000Z', true]);
-  assert.ok(!r.events.some(e => e.title === 'A사 미팅'));
-  assert.ok(!r.events.some(e => e.title === '지난달 일정'));
-  const days = r.events.filter(e => e.title.startsWith('때마침 · 오늘의 색'));
-  assert.equal(days.length, 14);
-  assert.ok(days.every(d => d.allDay && d.busy === false));
-  // 하루 조언 설명란에 그날 미팅(가져온 일정 포함) 한 줄
-  assert.match(text.replace(/\r\n /g, ''), /DESCRIPTION:.*14:00 A사 미팅: /);
-  // 생년월일이 없으면 하루 조언 없이 일정만
-  const plain = parseIcs(buildFeed({ events, birth: null, today: '2026-12-01', now: 0 }), { from: '2026-11-30T00:00:00Z', to: '2027-02-01T00:00:00Z' });
-  assert.deepEqual(plain.events.map(e => e.title), ['투자사 미팅, 2차; 최종']);
+  assert.doesNotMatch(text, /DESCRIPTION|오늘의 색/);
   assert.equal(icsText('a\\b;c,d\ne'), 'a\\\\b\\;c\\,d\\ne');
   assert.equal(fold('가'.repeat(40)).split('\r\n ').map(Buffer.byteLength).join(), '75,45');
 });

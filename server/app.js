@@ -178,7 +178,7 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
     store, users, secret, today,
     async load(uid) {
       const ctx = await openUser(uid);
-      return { events: ctx.schedule.listEvents(new Date(Date.now() - 3 * 864e5).toISOString(), new Date(Date.now() + 62 * 864e5).toISOString()), birth: birthOf(ctx.profile), personFor: e => personOf(ctx, e.personId) };
+      return { events: ctx.schedule.listEvents(new Date(Date.now() - 3 * 864e5).toISOString(), new Date(Date.now() + 62 * 864e5).toISOString()) };
     }
   });
   const baseOf = res => publicUrl ?? `http://${res?.req?.headers?.host ?? 'localhost'}`;
