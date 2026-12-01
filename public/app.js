@@ -1,0 +1,953 @@
+// 때마침 화면. 서버 API만 부르고, 키나 캘린더 쓰기 권한은 화면에 두지 않습니다.
+import { createMascot } from '/mascot.js';
+const $ = s => document.querySelector(s);
+const api = async (path, body) => {
+  const res = await fetch(path, body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json', 'x-ttemachim': '1' }, body: JSON.stringify(body) });
+  if (res.status === 401) { location.href = '/login'; throw new Error('로그인이 필요해요.'); }
+  const data = await res.json().catch(() => ({ error: '응답을 읽지 못했어요.' }));
+  if (!res.ok) throw Object.assign(new Error(data.error ?? '오류가 났어요.'), { data });
+  return data;
+};
+const KO = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'long', day: 'numeric', weekday: 'short' });
+const KO_T = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', hour: 'numeric', minute: '2-digit' });
+const when = iso => `${KO.format(new Date(iso))} ${KO_T.format(new Date(iso))}`;
+const el = (tag, attrs = {}, ...kids) => { const n = document.createElement(tag); for (const [k, v] of Object.entries(attrs)) { if (k === 'class') n.className = v; else if (k.startsWith('on')) n.addEventListener(k.slice(2), v); else n.setAttribute(k, v); } for (const k of kids) if (k != null && k !== false) n.append(k); return n; };
+
+const COLOR_KO = { wood: '청록', fire: '다홍', earth: '황토', metal: '은백', water: '쪽빛' };
+/** 받침이 있으면 '이', 없으면 '가' */
+const iga = w => { const c = w.charCodeAt(w.length - 1) - 0xAC00; return c >= 0 && c < 11172 && c % 28 ? '이' : '가'; };
+const EL_KO = { wood: '목', fire: '화', earth: '토', metal: '금', water: '수' };
+const EL_HEX = { wood: '#398477', fire: '#D75D47', earth: '#CC943E', metal: '#9AA1AD', water: '#315B9B' };
+let state = null;
+const mascot = createMascot({ hero: $('#mascot-hero'), chat: $('#mascot-chat') });
+/** 화면이 다 뜬 뒤 쉬는 시간에 */
+const later = fn => (window.requestIdleCallback ? requestIdleCallback(fn, { timeout: 3000 }) : setTimeout(fn, 1500));
+const shown = new Set();
+
+const VIEWS = ['today', 'chat', 'saju', 'settings'];
+let current = 'today';
+let pendingGo = null;
+const finePointer = () => window.matchMedia?.('(pointer: fine)').matches;
+
+/** 화면을 바꿔요. 뒤로 가기 기록은 nav()가 맡아요. */
+function show(view) {
+  if (!VIEWS.includes(view)) view = 'today';
+  const changed = view !== current;
+  current = view;
+  for (const v of VIEWS) $(`#view-${v}`).hidden = v !== view;
+  document.querySelectorAll('.tabs button').forEach(b => { if (b.dataset.go === view) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+  document.body.classList.toggle('chatting', view === 'chat');
+  if (changed && view !== 'chat') window.scrollTo(0, 0);
+  if (view === 'chat') { chatIntro(); renderPendingInLog(); if (finePointer()) $('#input').focus({ preventScroll: true }); scrollLog(); }
+  if (view === 'saju') renderSaju();
+  mascot.show(view === 'chat' ? 'chat' : 'hero');
+  try { localStorage.setItem('ttemachim:view', view); } catch {}
+}
+const urlOf = view => (view === 'today' ? location.pathname + location.search : `#${view}`);
+/**
+ * 탭으로 옮길 때. 기록은 늘 [오늘, (다른 탭)] 두 칸까지만 둬요.
+ * 그래서 휴대폰 뒤로 가기는 다른 탭에서 오늘로, 오늘에서는 앱 밖으로 나가요(안드로이드 기본 규칙과 같아요).
+ */
+function go(view) {
+  if (history.state?.sheet) { pendingGo = view; return; } // 열린 시트가 먼저 닫히고 나서 옮겨요
+  if (view === current) { window.scrollTo({ top: 0, behavior: 'smooth' }); if (view === 'chat') scrollLog(); return; }
+  const onTop = (history.state?.view || location.hash.slice(1) || 'today') !== 'today';
+  if (view === 'today') { if (onTop) history.back(); }
+  else if (onTop) history.replaceState({ view }, '', urlOf(view));
+  else history.pushState({ view }, '', urlOf(view));
+  show(view);
+}
+function startNav(view) {
+  if (history.state?.view && !history.state.sheet) { show(history.state.view); return; } // 새로고침: 기록 그대로
+  history.replaceState({ view: 'today' }, '', urlOf('today'));
+  if (view !== 'today') history.pushState({ view }, '', urlOf(view));
+  show(view);
+}
+window.addEventListener('popstate', e => {
+  const h = location.hash.slice(1);
+  const st = e.state || { view: VIEWS.includes(h) ? h : 'today' }; // 주소에 #chat 같은 걸 직접 넣었을 때도
+  const sheet = $('#meeting');
+  if (sheet.open && !st.sheet) sheet.close();
+  show(st.view || 'today');
+  if (pendingGo) { const v = pendingGo; pendingGo = null; go(v); }
+});
+
+function renderToday() {
+  const t = state.today;
+  $('#today-date').textContent = KO.format(new Date(`${t.date}T12:00:00+09:00`));
+  $('#today-pillar').textContent = `일진 ${t.day}`;
+  $('#today-element').textContent = `${t.hanja}\n오늘의 색 ${t.elementKo}(${COLOR_KO[t.element]})`;
+  // 나만의 오늘의 결(생년월일이 있으면). 없으면 공통 일진만 보여 주고 생일 넣기 카드를 띄웁니다.
+  const me = state.personal;
+  $('#color-card').hidden = !me;
+  renderSetup();
+  $('#today-headline').hidden = !me; $('#today-sub').hidden = !me?.sub;
+  if (me) {
+    $('#today-headline').textContent = me.headline;
+    $('#today-sub').textContent = me.sub ?? '';
+    $('#today-pillar').textContent = `일진 ${t.day} · ${me.theme}의 날`;
+    $('#today-element').textContent = '';
+    $('#color-swatch').style.background = me.color.hex;
+    $('#color-title').textContent = `오늘의 색 ${me.color.name}(${me.color.elementKo})`;
+    $('#color-tip').textContent = `${me.color.tones} 톤을 ${me.color.items}에 써 보세요. 자리의 격식이 먼저예요.`;
+    const w = me.why;
+    $('#why-list').replaceChildren(...[
+      `오늘 일진은 ${w.dayPillar}(${w.dayHanja})예요.`,
+      `내 일간 ${w.dayMaster}에서 보면 ${w.tenGod}의 날이라 주제가 '${me.theme}'예요.`,
+      w.relation && `${w.relation}이에요.`,
+      `${w.colorReason}. 그래서 그 색을 권해요.`
+    ].filter(Boolean).map(x => el('li', {}, x)));
+  }
+  // 마침이: 오늘의 결이 기본 표정, 넥타이는 오늘의 색(생일이 없으면 오늘 일진의 오행)
+  mascot.setBase(me?.mood ?? 'calm', me?.color.element ?? t.element);
+  const ev = $('#events'); ev.replaceChildren();
+  if (!state.events.length) ev.append(el('li', { class: 'ev-empty' }, el('span', { class: 'muted' }, '앞으로 2주 동안 일정이 없어요. '), el('button', { type: 'button', class: 'link-btn', 'data-card': 'cal-card' }, '내 캘린더 가져오기')));
+  for (const e of state.events) {
+    // 하루 종일·'한가함' 일정은 미팅 카드 없이 한 줄로만
+    if (e.allDay || e.busy === false) {
+      ev.append(el('li', { class: 'ev ev-plain' }, el('span', { class: 'ev-main' },
+        el('time', { datetime: e.start }, e.allDay ? `${KO.format(new Date(e.start))} 하루 종일` : when(e.start)),
+        el('span', { class: 'ev-title' }, e.title),
+        e.source ? el('span', { class: 'ev-src' }, `${e.source.name}에서`) : null)));
+      continue;
+    }
+    const a = e.advice ?? {};
+    const dot = el('span', { class: 'ev-dot', 'aria-hidden': 'true' }); if (a.hex) dot.style.background = a.hex;
+    ev.append(el('li', { class: 'ev' }, el('button', { type: 'button', class: 'ev-btn', onclick: () => openMeeting(e.id) },
+      el('span', { class: 'ev-main' }, el('time', { datetime: e.start }, when(e.start)), el('span', { class: 'ev-title' }, e.title), el('span', { class: 'ev-tip' }, `${a.kindKo ?? ''} · ${a.dressKo ?? ''}${a.attitude ? ` · ${a.attitude}` : ''}`),
+        e.source ? el('span', { class: 'ev-src' }, `${e.source.name}에서`) : null),
+      dot)));
+  }
+  const n = state.pending.length;
+  $('#pending-today').hidden = !n; $('#pending-count').textContent = `${n}건이 승인을 기다려요.`;
+  $('#badge').hidden = !n; $('#badge').textContent = String(n);
+  $('#provider-chip').hidden = state.provider.kind !== 'demo'; $('#provider-chip').textContent = '체험 모드';
+}
+
+// 처음 쓰는 사람 안내: 오늘 탭 '시작하기' 세 단계. 권한 창은 여기서 띄우지 않고 해당 카드로 데려가기만 해요.
+const SETUP_STEPS = [
+  { key: 'birth', title: '생일 넣기', why: '나만의 오늘의 색과 미팅 조언이 생겨요.', go: 'saju' },
+  { key: 'calendar', title: '내 캘린더 가져오기', why: '원래 쓰던 일정에도 조언을 붙이고 겹치는 시간을 피해요.', card: 'cal-card' },
+  { key: 'push', title: '휴대폰 알림 켜기', why: '아침 브리핑과 미팅 전 한 줄을 알림으로 받아요.', card: 'push-card' }
+];
+function renderSetup() {
+  const s = state.setup ?? { birth: !!state.personal, calendar: false, push: false };
+  const done = SETUP_STEPS.filter(x => s[x.key]).length;
+  let later = false; try { later = localStorage.getItem('ttemachim:setup-later') === '1'; } catch {}
+  $('#setup-card').hidden = done === SETUP_STEPS.length || later;
+  $('#setup-count').textContent = `${done}/${SETUP_STEPS.length}`;
+  $('#setup-list').replaceChildren(...SETUP_STEPS.map(x => {
+    const ok = !!s[x.key];
+    const attrs = { type: 'button', class: `setup-step${ok ? ' done' : ''}`, ...(x.go ? { 'data-go': x.go } : { 'data-card': x.card }) };
+    if (ok) attrs['aria-label'] = `${x.title}, 끝났어요`;
+    return el('li', {}, el('button', attrs,
+      el('span', { class: 'setup-mark', 'aria-hidden': 'true' }, ok ? '✓' : ''),
+      el('span', { class: 'setup-text' }, el('b', {}, x.title), el('span', { class: 'small muted' }, x.why))));
+  }));
+}
+/** 연동 탭의 카드로 바로 가서 잠깐 강조 */
+function goCard(id) {
+  go('settings');
+  const c = document.getElementById(id); if (!c) return;
+  if (id === 'cal-card') $('#cal-add').open = true;
+  requestAnimationFrame(() => { c.scrollIntoView({ behavior: 'smooth', block: 'start' }); c.classList.remove('flash'); void c.offsetWidth; c.classList.add('flash'); });
+}
+/** 대화가 비어 있으면 마침이가 먼저 할 수 있는 일을 말해요 */
+function chatIntro() {
+  if ($('#log').children.length) return;
+  bubble('bot intro', '안녕하세요, 마침이예요. 미팅 시간을 잡아 드리고, 그 자리에 맞는 옷차림과 태도를 알려 드려요. 제가 고른 시간 후보를 보시고 승인하셔야 캘린더에 들어가요. 아래 버튼으로 시작해 보세요.');
+}
+
+function scrollLog() { const l = $('#log'); l.scrollTop = l.scrollHeight; }
+function bubble(cls, text) { const b = el('div', { class: `bubble ${cls}` }, text); $('#log').append(b); scrollLog(); return b; }
+
+function approvalCard(p) {
+  shown.add(p.id);
+  let pick = p.options.findIndex(o => !o.conflicts.length); if (pick < 0) pick = 0;
+  const opts = el('div', { class: 'kinds', role: 'radiogroup', 'aria-label': '시간 고르기' });
+  const status = el('p', { class: 'status', role: 'status' });
+  const paint = () => opts.querySelectorAll('.opt').forEach((b, i) => b.setAttribute('aria-checked', String(i === pick)));
+  p.options.forEach((o, i) => opts.append(el('button', { type: 'button', class: 'opt', role: 'radio', onclick: () => { pick = i; paint(); } },
+    el('b', {}, `${when(o.start)}${i === 0 ? ' · 추천' : ''}`),
+    el('span', {}, o.reason || ' '),
+    ...(o.conflicts.length ? [el('span', { class: 'warn' }, `겹치는 일정: ${o.conflicts.join(', ')}`)] : []))));
+  paint();
+  const A = { create: ['일정 추가 승인', '캘린더에 추가', '다른 시간'], move: ['일정 옮기기 승인', '이 시간으로 옮기기', '그대로 두기'], cancel: ['일정 취소 승인', '일정 취소하기', '그대로 두기'] }[p.action ?? 'create'];
+  const add = el('button', { type: 'button', class: `btn ${p.action === 'cancel' ? 'danger-solid' : 'primary'}` }, A[1]);
+  const other = el('button', { type: 'button', class: 'btn' }, A[2]);
+  const card = el('div', { class: 'card approval' },
+    el('div', { class: 'card-head' }, el('p', { class: 'card-title' }, A[0]), el('span', { class: 'tag' }, '승인 필요')),
+    el('p', { class: 'muted' }, p.action === 'cancel' ? `${p.title} · ${when(p.options[0].start)}${p.options[0].reason ? ` · ${p.options[0].reason}` : ''}` : p.action === 'move' ? [p.title, `${p.durationMinutes}분`, (x => x && `지금은 ${when(x.start)}`)(state.events.find(e => e.id === p.eventId))].filter(Boolean).join(' · ') : `${p.title} · ${p.durationMinutes}분`),
+    p.action === 'cancel' ? null : opts, el('div', { class: 'row' }, add, other),
+    el('p', { class: 'muted small' }, '누르기 전에는 캘린더가 바뀌지 않아요.'), status);
+  const done = (text, ok) => { card.querySelector('.tag').textContent = ok ? '추가됨' : '닫음'; card.querySelector('.tag').classList.toggle('ok', ok); opts.querySelectorAll('button').forEach(b => (b.disabled = true)); add.disabled = other.disabled = true; status.textContent = text; };
+  add.addEventListener('click', async () => {
+    add.disabled = other.disabled = true;
+    try { const { event } = await api(`/api/proposals/${p.id}/approve`, { option: pick }); done(p.action === 'cancel' ? '일정을 취소했어요.' : p.action === 'move' ? `옮겼어요. 이제 ${when(event.start)} 시작이에요.` : `${when(event.start)}에 넣었어요.`, true); mascot.react('approved'); await refresh(); }
+    catch (err) { status.textContent = err.message; status.className = 'status bad'; add.disabled = other.disabled = false; }
+  });
+  other.addEventListener('click', async () => {
+    add.disabled = other.disabled = true;
+    try { await api(`/api/proposals/${p.id}/decline`, {}); done(p.action ? '그대로 두었어요.' : '이 후보는 닫았어요. 원하는 날짜나 시간대를 말씀해 주세요.', false); mascot.react('declined'); await refresh(); $('#input').focus(); }
+    catch (err) { status.textContent = err.message; add.disabled = other.disabled = false; }
+  });
+  $('#log').append(card); scrollLog();
+}
+
+function renderPendingInLog() { for (const p of state?.pending ?? []) if (!shown.has(p.id)) approvalCard(p); }
+
+async function say(text) {
+  text = text.trim(); if (!text) return;
+  bubble('me', text); $('#input').value = '';
+  const wait = bubble('bot wait', '마침이가 생각하는 중이에요…');
+  const send = $('#composer button'); send.disabled = true;
+  mascot.react('chatWait');
+  try {
+    const r = await api('/api/chat', { text });
+    wait.remove();
+    if (r.reply) bubble('bot', r.reply);
+    for (const p of r.proposals) approvalCard(p);
+    mascot.react(r.proposals.length ? 'chatProposal' : 'chatReply');
+    await refresh();
+  } catch (err) { wait.remove(); bubble('err', err.message); mascot.react(err.data?.code === 'daily_limit' ? 'limit' : 'error'); }
+  finally { send.disabled = false; }
+}
+
+// 연동할 앱. 연결 방법은 각 앱의 공식 문서 기준(2026-11-30 확인).
+//  ChatGPT: help.openai.com/en/articles/12584461  ·  Claude: support.claude.com/en/articles/11175166
+//  Cursor: cursor.com/docs/mcp/install-links  ·  VS Code: code.visualstudio.com/api/extension-guides/ai/mcp
+// 아이콘: Claude·Claude Code·Cursor는 Simple Icons(CC0) 도형. 나머지는 공식 파일을 받기 전까지 글자 배지.
+const b64 = s => btoa(String.fromCharCode(...new TextEncoder().encode(s)));
+// AI 비서에게 붙여 넣을 연동 프롬프트. 직접 연결할 수 있으면 연결하고, 아니면 사용자에게 단계를 안내하게 합니다.
+const agentPrompt = (url, app) => `때마침(사주 기반 일정 비서)을 MCP로 연결해 줘.
+- MCP 서버 주소: ${url}
+- 방식: Streamable HTTP, OAuth 로그인 (처음 연결할 때 때마침 비밀번호로 한 번 허용)
+- 쓸 수 있는 도구: 일정 보기, 일진 보기, 일정 후보 올리기 (일정은 때마침 앱에서 내가 승인해야 들어가)
+${app}에서 직접 연결할 수 있으면 연결하고, 연결되면 오늘 일진과 이번 주 일정을 보여 줘.
+직접 연결할 수 없으면 내가 어디서 무엇을 눌러야 하는지 단계별로 알려 줘.`;
+const INTEGRATIONS = url => [
+  { id: 'chatgpt', name: 'ChatGPT', letter: 'G', open: 'https://chatgpt.com/',
+    connect: { href: 'https://chatgpt.com/plugins', cta: '플러그인 화면 열기' },
+    steps: '플러그인 화면에서 + > Add custom MCP server를 누르고 주소를 붙여 넣고, 인증은 OAuth로 고르세요. 웹에서만 됩니다.' },
+  { id: 'claude', name: 'Claude', icon: '/assets/icons/claude.svg', open: p => `https://claude.ai/new?q=${encodeURIComponent(p)}`,
+    connect: { href: 'https://claude.ai/customize/connectors', cta: '커넥터 화면 열기' },
+    steps: '커넥터 화면에서 + Add > 커스텀 커넥터를 고르고 주소를 붙여 넣으세요. 무료 플랜은 커스텀 커넥터 1개까지예요.' },
+  { id: 'pickle', name: '피클', letter: '피', open: 'https://pickle.com/',
+    steps: '프롬프트를 피클 채팅에 붙여 넣으세요. 피클은 MCP 연동을 준비 중이라고 밝혔고, 아직 바깥 MCP 주소를 직접 넣는 방법은 공개되지 않았어요.' },
+  { id: 'vooy', name: 'vooy', letter: 'V', open: 'https://app.vooy.com/',
+    steps: '프롬프트를 vooy 채팅에 붙여 넣으세요. vooy도 바깥 MCP 주소를 직접 넣는 방법은 아직 공식 안내가 없어요.' },
+  { id: 'instinct', name: 'Instinct', letter: 'I', open: 'https://instinct.com/',
+    steps: '프롬프트를 Instinct에 보내세요. MCP 직접 연결은 아직 공식 안내가 없어요.' },
+  { id: 'cursor', name: 'Cursor', icon: '/assets/icons/cursor.svg',
+    connect: { href: `cursor://anysphere.cursor-deeplink/mcp/install?name=ttemachim&config=${encodeURIComponent(b64(JSON.stringify({ url })))}`, cta: 'Cursor에 설치', noCopy: true },
+    steps: 'Cursor가 설치된 컴퓨터에서 누르면 설치 화면이 열려요.' },
+  { id: 'vscode', name: 'VS Code', letter: 'VS',
+    connect: { href: `vscode:mcp/install?${encodeURIComponent(JSON.stringify({ name: 'ttemachim', type: 'http', url }))}`, cta: 'VS Code에 설치', noCopy: true },
+    steps: '누르면 VS Code가 열리고, 확인을 누르기 전에는 설치되지 않아요.' },
+  { id: 'claude-code', name: 'Claude Code', icon: '/assets/icons/claudecode.svg', command: `claude mcp add --transport http ttemachim ${url}`,
+    steps: '터미널에 붙여 넣으세요.' }
+];
+const copy = async (text, st, ok) => {
+  try { await navigator.clipboard.writeText(text); st.textContent = ok; return true; }
+  catch { st.textContent = '복사하지 못했어요. 주소 칸을 길게 눌러 복사해 주세요.'; return false; }
+};
+const logo = it => it.icon
+  ? el('img', { class: 'integ-logo', src: it.icon, alt: '', width: '28', height: '28' })
+  : el('span', { class: `integ-logo letter l-${it.id}`, 'aria-hidden': 'true' }, it.letter);
+function renderMcp() {
+  const url = state.mcp.url;
+  $('#mcp-url').textContent = url;
+  $('#mcp-help').textContent = state.mcp.oauth
+    ? '아래 AI에 이 주소를 연결하면, 그 AI 안에서 때마침 일정과 일진을 보고 일정 후보를 올릴 수 있어요. 처음 연결할 때 때마침 계정으로 한 번 허용하고, 그 AI는 내 일정만 볼 수 있어요.'
+    : '지금은 내 컴퓨터 모드예요. Claude Code·Cursor·VS Code에서만 연결되고, 다른 AI는 배포판 주소가 필요해요.';
+  renderAccount();
+  renderCalendars();
+  renderPlan().then(renderMcpNote);
+  const list = $('#integrations'); list.replaceChildren();
+  for (const it of INTEGRATIONS(url)) {
+    const st = el('p', { class: 'status', role: 'status' });
+    const actions = el('div', { class: 'row' });
+    if (it.open) {
+      const prompt = agentPrompt(url, it.name);
+      const href = typeof it.open === 'function' ? it.open(prompt) : it.open;
+      // 링크 기본 동작으로 새 탭을 열고, 그사이 프롬프트를 클립보드에 넣습니다(팝업 차단을 피하려고 window.open 대신 a 태그).
+      actions.append(el('a', { class: 'btn primary linkbtn', href, target: '_blank', rel: 'noopener', onclick: () => { copy(prompt, st, `프롬프트를 복사했어요. ${it.name}에 붙여 넣으세요.`); } }, '프롬프트 복사하고 열기'));
+    }
+    if (it.connect) actions.append(el('a', { class: `btn ${it.open ? '' : 'primary '}linkbtn`, href: it.connect.href, ...(it.connect.href.startsWith('https:') ? { target: '_blank', rel: 'noopener' } : {}), onclick: () => { if (!it.connect.noCopy) copy(url, st, 'MCP 주소를 복사해 뒀어요. 열린 화면에 붙여 넣으세요.'); } }, it.connect.cta));
+    if (it.command) actions.append(el('button', { type: 'button', class: 'btn primary', onclick: () => copy(it.command, st, '명령을 복사했어요.') }, '명령 복사'));
+    list.append(el('li', { class: 'card integ' },
+      el('div', { class: 'integ-head' }, logo(it), el('p', { class: 'card-title' }, it.name)),
+      el('p', { class: 'muted small' }, it.steps), actions, st));
+  }
+}
+// 유료 플랜(5단계): 고지·동의 한 번으로 가입, 확인 한 번으로 해지. 가입과 해지 모두 이 카드에서.
+const WON = n => `${n.toLocaleString('ko-KR')}원`;
+const DATE_KO = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', year: 'numeric', month: 'long', day: 'numeric' });
+const dateKo = iso => DATE_KO.format(new Date(iso));
+const PERIOD_KO = { month: '1개월', year: '1년' };
+let plan = null;
+async function renderPlan() {
+  const card = $('#plan-card'), body = $('#plan-body'), st = $('#plan-status');
+  try { plan = await api('/api/billing'); } catch { card.hidden = true; return; }
+  card.hidden = !state.login || plan.always;
+  if (card.hidden) return;
+  body.replaceChildren(); st.textContent = '';
+  const act = async (path, payload, done) => {
+    st.className = 'status'; st.textContent = '처리 중이에요…';
+    try { const r = await api(path, payload); if (done) return done(r); await renderPlan(); renderMcpNote(); }
+    catch (e) { st.className = 'status bad'; st.textContent = e.message; }
+  };
+  if (plan.status === 'free') {
+    $('#plan-title').textContent = '바깥 AI 앱에서 때마침 쓰기';
+    $('#plan-desc').textContent = `ChatGPT, Claude, Cursor 같은 AI 앱에서 내 일정과 일진을 다루고, 마침이와 하루 ${50}번까지 대화할 수 있어요. 운세와 사주는 지금처럼 무료예요.`;
+    if (plan.mode === 'off') { body.append(el('p', { class: 'muted small' }, '결제 준비 중이에요. 곧 열릴 거예요.')); return; }
+    const prices = el('div', { class: 'plan-prices' });
+    for (const p of ['month', 'year']) {
+      prices.append(el('button', { type: 'button', class: `plan-price${p === 'month' ? ' on' : ''}`, 'aria-pressed': String(p === 'month'), 'data-period': p, onclick: e => {
+        prices.querySelectorAll('.plan-price').forEach(b => { const on = b === e.currentTarget; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
+        terms.textContent = termsText(p);
+      } }, el('span', { class: 'pp-amt' }, WON(plan.prices[p])), el('span', { class: 'pp-per' }, p === 'month' ? '매달' : `매년 · 한 달 ${WON(Math.round(plan.prices.year / 12 / 10) * 10)}꼴`)));
+    }
+    const termsText = p => {
+      const next = new Date(); if (p === 'month') next.setMonth(next.getMonth() + 1); else next.setFullYear(next.getFullYear() + 1);
+      return `오늘 ${WON(plan.prices[p])}을 결제하고, ${p === 'month' ? '매달' : '매년'} 같은 날 자동으로 결제해요. 다음 결제일은 ${dateKo(next.toISOString())}이에요. 이 카드에서 언제든 해지할 수 있고, 해지해도 이번 기간 끝까지 쓸 수 있어요. 결제 후 7일 안에 AI 앱 연동을 한 번도 쓰지 않았다면 전액 환불해 드려요.`;
+    };
+    const terms = el('p', { class: 'small plan-terms' }, termsText('month'));
+    const agree = el('input', { type: 'checkbox', id: 'plan-agree' });
+    const pay = el('button', { type: 'button', class: 'btn primary', disabled: 'true', onclick: () => {
+      const period = prices.querySelector('.plan-price.on').dataset.period;
+      act('/api/billing/start', { period }, r => r.clientKey ? openToss(r) : renderPlan().then(renderMcpNote));
+    } }, '동의하고 결제하기');
+    agree.addEventListener('change', () => { pay.disabled = !agree.checked; });
+    body.append(prices, terms, el('label', { class: 'check', for: 'plan-agree' }, agree, ' 위 내용을 확인했고 자동결제에 동의해요.'), pay);
+    if (plan.mode === 'fake') body.append(el('p', { class: 'muted small' }, '시험 모드예요. 실제로 결제되지 않아요.'));
+    return;
+  }
+  const until = plan.until ? dateKo(plan.until) : '';
+  const card4 = plan.card?.last4 ? ` · 카드 끝 ${plan.card.last4}` : '';
+  if (plan.status === 'active') {
+    $('#plan-title').textContent = '유료 플랜 이용 중';
+    $('#plan-desc').textContent = `${PERIOD_KO[plan.period] ?? ''} ${WON(plan.prices[plan.period] ?? 0)} · 다음 결제 ${plan.periodEnd ? dateKo(plan.periodEnd) : ''}${card4}`;
+    const confirmBox = el('div', { class: 'delete-confirm', hidden: 'true' },
+      el('p', { class: 'small' }, `해지하면 다음 결제가 되지 않고, ${plan.periodEnd ? dateKo(plan.periodEnd) : '이번 기간 끝'}까지는 계속 쓸 수 있어요.`),
+      el('div', { class: 'row' }, el('button', { type: 'button', class: 'btn ghost', onclick: () => { confirmBox.hidden = true; start.hidden = false; } }, '취소'),
+        el('button', { type: 'button', class: 'btn danger-solid', onclick: () => act('/api/billing/cancel', {}) }, '해지하기')));
+    const start = el('button', { type: 'button', class: 'btn ghost', onclick: () => { confirmBox.hidden = false; start.hidden = true; } }, '해지하기');
+    body.append(start, confirmBox);
+  } else if (plan.status === 'canceled') {
+    $('#plan-title').textContent = '해지 예정';
+    $('#plan-desc').textContent = `${until}까지 유료 기능을 쓸 수 있어요. 그 뒤로는 자동결제가 되지 않아요.`;
+    body.append(el('button', { type: 'button', class: 'btn primary', onclick: () => act('/api/billing/resume', {}) }, '계속 쓰기'));
+  } else if (plan.status === 'past_due') {
+    $('#plan-title').textContent = '카드 결제가 안 됐어요';
+    $('#plan-desc').textContent = `${until}까지 다시 결제되지 않으면 무료로 바뀌어요. 매일 한 번 다시 시도해요. 카드를 바꾸려면 해지한 뒤 새 카드로 구독해 주세요.`;
+    body.append(el('button', { type: 'button', class: 'btn ghost', onclick: () => act('/api/billing/cancel', {}) }, '해지하기'));
+  }
+}
+const TOSS_SDK = 'https://js.tosspayments.com/v2/standard';
+async function openToss(r) {
+  if (!window.TossPayments) await new Promise((ok, no) => document.head.append(el('script', { src: TOSS_SDK, onload: ok, onerror: () => no(new Error('결제창을 불러오지 못했어요.')) })));
+  const back = `${location.origin}/?billing=`;
+  await window.TossPayments(r.clientKey).payment({ customerKey: r.customerKey }).requestBillingAuth({ method: 'CARD', successUrl: `${back}success`, failUrl: `${back}fail` });
+}
+/** 카드 등록 창에서 돌아왔을 때: 성공이면 서버에서 빌링키 발급과 첫 결제. */
+async function billingReturn() {
+  const q = new URLSearchParams(location.search), r = q.get('billing');
+  if (!r) return false;
+  history.replaceState(null, '', '/');
+  startNav('settings');
+  const st = $('#plan-status');
+  if (r === 'success') {
+    st.className = 'status'; st.textContent = '결제하는 중이에요…';
+    try { await api('/api/billing/confirm', { authKey: q.get('authKey'), customerKey: q.get('customerKey') }); await renderPlan(); renderMcpNote(); st.textContent = '구독했어요. 이제 아래 AI 앱에서 때마침을 쓸 수 있어요.'; }
+    catch (e) { await renderPlan(); st.className = 'status bad'; st.textContent = e.message; }
+  } else { await renderPlan(); st.className = 'status bad'; st.textContent = q.get('message') ?? '카드 등록을 마치지 못했어요.'; }
+  return true;
+}
+function renderMcpNote() {
+  const free = plan && !plan.paid;
+  $('#mcp-box').classList.toggle('locked', free);
+  let note = $('#mcp-lock');
+  if (!note) { note = el('p', { class: 'small mcp-lock', id: 'mcp-lock' }); $('#mcp-help').after(note); }
+  note.hidden = !free;
+  note.textContent = '연결은 지금도 할 수 있지만, AI 앱이 때마침 도구를 쓰려면 유료 플랜이 필요해요.';
+}
+// 내 캘린더 가져오기(iCal 주소 연결, .ics 파일). 읽기만 하고 원래 캘린더는 바꾸지 않아요.
+const TIME_KO = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+async function renderCalendars() {
+  let r; try { r = await api('/api/calendars'); } catch { return; }
+  const list = $('#cal-feeds');
+  $('#cal-add').open = $('#cal-add').open || !r.feeds.length;
+  list.replaceChildren(...r.feeds.map(f => {
+    const st = el('p', { class: 'small', role: 'status' });
+    const sync = f.kind === 'url' ? el('button', { type: 'button', class: 'btn sm', onclick: async () => {
+      sync.disabled = true; st.className = 'small'; st.textContent = '가져오는 중이에요…';
+      try { await api(`/api/calendars/${f.id}/sync`, {}); await refresh(); } catch (e) { st.className = 'small bad'; st.textContent = e.message; sync.disabled = false; }
+    } }, '지금 가져오기') : null;
+    const del = el('button', { type: 'button', class: 'btn sm danger-ghost', onclick: async () => {
+      if (del.dataset.confirm !== '1') { del.dataset.confirm = '1'; del.textContent = '한 번 더 누르면 끊고 가져온 일정도 지워요'; return; }
+      try { await api(`/api/calendars/${f.id}/delete`, {}); await refresh(); } catch (e) { st.className = 'small bad'; st.textContent = e.message; }
+    } }, '연결 끊기');
+    const meta = `${f.kind === 'url' ? f.source : `파일 · ${f.source}`} · 일정 ${f.count}개${f.truncated ? '(최대 500개까지)' : ''}${f.lastSync ? ` · ${TIME_KO.format(new Date(f.lastSync))}에 가져옴` : ''}`;
+    return el('li', { class: 'cal-feed' }, el('p', { class: 'cal-name' }, f.name ?? f.source), el('p', { class: 'muted small' }, meta),
+      f.error ? el('p', { class: 'small bad' }, f.error) : null, el('div', { class: 'row' }, sync, del), st);
+  }));
+}
+function calBusy(on) { for (const b of $('#cal-form').querySelectorAll('button')) b.disabled = on; }
+$('#cal-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const st = $('#cal-status'), url = $('#cal-url').value.trim();
+  st.className = 'status';
+  if (!url) { st.className = 'status bad'; st.textContent = '캘린더 주소를 붙여 넣어 주세요.'; $('#cal-url').focus(); return; }
+  if (!$('#cal-consent').checked) { st.className = 'status bad'; st.textContent = '안내를 확인하고 체크해 주세요.'; $('#cal-consent').focus(); return; }
+  calBusy(true); st.textContent = '캘린더를 읽는 중이에요…';
+  try {
+    const f = await api('/api/calendars', { url, consent: true });
+    $('#cal-url').value = ''; st.textContent = `${f.name ?? f.source}에서 일정 ${f.count}개를 가져왔어요.`;
+    await refresh();
+  } catch (err) { st.className = 'status bad'; st.textContent = err.message; }
+  finally { calBusy(false); }
+});
+$('#cal-file-btn').addEventListener('click', () => {
+  const st = $('#cal-status');
+  if (!$('#cal-consent').checked) { st.className = 'status bad'; st.textContent = '안내를 확인하고 체크해 주세요.'; $('#cal-consent').focus(); return; }
+  $('#cal-file').click();
+});
+$('#cal-file').addEventListener('change', async () => {
+  const file = $('#cal-file').files[0], st = $('#cal-status'); $('#cal-file').value = '';
+  if (!file) return;
+  st.className = 'status';
+  if (file.size > 3 * 1024 * 1024) { st.className = 'status bad'; st.textContent = '파일이 너무 커요(3MB까지).'; return; }
+  calBusy(true); st.textContent = '파일을 읽는 중이에요…';
+  try {
+    const f = await api('/api/calendars/file', { text: await file.text(), name: file.name, consent: true });
+    st.textContent = `${f.source}에서 일정 ${f.count}개를 가져왔어요.`;
+    await refresh();
+  } catch (err) { st.className = 'status bad'; st.textContent = err.message; }
+  finally { calBusy(false); }
+});
+// 휴대폰 알림(Web Push). 아이폰은 iOS 16.4 이상, 홈 화면에 추가한 앱에서만 돼요.
+const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const pushSupported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+let swReg = null;
+const getReg = async () => (swReg ??= await navigator.serviceWorker.register('/sw.js', { scope: '/' }));
+const b64ToBytes = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - s.length % 4) % 4)), c => c.charCodeAt(0));
+const deviceLabel = () => {
+  const ua = navigator.userAgent;
+  const os = isIOS ? (/iPad/.test(ua) || navigator.maxTouchPoints > 1 && /Mac/.test(ua) ? 'iPad' : 'iPhone') : /Android/.test(ua) ? 'Android' : /Mac/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows' : '기기';
+  const br = /SamsungBrowser/.test(ua) ? '삼성 인터넷' : /Edg\//.test(ua) ? 'Edge' : /Firefox/.test(ua) ? 'Firefox' : /Chrome|CriOS/.test(ua) ? 'Chrome' : /Safari/.test(ua) ? 'Safari' : '';
+  return [os, standalone ? '앱' : br].filter(Boolean).join(' ');
+};
+function pushSay(text, cls = '') { const st = $('#push-status'); st.className = `status ${cls}`; st.textContent = text; }
+const opt = (v, label, cur) => { const o = el('option', { value: String(v) }, label); if (String(v) === String(cur)) o.selected = true; return o; };
+async function renderPush() {
+  const box = $('#push-body');
+  if (isIOS && !standalone) {
+    box.replaceChildren(el('p', { class: 'small' }, '아이폰은 때마침을 홈 화면에 추가해야 알림을 받을 수 있어요(iOS 16.4 이상).'),
+      el('ol', { class: 'small steps' }, el('li', {}, 'Safari 아래쪽 공유 버튼을 누르세요.'), el('li', {}, "'홈 화면에 추가'를 누르세요."), el('li', {}, '홈 화면의 때마침 아이콘으로 열고, 여기서 알림을 켜세요.')));
+    return;
+  }
+  if (!pushSupported) { box.replaceChildren(el('p', { class: 'small' }, '이 브라우저는 알림을 지원하지 않아요. 휴대폰의 Chrome이나 삼성 인터넷, 아이폰은 홈 화면 앱에서 켜 주세요.')); return; }
+  let r, reg, sub;
+  try { [r, reg] = await Promise.all([api('/api/push'), getReg()]); sub = await reg.pushManager.getSubscription(); }
+  catch (e) { box.replaceChildren(el('p', { class: 'small bad' }, e.message || '알림 상태를 읽지 못했어요.')); return; }
+  if (sub && !r.devices.length) { try { r = await api('/api/push/subscribe', { subscription: sub.toJSON(), label: deviceLabel() }); } catch { /* 다음에 다시 */ } }
+  if (!sub && Notification.permission === 'denied') {
+    box.replaceChildren(el('p', { class: 'small' }, '이 기기에서 때마침 알림이 막혀 있어요. 휴대폰 설정 > 알림(안드로이드는 브라우저의 사이트 설정 > 알림)에서 때마침을 허용한 뒤 이 화면을 다시 열어 주세요.'));
+    return;
+  }
+  if (!sub) {
+    const on = el('button', { type: 'button', class: 'btn primary', onclick: async () => {
+      on.disabled = true;
+      try {
+        const perm = await Notification.requestPermission();
+        if (perm !== 'granted') { pushSay('알림을 허용해야 받을 수 있어요.', 'bad'); return; }
+        const s2 = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(r.publicKey) });
+        await api('/api/push/subscribe', { subscription: s2.toJSON(), label: deviceLabel() });
+        pushSay('알림을 켰어요. 시험 알림으로 확인해 보세요.', 'good');
+        await renderPush();
+      } catch (e) { pushSay(e.message || '알림을 켜지 못했어요.', 'bad'); }
+      finally { on.disabled = false; }
+    } }, '이 기기에서 알림 켜기');
+    box.replaceChildren(el('div', { class: 'row' }, on), r.devices.length ? el('p', { class: 'muted small' }, `다른 기기 ${r.devices.length}대에서 알림을 받고 있어요.`) : null);
+    return;
+  }
+  const s = r.settings;
+  const save = async patch => { try { await api('/api/push/settings', patch); pushSay('저장했어요.', 'good'); } catch (e) { pushSay(e.message, 'bad'); } };
+  const morning = el('input', { type: 'checkbox', id: 'push-morning', onchange: () => save({ morning: morning.checked }) }); morning.checked = s.morning;
+  const hour = el('select', { id: 'push-hour', 'aria-label': '아침 브리핑 시각', onchange: () => save({ morningHour: Number(hour.value) }) }, ...[7, 8, 9].map(h => opt(h, `${h}시`, s.morningHour)));
+  const before = el('select', { id: 'push-before', onchange: () => save({ before: Number(before.value) }) }, opt(0, '보내지 않기', s.before), opt(10, '10분 전', s.before), opt(30, '30분 전', s.before), opt(60, '1시간 전', s.before));
+  const hide = el('input', { type: 'checkbox', id: 'push-hide', onchange: () => save({ hideTitles: hide.checked }) }); hide.checked = s.hideTitles;
+  const test = el('button', { type: 'button', class: 'btn sm', onclick: async () => {
+    test.disabled = true;
+    try { await api('/api/push/test', {}); pushSay('시험 알림을 보냈어요. 몇 초 안에 와요.', 'good'); } catch (e) { pushSay(e.message, 'bad'); }
+    finally { setTimeout(() => { test.disabled = false; }, 3000); }
+  } }, '시험 알림 보내기');
+  const off = el('button', { type: 'button', class: 'btn sm danger-ghost', onclick: async () => {
+    off.disabled = true;
+    try { await api('/api/push/unsubscribe', { endpoint: sub.endpoint }); await sub.unsubscribe(); pushSay('이 기기 알림을 껐어요.'); await renderPush(); }
+    catch (e) { pushSay(e.message, 'bad'); off.disabled = false; }
+  } }, '이 기기 알림 끄기');
+  box.replaceChildren(
+    el('label', { class: 'check' }, morning, el('span', {}, '아침 브리핑 받기')),
+    r.precise ? el('div', { class: 'field inline' }, el('label', { for: 'push-hour' }, '보내는 시각'), hour) : el('p', { class: 'muted small' }, '아침 브리핑은 지금 매일 아침 7시대에 한 번 보내요.'),
+    el('div', { class: 'field inline' }, el('label', { for: 'push-before' }, '미팅 전 알림'), before),
+    r.precise ? null : el('p', { class: 'muted small' }, '미팅 전 알림은 서버 예약이 켜지면 시작돼요.'),
+    el('label', { class: 'check' }, hide, el('span', {}, '잠금 화면에서 일정 제목 숨기기')),
+    el('div', { class: 'row' }, test, off),
+    el('p', { class: 'muted small' }, `알림을 받는 기기 ${r.devices.length}대`));
+}
+// 카카오 톡캘린더에 바로 넣기
+function kakaoSay(text, cls = '') { const st = $('#kakao-status'); st.className = `status ${cls}`; st.textContent = text; }
+const KO_DT = iso => `${KO.format(new Date(iso))} ${KO_T.format(new Date(iso))}`;
+async function renderKakao() {
+  const card = $('#kakao-card'), box = $('#kakao-body');
+  let r; try { r = await api('/api/kakaocal'); } catch { card.hidden = true; return; }
+  card.hidden = !r.available && !r.connected;
+  if (card.hidden) return;
+  if (!r.connected) {
+    const consent = el('input', { type: 'checkbox', id: 'kakao-consent' });
+    const go = el('button', { type: 'button', class: 'btn primary', onclick: async () => {
+      if (!consent.checked) { kakaoSay('안내를 확인하고 체크해 주세요.', 'bad'); consent.focus(); return; }
+      go.disabled = true;
+      try { const { location: to } = await api('/api/kakaocal/connect', { consent: true }); location.href = to; }
+      catch (e) { kakaoSay(e.message, 'bad'); go.disabled = false; }
+    } }, '카카오로 연결하기');
+    box.replaceChildren(
+      el('label', { class: 'check' }, consent, el('span', {}, '때마침 일정의 제목과 시간이 카카오 톡캘린더에 저장되고, 그 뒤로는 카카오의 개인정보 처리방침을 따른다는 것을 확인했어요. 때마침은 톡캘린더의 다른 일정을 읽지 않아요.')),
+      el('div', { class: 'row' }, go));
+    return;
+  }
+  const line = r.lastError ? el('p', { class: 'small bad' }, r.lastError)
+    : el('p', { class: 'small muted' }, `연결됨 · 일정 ${r.count}개를 넣어 두었어요${r.lastSyncAt ? ` · 마지막 확인 ${KO_DT(r.lastSyncAt)}` : ''}`);
+  const sync = el('button', { type: 'button', class: 'btn sm', onclick: async () => {
+    sync.disabled = true;
+    try { const s = await api('/api/kakaocal/sync', {}); kakaoSay(s.lastError ?? '톡캘린더와 맞췄어요.', s.lastError ? 'bad' : 'good'); await renderKakao(); }
+    catch (e) { kakaoSay(e.message, 'bad'); sync.disabled = false; }
+  } }, '지금 맞추기');
+  const reconnect = r.lastError ? el('button', { type: 'button', class: 'btn sm', onclick: async () => {
+    try { const { location: to } = await api('/api/kakaocal/connect', { consent: true }); location.href = to; } catch (e) { kakaoSay(e.message, 'bad'); }
+  } }, '다시 연결하기') : null;
+  const keep = el('input', { type: 'checkbox', id: 'kakao-remove' });
+  const off = el('button', { type: 'button', class: 'btn sm danger-ghost', onclick: async () => {
+    if (off.dataset.confirm !== '1') { off.dataset.confirm = '1'; off.textContent = '한 번 더 누르면 연결을 끊어요'; return; }
+    try { const d = await api('/api/kakaocal/disconnect', { removeEvents: keep.checked }); kakaoSay(d.warning ?? (keep.checked ? '연결을 끊고 톡캘린더의 때마침 캘린더를 지웠어요.' : '연결을 끊었어요. 이미 넣은 일정은 톡캘린더에 남아 있어요.'), d.warning ? 'bad' : ''); await renderKakao(); }
+    catch (e) { kakaoSay(e.message, 'bad'); }
+  } }, '연결 끊기');
+  box.replaceChildren(line, el('div', { class: 'row' }, sync, reconnect),
+    el('details', { class: 'cal-help' }, el('summary', {}, '연결 끊기'),
+      el('label', { class: 'check' }, keep, el('span', {}, "톡캘린더의 '때마침' 캘린더와 그 안의 일정도 함께 지우기")),
+      el('div', { class: 'row' }, off)));
+}
+/** 카카오 동의 화면에서 돌아왔을 때 */
+function kakaoReturn() {
+  const m = /^#kakaocal=(.*)$/.exec(location.hash);
+  if (!m) return false;
+  history.replaceState(null, '', '/');
+  let msg = 'ok'; try { msg = decodeURIComponent(m[1]); } catch {}
+  later(() => kakaoSay(msg === 'ok' ? '카카오 톡캘린더에 연결했어요. 때마침 일정을 넣었어요.' : msg, msg === 'ok' ? 'good' : 'bad'));
+  return true;
+}
+// 내 캘린더로 내보내기(비밀 구독 주소)
+function exportSay(text, cls = '') { const st = $('#export-status'); st.className = `status ${cls}`; st.textContent = text; }
+async function renderExport() {
+  const box = $('#export-body');
+  let r; try { r = await api('/api/export'); } catch (e) { box.replaceChildren(el('p', { class: 'small bad' }, e.message)); return; }
+  if (!r.url) {
+    const consent = el('input', { type: 'checkbox', id: 'export-consent' });
+    const make = el('button', { type: 'button', class: 'btn primary', onclick: async () => {
+      if (!consent.checked) { exportSay('안내를 확인하고 체크해 주세요.', 'bad'); consent.focus(); return; }
+      make.disabled = true;
+      try { await api('/api/export', { consent: true }); exportSay('구독 주소를 만들었어요.', 'good'); await renderExport(); }
+      catch (e) { exportSay(e.message, 'bad'); make.disabled = false; }
+    } }, '구독 주소 만들기');
+    box.replaceChildren(el('label', { class: 'check' }, consent, el('span', {}, '이 주소를 아는 사람은 로그인 없이 일정 제목과 시간을 볼 수 있다는 것을 확인했어요. 주소는 언제든 새로 만들거나 끌 수 있어요.')), el('div', { class: 'row' }, make));
+    return;
+  }
+  const webcal = r.url.replace(/^https?:/, 'webcal:');
+  const field = el('input', { type: 'text', readonly: 'readonly', value: r.url, 'aria-label': '구독 주소', class: 'export-url', onfocus: () => field.select() });
+  const copy = el('button', { type: 'button', class: 'btn sm', onclick: async () => {
+    try { await navigator.clipboard.writeText(r.url); exportSay('주소를 복사했어요.', 'good'); } catch { field.select(); exportSay('주소를 길게 눌러 복사해 주세요.'); }
+  } }, '복사');
+  const google = el('a', { class: 'btn sm', href: `https://www.google.com/calendar/render?cid=${encodeURIComponent(webcal)}`, target: '_blank', rel: 'noopener noreferrer' }, '구글 캘린더에 추가');
+  const apple = el('a', { class: 'btn sm', href: webcal }, '애플 캘린더에 추가');
+  const reset = el('button', { type: 'button', class: 'btn sm', onclick: async () => {
+    if (reset.dataset.confirm !== '1') { reset.dataset.confirm = '1'; reset.textContent = '한 번 더 누르면 예전 주소는 바로 막혀요'; return; }
+    try { await api('/api/export/reset', {}); exportSay('새 주소를 만들었어요. 캘린더 앱에 새 주소로 다시 구독해 주세요.', 'good'); await renderExport(); } catch (e) { exportSay(e.message, 'bad'); }
+  } }, '주소 새로 만들기');
+  const off = el('button', { type: 'button', class: 'btn sm danger-ghost', onclick: async () => {
+    if (off.dataset.confirm !== '1') { off.dataset.confirm = '1'; off.textContent = '한 번 더 누르면 구독이 멈춰요'; return; }
+    try { await api('/api/export/delete', {}); exportSay('내보내기를 껐어요. 캘린더 앱에서도 구독을 지워 주세요.'); await renderExport(); } catch (e) { exportSay(e.message, 'bad'); }
+  } }, '내보내기 끄기');
+  box.replaceChildren(
+    el('div', { class: 'row export-row' }, field, copy),
+    el('div', { class: 'row' }, google, apple),
+    el('details', { class: 'cal-help' }, el('summary', {}, '추가하는 법과 새로 고침'),
+      el('dl', {},
+        el('dt', {}, '구글 캘린더'), el('dd', {}, "컴퓨터에서 '구글 캘린더에 추가'를 누르거나, calendar.google.com > 다른 캘린더 추가 > URL로 추가에 주소를 붙여 넣으세요. 휴대폰 앱에서는 추가할 수 없어요. 구글은 구독 캘린더를 하루에 한 번쯤 다시 읽어서 바뀐 내용이 늦게 보일 수 있어요."),
+        el('dt', {}, '애플 캘린더'), el('dd', {}, "아이폰에서 '애플 캘린더에 추가'를 누르거나, 캘린더 앱 > 캘린더 > 캘린더 추가 > 구독 캘린더 추가에 주소를 넣으세요."),
+        el('dt', {}, '아웃룩'), el('dd', {}, 'outlook.com 캘린더 > 캘린더 추가 > 웹에서 구독에 주소를 넣으세요. 보통 몇 시간마다 새로 고쳐요.'),
+        el('dt', {}, '무엇이 보이나요'), el('dd', {}, '때마침 앱이나 AI(MCP)로 직접 만든 일정만 제목과 시간으로 보여요. 다른 캘린더에서 가져온 일정은 두 번 보이지 않게 넣지 않아요. 조언은 때마침 앱에서 보세요.'))),
+    el('div', { class: 'row' }, reset, off));
+}
+const VIA = { google: 'Google', kakao: '카카오', password: '운영자 비밀번호' };
+function renderAccount() {
+  $('#account-box').hidden = !state.login;
+  if (!state.login) return;
+  const a = state.account;
+  $('#account-who').textContent = `${a.name ?? '이름 없음'} · ${VIA[a.provider] ?? a.provider}로 로그인`;
+}
+$('#delete-start').addEventListener('click', () => { $('#delete-confirm').hidden = false; $('#delete-start').hidden = true; $('#delete-go').focus(); });
+$('#delete-cancel').addEventListener('click', () => { $('#delete-confirm').hidden = true; $('#delete-start').hidden = false; });
+$('#delete-go').addEventListener('click', async () => {
+  $('#delete-go').disabled = true;
+  try { await api('/api/account/delete', { confirm: true }); location.href = '/login'; }
+  catch (e) { $('#account-status').textContent = e.message; $('#delete-go').disabled = false; }
+});
+// 내 사주: 생년월일 입력과 명식
+let chart = null, editing = false;
+async function renderSaju() {
+  const has = !!state.profile;
+  $('#profile-form').hidden = has && !editing;
+  $('#chart-box').hidden = !has || editing;
+  $('#pf-cancel').hidden = !has;
+  if (!has || editing) { fillForm(); return; }
+  if (!chart) { try { chart = await api('/api/chart'); } catch (e) { $('#chart-summary').textContent = e.message; return; } }
+  const c = chart, dm = c.dayMaster;
+  const most = c.strongest.map(e => EL_KO[e]).join('·'), none = c.missing.map(e => EL_KO[e]).join('·');
+  $('#chart-summary').textContent = `${dm.ko}${EL_KO[dm.element]} 일간, ${most}${iga(most)} 많고 ${none ? `${none}${iga(none)} 없어요` : '오행이 모두 있어요'}`;
+  const p = state.profile;
+  const l = p.calendar === 'lunar' && p.lunar;
+  $('#chart-birth').textContent = l ? `음력 ${l.year}년 ${l.leap ? '윤' : ''}${l.month}월 ${l.day}일(양력 ${p.date})${p.time ? ` ${p.time}` : ' (시각 모름)'}` : `${p.date}${p.time ? ` ${p.time}` : ' (시각 모름)'} 양력 기준`;
+  const LABEL = { hour: '시', day: '일', month: '월', year: '년' };
+  $('#pillars').replaceChildren(...c.pillars.map(x => el('div', { class: 'pcol', role: 'row' },
+    el('span', { class: 'plabel', role: 'columnheader' }, `${LABEL[x.key]}주`),
+    el('span', { class: 'pgod', role: 'cell' }, x.stemGod),
+    el('span', { class: `pchar e-${x.stemElement}`, role: 'cell', 'aria-label': `${x.ko[0]} ${EL_KO[x.stemElement]}` }, el('b', {}, x.hanja[0]), el('small', {}, `${x.ko[0]}${EL_KO[x.stemElement]}`)),
+    el('span', { class: `pchar e-${x.branchElement}`, role: 'cell', 'aria-label': `${x.ko[1]} ${EL_KO[x.branchElement]}` }, el('b', {}, x.hanja[1]), el('small', {}, `${x.ko[1]}${EL_KO[x.branchElement]}`)),
+    el('span', { class: 'pgod', role: 'cell' }, x.branchGod),
+    el('span', { class: 'phidden muted', role: 'cell', title: '지장간' }, x.hidden.map(h => h.hanja).join(' ')))));
+  const max = Math.max(...Object.values(c.elements), 1);
+  $('#bars').replaceChildren(...['wood', 'fire', 'earth', 'metal', 'water'].map(e => {
+    const fill = el('span', { class: 'bar-fill' }); fill.style.width = `${(c.elements[e] / max) * 100}%`; fill.style.background = EL_HEX[e];
+    return el('li', {}, el('span', { class: 'bar-label' }, EL_KO[e]), el('span', { class: 'bar' }, fill), el('span', { class: 'bar-n' }, `${c.elements[e]}`));
+  }));
+  renderPeople();
+  renderFortune();
+  const d = c.daeun;
+  $('#daeun-title').hidden = $('#daeun').hidden = !d;
+  $('#daeun-note').textContent = d ? `${d.forward ? '순행' : '역행'}, ${d.start.date.slice(0, 7).replace('-', '년 ')}월부터 시작${d.approximate ? ' (시각을 몰라 정오 기준 근사)' : ''}` : '성별을 넣으면 대운을 볼 수 있어요.';
+  if (d) {
+    const year = Number(state.today.date.slice(0, 4));
+    $('#daeun').replaceChildren(...d.list.map((x, i) => {
+      const now = year >= x.startYear && (i === d.list.length - 1 || year < d.list[i + 1].startYear);
+      return el('li', { class: now ? 'now' : '', ...(now ? { 'aria-current': 'true' } : {}) }, el('b', {}, x.hanja), el('span', {}, x.ko), el('small', {}, `${x.startYear}년~`), el('small', { class: 'muted' }, x.tenGod));
+    }));
+  }
+}
+// 생년월일 칸에 양력/음력 고르기를 붙입니다. 음력은 서버가 한국천문연구원 기준 표로 양력으로 바꿔요.
+const lunarCache = new Map();
+const lunarInfo = async year => { if (!lunarCache.has(year)) lunarCache.set(year, api(`/api/lunar?year=${year}`)); return lunarCache.get(year); };
+function birthField(input, name) {
+  const seg = el('div', { class: 'cal-seg', role: 'radiogroup', 'aria-label': '양력 음력' });
+  const opt = (v, t) => el('label', { class: 'seg-opt' }, el('input', { type: 'radio', name: `${name}-cal`, value: v, ...(v === 'solar' ? { checked: '' } : {}) }), ` ${t}`);
+  seg.append(opt('solar', '양력'), opt('lunar', '음력'));
+  const year = el('input', { type: 'number', inputmode: 'numeric', min: '1900', max: String(new Date().getFullYear()), placeholder: '년', 'aria-label': '음력 연도', class: 'lf-year' });
+  const month = el('select', { 'aria-label': '음력 달', class: 'lf-month' }), day = el('select', { 'aria-label': '음력 날', class: 'lf-day' });
+  const hint = el('p', { class: 'small muted lf-hint', role: 'status' });
+  const box = el('div', { class: 'lunar-box', hidden: '' }, el('div', { class: 'lf-row' }, year, month, day), hint);
+  input.before(seg); input.after(box);
+  let info = null;
+  const isLunar = () => seg.querySelector('input:checked').value === 'lunar';
+  const pick = () => { const [m, l] = (month.value || '').split(':'); return { year: Number(year.value), month: Number(m), leap: l === 'L', day: Number(day.value) }; };
+  const fillDays = () => {
+    const p = pick(), m = info?.months.find(x => x.month === p.month && x.leap === p.leap);
+    const keep = day.value; day.replaceChildren(el('option', { value: '' }, '일'));
+    for (let d = 1; d <= (m?.length ?? 30); d++) day.append(el('option', { value: String(d) }, `${d}일`));
+    if (keep && Number(keep) <= (m?.length ?? 30)) day.value = keep;
+  };
+  const preview = async () => {
+    const p = pick();
+    if (!info || !p.month || !p.day) { hint.textContent = info?.months.some(x => x.leap) ? `${p.year}년에는 윤${info.months.find(x => x.leap).month}월이 있어요.` : ''; return; }
+    try { const r = await api(`/api/lunar?year=${p.year}&month=${p.month}&day=${p.day}&leap=${p.leap ? 1 : 0}`); const [y, mm, dd] = r.solar.split('-').map(Number); hint.textContent = `양력 ${y}년 ${mm}월 ${dd}일이에요.`; }
+    catch (e) { hint.textContent = e.message; }
+  };
+  const loadYear = async () => {
+    const y = Number(year.value); info = null;
+    const keep = month.value; month.replaceChildren(el('option', { value: '' }, '월'));
+    if (!(y >= 1900 && y <= 2050)) { hint.textContent = year.value.length === 4 ? '1900~2050년만 넣을 수 있어요.' : ''; fillDays(); return; }
+    try { info = await lunarInfo(y); } catch (e) { hint.textContent = e.message; return; }
+    for (const m of info.months) month.append(el('option', { value: `${m.month}:${m.leap ? 'L' : 'N'}` }, `${m.leap ? '윤' : ''}${m.month}월`));
+    if ([...month.options].some(o => o.value === keep)) month.value = keep;
+    fillDays(); preview();
+  };
+  seg.addEventListener('change', () => { const l = isLunar(); box.hidden = !l; input.hidden = l; input.required = !l; });
+  year.addEventListener('input', loadYear); month.addEventListener('change', () => { fillDays(); preview(); }); day.addEventListener('change', preview);
+  fillDays();
+  return {
+    /** API에 보낼 값. 비어 있으면 null */
+    value() {
+      if (!isLunar()) return input.value ? { date: input.value } : null;
+      const p = pick(); return p.year && p.month && p.day ? { calendar: 'lunar', lunar: p } : null;
+    },
+    focus() { (isLunar() ? (year.value ? (month.value ? day : month) : year) : input).focus(); },
+    async set(profile) {
+      const l = profile?.calendar === 'lunar' && profile.lunar;
+      seg.querySelector(`input[value=${l ? 'lunar' : 'solar'}]`).checked = true; seg.dispatchEvent(new Event('change'));
+      if (l) { year.value = String(l.year); await loadYear(); month.value = `${l.month}:${l.leap ? 'L' : 'N'}`; fillDays(); day.value = String(l.day); preview(); }
+    },
+    reset() { this.set(null); year.value = ''; loadYear(); hint.textContent = ''; }
+  };
+}
+const pfBirth = birthField($('#pf-date'), 'pf'), ppBirth = birthField($('#pp-date'), 'pp');
+const cpBirth = birthField($('#compat-date'), 'cp');
+function fillForm() {
+  const p = state.profile, f = $('#profile-form');
+  $('#profile-form-title').textContent = p ? '내 정보 고치기' : '생년월일 넣기';
+  $('#pf-date').max = state.today.date;
+  if (p) { $('#pf-date').value = p.date; $('#pf-time').value = p.time ?? ''; f.timeKnown.value = p.time ? 'yes' : 'no'; f.gender.value = p.gender ?? ''; $('#pf-consent').checked = true; pfBirth.set(p); }
+  $('#pf-time').hidden = f.timeKnown.value === 'no';
+}
+$('#profile-form').addEventListener('change', e => { if (e.target.name === 'timeKnown') $('#pf-time').hidden = e.target.value === 'no'; });
+$('#profile-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const f = e.target, st = $('#pf-status');
+  st.className = 'status';
+  const birthVal = pfBirth.value();
+  if (!birthVal) { st.textContent = '생년월일을 넣어 주세요.'; st.className = 'status bad'; pfBirth.focus(); return; }
+  if (f.timeKnown.value === 'yes' && !$('#pf-time').value) { st.textContent = '태어난 시각을 넣거나 "몰라요"를 골라 주세요.'; st.className = 'status bad'; $('#pf-time').focus(); return; }
+  if (!$('#pf-consent').checked) { st.textContent = '동의에 체크해 주세요.'; st.className = 'status bad'; $('#pf-consent').focus(); return; }
+  try {
+    state = await api('/api/profile', { ...birthVal, time: f.timeKnown.value === 'yes' ? $('#pf-time').value : null, gender: f.gender.value || null, consent: true });
+    chart = null; editing = false; st.textContent = '';
+    renderToday(); mascot.react('profileSaved'); await renderSaju();
+  } catch (err) { st.textContent = err.message; st.className = 'status bad'; }
+});
+$('#profile-edit').addEventListener('click', () => { editing = true; renderSaju(); $('#pf-date').focus(); });
+$('#pf-cancel').addEventListener('click', () => { editing = false; renderSaju(); });
+$('#compat-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const out = $('#compat-line');
+  const v = cpBirth.value(); if (!v) { out.textContent = '상대 생년월일을 넣어 주세요.'; cpBirth.focus(); return; }
+  try { const r = await api('/api/compat', v); out.replaceChildren(el('span', {}, r.line), el('small', { class: 'muted' }, r.note)); }
+  catch (err) { out.textContent = err.message; }
+});
+
+$('#mcp-copy').addEventListener('click', () => copy(state.mcp.url, $('#mcp-status'), '주소를 복사했어요.'));
+async function refresh() { state = await api('/api/state'); renderToday(); renderMcp(); renderBriefing(); }
+
+// 타로
+const tarotFace = c => el('div', { class: `tarot-card face${c.reversed ? ' rev' : ''}` },
+  c.position ? el('span', { class: 'tarot-pos' }, c.position) : null,
+  el('b', { class: 'tarot-name' }, c.ko), el('span', { class: 'tarot-en muted small' }, c.en),
+  el('span', { class: 'tarot-kw' }, `${c.reversed ? '뒤집힌 카드 · ' : ''}${c.keyword}`),
+  el('p', { class: 'tarot-line' }, c.line));
+$('#tarot-flip').addEventListener('click', async () => {
+  let t; try { t = await api('/api/tarot/today'); } catch (e) { $('#tarot-note').hidden = false; $('#tarot-note').textContent = e.message; return; }
+  $('#tarot-flip').hidden = true;
+  $('#tarot-face').replaceChildren(tarotFace(t.card)); $('#tarot-face').hidden = false;
+  $('#tarot-note').textContent = t.note; $('#tarot-note').hidden = false;
+  mascot.react('tarotFlip'); setTimeout(() => mascot.react(t.card.reversed ? 'tarotReversed' : 'tarotUp'), 1200);
+});
+$('#mt-tarot-btn').addEventListener('click', async () => {
+  let t; try { t = await api(`/api/events/${encodeURIComponent(openId)}/tarot`); } catch (e) { alertBubble(e.message); return; }
+  $('#mt-tarot').replaceChildren(...t.cards.map(tarotFace), el('p', { class: 'muted small' }, t.note));
+  $('#mt-tarot').hidden = false; $('#mt-tarot-btn').hidden = true;
+});
+
+// 신년운세
+async function renderFortune() {
+  let f; try { f = await api('/api/fortune'); } catch { $('#fortune-card').hidden = true; return; }
+  $('#fortune-card').hidden = false;
+  $('#fy-eyebrow').textContent = `${f.year} ${f.pillar}(${f.hanja})년 신년운세`;
+  $('#fy-theme').textContent = f.theme;
+  $('#fy-relation').hidden = !f.relationLine; $('#fy-relation').textContent = f.relationLine ?? '';
+  $('#fy-areas').replaceChildren(...f.areas.flatMap(a => [el('dt', {}, a.ko), el('dd', {}, a.line)]));
+  const md = d => `${Number(d.slice(5, 7))}/${Number(d.slice(8))}`;
+  const good = new Set(f.goodMonths.map(g => g.name));
+  $('#fy-months').replaceChildren(...f.months.map(m => el('li', { class: m.caution ? 'caution' : good.has(m.name) ? 'good' : '' },
+    el('span', { class: 'fm-when' }, `${md(m.start)}~`), el('b', {}, m.hanja), el('span', {}, m.word), m.caution ? el('span', { class: 'fm-tag' }, '충 주의') : good.has(m.name) ? el('span', { class: 'fm-tag good' }, '미팅 좋음') : '')));
+  $('#fy-good').textContent = f.goodMonths.length ? `미팅 잡기 좋은 달: ${f.goodMonths.map(g => `${md(g.start)}~${md(g.end)}`).join(', ')}` : '';
+  $('#fy-why').textContent = `${f.why} ${f.note}`;
+}
+
+// 오늘 브리핑: 오늘 일정이 있을 때만 보여 줍니다.
+async function renderBriefing() {
+  let b; try { b = await api('/api/briefing'); } catch { return; }
+  $('#briefing').hidden = b.empty;
+  if (b.empty) return;
+  const o = b.outfit;
+  $('#brief-swatch').hidden = !o.accent; if (o.accent) $('#brief-swatch').style.background = o.accent.hex;
+  $('#brief-outfit').textContent = o.line;
+  $('#brief-alerts').replaceChildren(...b.alerts.map(a => el('li', {}, a.text)));
+  $('#brief-free').textContent = b.free.length ? `빈 시간 ${b.free.map(f => `${f.from}~${f.to}`).join(', ')}${b.freeTip ? `. ${b.freeTip}` : ''}` : '';
+}
+
+// 미팅 카드(아래에서 올라오는 시트)
+const KIND_KO = { first: '첫 만남', negotiation: '협상', presentation: '발표', internal: '내부 회의', meal: '식사' };
+const DRESS_KO = { formal: '정장', smart: '비즈니스 캐주얼', casual: '캐주얼' };
+let openId = null;
+const kstParts = iso => { const d = new Date(Date.parse(iso) + 9 * 3600e3).toISOString(); return { date: d.slice(0, 10), time: d.slice(11, 16) }; };
+/** 미팅 시트의 '일정 바꾸기'. 가져온 일정은 원래 캘린더에서 바꾸도록 안내만 */
+function fillEdit(id) {
+  const e = state.events.find(x => x.id === id);
+  $('#mt-edit').open = false; $('#mt-edit-status').textContent = '';
+  $('#mt-edit').hidden = !e;
+  if (!e) return;
+  const locked = !!e.source;
+  $('#mt-edit-locked').hidden = !locked; $('#mt-edit-form').hidden = locked;
+  if (locked) { $('#mt-edit-locked').textContent = `${e.source.name}에서 가져온 일정이라 그 캘린더에서 바꾸거나 지워 주세요. 다음에 가져올 때 때마침에도 반영돼요.`; return; }
+  const { date, time } = kstParts(e.start);
+  const len = Math.max(5, Math.round((Date.parse(e.end) - Date.parse(e.start)) / 60000));
+  $('#mt-e-title').value = e.title; $('#mt-e-date').value = date; $('#mt-e-time').value = time;
+  const lens = [...new Set([30, 45, 60, 90, 120, 180, len])].sort((a, b) => a - b);
+  $('#mt-e-len').replaceChildren(...lens.map(m => { const o = el('option', { value: String(m) }, m < 60 ? `${m}분` : `${Math.floor(m / 60)}시간${m % 60 ? ` ${m % 60}분` : ''}`); if (m === len) o.selected = true; return o; }));
+}
+$('#mt-edit-form').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const st = $('#mt-edit-status');
+  const date = $('#mt-e-date').value, time = $('#mt-e-time').value;
+  if (!date || !time) { st.className = 'status bad'; st.textContent = '날짜와 시작 시각을 넣어 주세요.'; return; }
+  try {
+    const { event } = await api(`/api/events/${encodeURIComponent(openId)}/update`, { title: $('#mt-e-title').value, start: `${date}T${time}:00+09:00`, durationMinutes: Number($('#mt-e-len').value) });
+    await refresh();
+    fillMeeting(await api(`/api/events/${encodeURIComponent(openId)}/advice`)); fillEdit(openId);
+    st.className = 'status good'; st.textContent = `저장했어요. ${when(event.start)} 시작이에요.`; $('#mt-edit').open = true;
+  } catch (err) { st.className = 'status bad'; st.textContent = err.message; }
+});
+let toastTimer = null;
+function toast(text, undo) {
+  $('#toast-text').textContent = text; $('#toast').hidden = false;
+  $('#toast-undo').hidden = !undo; $('#toast-undo').onclick = async () => { $('#toast').hidden = true; try { await undo(); } catch (err) { alertBubble(err.message); } };
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { $('#toast').hidden = true; }, 8000);
+}
+$('#mt-delete').addEventListener('click', async () => {
+  const id = openId;
+  try {
+    const { event } = await api(`/api/events/${encodeURIComponent(id)}/delete`, {});
+    $('#meeting').close(); await refresh();
+    toast(`'${event.title}' 일정을 지웠어요.`, async () => { await api('/api/events/restore', { id }); await refresh(); toast('일정을 되살렸어요.'); });
+  } catch (err) { $('#mt-edit-status').className = 'status bad'; $('#mt-edit-status').textContent = err.message; }
+});
+
+async function openMeeting(id) {
+  openId = id;
+  fillEdit(id);
+  $('#mt-tarot').hidden = true; $('#mt-tarot-btn').hidden = false;
+  try { fillMeeting(await api(`/api/events/${encodeURIComponent(id)}/advice`)); $('#meeting').showModal(); history.pushState({ view: current, sheet: true }, '', location.href); }
+  catch (err) { alertBubble(err.message); }
+}
+function alertBubble(msg) { const n = el('p', { class: 'status bad', role: 'alert' }, msg); $('#events').before(n); setTimeout(() => n.remove(), 4000); }
+function pickRow(box, map, current, key) {
+  box.replaceChildren(...Object.entries(map).map(([v, label]) => el('button', { type: 'button', role: 'radio', 'aria-checked': String(v === current), onclick: async () => {
+    try { fillMeeting(await api(`/api/events/${encodeURIComponent(openId)}/meta`, { [key]: v })); refresh(); } catch (err) { alertBubble(err.message); }
+  } }, label)));
+}
+function fillMeeting(c) {
+  $('#mt-title').textContent = c.title;
+  $('#mt-when').textContent = when(c.start);
+  $('#mt-img').src = c.outfit.accent ? `/assets/moods/machimi-${c.mood}-${c.outfit.accent.element}.webp` : '/assets/machimi.webp';
+  pickRow($('#mt-kind'), KIND_KO, c.kind, 'kind');
+  pickRow($('#mt-dress'), DRESS_KO, c.dress, 'dress');
+  $('#mt-swatch').hidden = !c.outfit.accent; if (c.outfit.accent) $('#mt-swatch').style.background = c.outfit.accent.hex;
+  $('#mt-outfit').textContent = c.outfit.line;
+  $('#mt-att-row').hidden = !c.attitude; $('#mt-attitude').textContent = c.attitude ?? '';
+  $('#mt-prep').textContent = c.prep;
+  $('#mt-time-row').hidden = !c.timing; $('#mt-timing').textContent = c.timing ?? '';
+  $('#mt-cta').hidden = !c.needsProfile;
+  const people = state?.people ?? [];
+  $('#mt-person-box').hidden = !people.length || c.needsProfile;
+  $('#mt-person').replaceChildren(el('option', { value: '' }, '선택 안 함'), ...people.map(p => { const o = el('option', { value: p.id }, p.name); if (c.person?.id === p.id) o.selected = true; return o; }));
+  $('#mt-person-row').hidden = !c.person?.line; $('#mt-person-line').textContent = c.person?.line ?? '';
+  $('#mt-why-box').hidden = !c.why;
+  if (c.why) {
+    const w = c.why;
+    $('#mt-why').replaceChildren(...[
+      `미팅 날 일진은 ${w.dayPillar}(${w.dayHanja}), 내 일간에서 보면 ${w.tenGod}(${w.group})의 날이에요.`,
+      `${KIND_KO[c.kind]} 자리와 ${w.group}의 날을 맞춰 대화 팁을 골랐어요.`,
+      w.relation && `${w.relation}이에요.`,
+      `${w.colorReason}.`,
+      (c.kindInferred || c.dressInferred) && '자리 성격과 격식은 일정 제목으로 짐작했어요. 위에서 바꿀 수 있어요.'
+    ].filter(Boolean).map(x => el('li', {}, x)));
+  }
+}
+$('#mt-close').addEventListener('click', () => $('#meeting').close());
+// 시트가 닫히면(닫기 버튼, Esc, 휴대폰 뒤로 가기 모두) 시트용 기록 한 칸을 걷어 내요.
+$('#meeting').addEventListener('close', () => { if (history.state?.sheet) history.back(); });
+
+// 자주 만나는 사람
+async function renderPeople() {
+  let r; try { r = await api('/api/people'); } catch { return; }
+  const list = $('#people-list');
+  if (!r.people.length) { list.replaceChildren(el('li', { class: 'muted small people-empty' }, '아직 없어요. 자주 만나는 거래처나 동료를 넣어 보세요.')); return; }
+  list.replaceChildren(...r.people.map(p => {
+    const body = el('div', { class: 'p-body' }, el('p', { class: 'muted small' }, '불러오는 중…'));
+    const d = el('details', {}, el('summary', {}, el('span', { class: 'p-name' }, `${p.name} · ${p.pillar} 일주`), el('span', { class: 'p-sum' }, p.summary ?? '')), body);
+    d.addEventListener('toggle', async () => { if (d.open && !body.dataset.loaded) { body.dataset.loaded = '1'; fillPerson(body, p); } });
+    return el('li', {}, d);
+  }));
+}
+async function fillPerson(body, p) {
+  let c; try { c = await api(`/api/people/${p.id}`); } catch (e) { body.replaceChildren(el('p', { class: 'status bad' }, e.message)); return; }
+  const kind = el('select', { 'aria-label': '자리 성격' }, ...Object.entries(KIND_KO).map(([v, l]) => el('option', { value: v }, l)));
+  const dur = el('select', { 'aria-label': '길이' }, ...[[30, '30분'], [60, '1시간'], [90, '1시간 30분'], [120, '2시간']].map(([v, l]) => { const o = el('option', { value: String(v) }, l); if (v === 60) o.selected = true; return o; }));
+  const status = el('p', { class: 'small', role: 'status' });
+  const find = el('button', { type: 'button', class: 'btn primary sm', onclick: async () => {
+    find.disabled = true; status.textContent = '찾는 중…';
+    try {
+      const r = await api(`/api/people/${p.id}/times`, { kind: kind.value, durationMinutes: Number(dur.value), propose: true });
+      if (!r.proposal) { status.textContent = r.message; return; }
+      status.replaceChildren(`후보 ${r.options.length}개를 승인 카드로 올렸어요. `, el('button', { type: 'button', class: 'link-btn', 'data-go': 'chat' }, '대화에서 고르기'));
+      await refresh();
+    } catch (e) { status.textContent = e.message; } finally { find.disabled = false; }
+  } }, '함께 만날 시간 찾기');
+  const del = el('button', { type: 'button', class: 'btn sm danger-ghost', onclick: async () => {
+    if (del.dataset.confirm !== '1') { del.dataset.confirm = '1'; del.textContent = '한 번 더 누르면 지워요'; return; }
+    try { await api(`/api/people/${p.id}/delete`, {}); await refresh(); renderPeople(); } catch (e) { status.textContent = e.message; }
+  } }, '지우기');
+  body.replaceChildren(
+    el('ul', {}, ...c.lines.map(l => el('li', {}, l))),
+    el('p', { class: 'muted small' }, `${c.why.me} · ${c.person.name} ${c.why.other}. ${c.note}`),
+    el('div', { class: 'p-actions' }, kind, dur, find),
+    status,
+    el('div', { class: 'p-actions' }, del));
+}
+$('#people-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const st = $('#pp-status'); st.className = 'status';
+  try {
+    const v = ppBirth.value(); if (!v) throw new Error('생년월일을 넣어 주세요.');
+    await api('/api/people', { name: $('#pp-name').value, ...v, consent: $('#pp-consent').checked });
+    $('#people-form').reset(); ppBirth.reset(); $('#people-add').open = false; st.textContent = '';
+    await refresh(); renderPeople();
+  } catch (err) { st.className = 'status bad'; st.textContent = err.message; }
+});
+$('#mt-person').addEventListener('change', async () => {
+  const v = $('#mt-person').value || null;
+  try { fillMeeting(await api(`/api/events/${encodeURIComponent(openId)}/meta`, { personId: v })); refresh(); } catch (err) { alertBubble(err.message); }
+});
+$('#meeting').addEventListener('click', e => { if (e.target.closest('[data-go]')) $('#meeting').close(); });
+
+document.addEventListener('click', e => { const g = e.target.closest('[data-go]'); if (g) go(g.dataset.go); const s = e.target.closest('[data-say]'); if (s) say(s.dataset.say); const c = e.target.closest('[data-card]'); if (c) goCard(c.dataset.card); });
+$('#setup-later').addEventListener('click', () => { try { localStorage.setItem('ttemachim:setup-later', '1'); } catch {} $('#setup-card').hidden = true; });
+// 휴대폰에서 글을 쓰는 동안만 하단 바를 접어 키보드 위 공간을 넓혀요.
+$('#input').addEventListener('focus', () => { if (!finePointer()) document.body.classList.add('typing'); });
+$('#input').addEventListener('blur', () => document.body.classList.remove('typing'));
+$('#composer').addEventListener('submit', e => { e.preventDefault(); say($('#input').value); });
+refresh().then(async () => {
+  later(() => mascot.upgrade());
+  // 연결한 캘린더가 1시간 넘게 지났으면 뒤에서 다시 가져와요.
+  later(() => renderPush());
+  later(() => renderExport());
+  later(() => renderKakao());
+  later(() => api('/api/calendars/sync-stale', {}).then(r => { if (r.synced) refresh(); }).catch(() => {}));
+  if (await billingReturn()) return;
+  let v = 'today'; try { v = localStorage.getItem('ttemachim:view') || v; } catch {}
+  if (kakaoReturn()) v = 'settings';
+  const h = location.hash.slice(1); if (VIEWS.includes(h)) v = h;
+  startNav(v);
+  // 그날 처음 볼 때 한 번 손 인사
+  try { if (localStorage.getItem('ttemachim:greeted') !== state.today.date) { localStorage.setItem('ttemachim:greeted', state.today.date); setTimeout(() => mascot.react('greet'), 600); } } catch {}
+})
+  .catch(() => { $('#today-pillar').textContent = '서버에 연결하지 못했어요.'; });

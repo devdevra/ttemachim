@@ -1,0 +1,591 @@
+// 때마침 웹 서버. 의존성 없이 node:http만 씁니다.
+// 원칙: AI 키는 서버 메모리에만 두고 응답에 싣지 않습니다. 캘린더 변경은 승인 API로만 일어납니다.
+// 여러 사용자: 요청마다 로그인한 사람의 아이디로 그 사람 저장 공간(users.js)만 열어서 씁니다. 로그인이 없는 내 컴퓨터 모드는 'local' 한 사람입니다.
+import { readFile, writeFile, mkdir } from 'node:fs/promises';
+import { dirname, extname, join, normalize } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createSchedule } from '../src/assistant/proposals.js';
+import { chatTurn } from '../src/assistant/agent.js';
+import { createProvider } from '../src/ai/index.js';
+import { fourPillars } from '../src/engine/pillars.js';
+import { lunarToSolar, lunarMonths } from '../src/engine/lunar.js';
+import { natalChart } from '../src/engine/chart.js';
+import { personalToday, compatTaste } from '../src/content/today.js';
+import { meetingAdvice, dailyBriefing, birthFromProfile, KINDS, DRESSES, KIND_KO as KIND_KO_SERVER } from '../src/content/meeting.js';
+import { compatCard, findTimes, dayPillarIndex, pillarOf, MAX_PEOPLE } from '../src/content/people.js';
+import { randomBytes } from 'node:crypto';
+import { dailyTarot, meetingTarot } from '../src/content/tarot.js';
+import { yearlyFortune, fortuneYearFor } from '../src/content/fortune.js';
+import { createMcpHandler } from './mcp.js';
+import { memoryStore } from './store.js';
+import { createAuth, allowAttempt, escapeHtml, page, PAGE_HEADERS } from './auth.js';
+import { createUsers } from './users.js';
+import { createPlans, AI_LIMITS, MCP_PER_MINUTE } from './plans.js';
+import { createBilling, billingMode } from './billing.js';
+import { createCalendars } from './calendars.js';
+import { createPush, PushError } from './push.js';
+import { createExport, ExportError } from './export.js';
+import { createKakaoCal, KakaoCalError } from './kakaocal.js';
+import { createSocialLogin } from './social.js';
+import { createOAuthServer, SCOPE } from './oauth.js';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const PUBLIC = join(ROOT, 'public');
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.webp': 'image/webp', '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };
+const ELEMENT = ['wood', 'wood', 'fire', 'fire', 'earth', 'earth', 'metal', 'metal', 'water', 'water'];
+const ELEMENT_KO = { wood: '목', fire: '화', earth: '토', metal: '금', water: '수' };
+const TIE = { wood: '#398477', fire: '#D75D47', earth: '#CC943E', metal: '#D2D6DD', water: '#315B9B' };
+const PROVIDER_LABEL = { demo: '체험 모드', claude: 'Claude' };
+
+export const kstToday = (now = new Date()) => new Date(now.getTime() + 9 * 3600e3).toISOString().slice(0, 10);
+
+export function todayInfo(date) {
+  const p = fourPillars({ date });
+  const el = ELEMENT[p.day.stem];
+  return { date, year: p.year.ko, month: p.month.ko, day: p.day.ko, hanja: `${p.year.hanja} ${p.month.hanja} ${p.day.hanja}`, element: el, elementKo: ELEMENT_KO[el], tie: TIE[el] };
+}
+
+/**
+ * @param {object} [opts]
+ * @param {string} [opts.dataFile] 내 컴퓨터 모드의 일정·제안 저장 위치(JSON). 키는 저장하지 않습니다.
+ * @param {() => string} [opts.today] 'YYYY-MM-DD' (한국 날짜)
+ * @param {object} [opts.ai] 서비스 AI 설정(운영자 키). { kind:'claude', model, effort } 또는 { kind:'demo' }. 키는 SDK가 ANTHROPIC_API_KEY에서 읽습니다.
+ * @param {(cfg:object) => object} [opts.providerFactory]
+ * @param {object} [opts.store] 키-값 저장소(store.js). persistent면 배포용입니다.
+ * @param {string} [opts.publicUrl] 바깥에서 보이는 주소. OAuth issuer, MCP 리소스, 소셜 로그인 돌아올 주소의 기준입니다.
+ * @param {string} [opts.ownerPassword] 운영자 비밀번호 로그인(사용자 아이디 'owner').
+ * @param {object} [opts.social] { google:{clientId,clientSecret}, kakao:{clientId,clientSecret,adminKey} }
+ * @param {string} [opts.secret] 세션 서명용 비밀값(32자 이상).
+ * @param {number} [opts.aiDailyLimit] 무료·유료 구분 없이 하루 AI 대화 횟수를 하나로 고정(체험 모드는 제한 없음).
+ * @param {{free:number, paid:number}} [opts.aiLimits] 플랜별 하루 AI 대화 횟수.
+ * @param {{toss?:{clientKey,secretKey,webhookSecret}, fake?:boolean, production?:boolean}} [opts.billing] 결제(billing.js).
+ * @param {string} [opts.cronSecret] 매일 결제 크론(/api/cron/billing)이 보내는 Bearer 값.
+ * @param {boolean} [opts.trustProxy] 앞단 프록시(Vercel)가 넣은 x-real-ip/x-forwarded-for를 믿을지.
+ * @param {typeof fetch} [opts.fetch] 소셜 로그인 서버 호출(테스트용).
+ * @param {Function} [opts.pushSend] 알림 보내기(테스트용 web-push sendNotification 대체).
+ */
+export async function createApp({ dataFile, today = () => kstToday(), ai = { kind: 'demo' }, providerFactory = createProvider, publicUrl, mcpToken, store = memoryStore(), ownerPassword, social: socialConfig = {}, secret, aiDailyLimit, aiLimits = AI_LIMITS, billing: billingConfig = {}, cronSecret, trustProxy = false, fetch: fetchImpl, pushSend } = {}) {
+  const remote = !!store.persistent;
+  const socialOn = Object.values(socialConfig).some(c => c?.clientId);
+  const loginOn = !!ownerPassword || socialOn;
+  if (remote && !loginOn) throw new Error('배포 저장소를 쓸 때는 로그인 방식이 꼭 필요합니다: TTEMACHIM_OWNER_PASSWORD 또는 GOOGLE_CLIENT_ID·KAKAO_REST_API_KEY.');
+  if (loginOn && !publicUrl) throw new Error('로그인을 켜려면 TTEMACHIM_PUBLIC_URL이 필요합니다.');
+  const secure = !!publicUrl?.startsWith('https://');
+  const auth = loginOn ? createAuth({ password: ownerPassword, secret, secure }) : null;
+  const social = auth ? createSocialLogin({ base: publicUrl, store, config: socialConfig, secure, ...(fetchImpl ? { fetch: fetchImpl } : {}) }) : null;
+  const users = createUsers(store);
+  const plans = createPlans(store, users);
+  const calendars = createCalendars({ users, secret, fetch: fetchImpl, today });
+  const billing = createBilling({ store, plans, mode: billingMode(billingConfig), toss: billingConfig.toss ?? {}, secret, fetch: fetchImpl });
+  const limits = typeof aiDailyLimit === 'number' ? { free: aiDailyLimit, paid: aiDailyLimit } : aiLimits;
+  const clientIp = req => (trustProxy ? (req.headers['x-real-ip'] ?? String(req.headers['x-forwarded-for'] ?? '').split(',')[0].trim()) : '') || req.socket?.remoteAddress || 'unknown';
+  const oauth = auth ? createOAuthServer({ base: publicUrl, auth, store, clientIp, users, social }) : null;
+
+  // 서비스 AI는 운영자가 정한 하나(기본 Claude Haiku 5.5)만 씁니다. 사용자가 AI를 연결하지 않습니다.
+  const providerCfg = ai;
+  const provider = providerFactory(providerCfg);
+
+  // 내 컴퓨터 모드: 'local' 사용자의 일정을 파일에서 읽어 오고, 바뀌면 파일에도 씁니다.
+  if (!auth) {
+    await users.ensure('local', 'local');
+    if (dataFile && !remote) { try { await users.write('local', 'schedule', JSON.parse(await readFile(dataFile, 'utf8'))); } catch { /* 처음 실행 */ } }
+  }
+  // 예전 배포본(비밀번호 하나로 쓰던 때)의 'state' 문서는 운영자 계정으로 한 번 복사합니다.
+  // 원본은 지우지 않습니다: 배포를 되돌려도 예전 버전이 그대로 읽을 수 있게 하려고요.
+  if (remote) {
+    const legacy = await store.get('state');
+    if (legacy && !(await store.get('migrated:state'))) {
+      await store.set('migrated:state', new Date().toISOString());
+      await users.ensure('owner', 'password');
+      await users.write('owner', 'schedule', legacy.schedule ?? { events: [], proposals: [] });
+      await users.write('owner', 'history', legacy.history ?? []);
+    }
+  }
+
+  /** 한 사람의 저장 공간을 엽니다. 요청 하나 동안만 씁니다. */
+  async function openUser(uid) {
+    const schedule = createSchedule((await users.read(uid, 'schedule')) ?? { events: [], proposals: [] });
+    const ctx = {
+      uid,
+      schedule,
+      history: (await users.read(uid, 'history')) ?? [],
+      profile: await users.read(uid, 'profile'),
+      people: (await users.read(uid, 'people')) ?? [],
+      async savePeople() { await users.write(uid, 'people', ctx.people); },
+      async persist() {
+        const { events, proposals } = schedule.snapshot();
+        await users.write(uid, 'schedule', { events, proposals });
+        await users.write(uid, 'history', ctx.history);
+        // 카카오 톡캘린더에 연결했으면 바로 맞춤(3초 안, 못 끝낸 건 다음 번에)
+        try { await kakaocal.sync(uid, events, 3000); } catch (e) { console.warn('[kakaocal] after save', e?.message); }
+        if (uid === 'local' && dataFile && !remote) {
+          await mkdir(dirname(dataFile), { recursive: true });
+          await writeFile(dataFile, JSON.stringify({ events, proposals }, null, 2));
+        }
+      }
+    };
+    return ctx;
+  }
+  /** 이 요청의 사용자 아이디. 로그인이 꺼져 있으면 'local', 로그인 안 했거나 탈퇴한 계정이면 null */
+  async function currentUser(req) {
+    if (!auth) return 'local';
+    const uid = auth.userFromRequest(req);
+    return uid && await users.get(uid) ? uid : null;
+  }
+
+  const publicProvider = () => ({ kind: providerCfg.kind, label: PROVIDER_LABEL[providerCfg.kind] ?? providerCfg.kind, model: provider.model ?? null, effort: provider.effort ?? null });
+  const mcpInfo = () => ({ url: `${publicUrl ?? 'http://127.0.0.1:8787'}/mcp`, oauth: !!oauth });
+  /** 저장된 생년월일 입력값(계산 결과는 저장하지 않고 매번 계산) */
+  const birthOf = birthFromProfile;
+  /** 프로필 입력 확인. 틀리면 오류 문장, 맞으면 저장할 값 */
+  /** 화면이 보낸 날짜. calendar가 'lunar'면 lunar {year, month, day, leap}를 서버에서 양력으로 바꿉니다. */
+  function birthDateFrom(body) {
+    if (body.calendar !== 'lunar') return { date: typeof body.date === 'string' ? body.date : '', calendar: 'solar', lunar: null };
+    const l = body.lunar ?? {};
+    const lunar = { year: Number(l.year), month: Number(l.month), day: Number(l.day), leap: l.leap === true };
+    try { return { date: lunarToSolar(lunar), calendar: 'lunar', lunar }; }
+    catch (e) { return { error: e instanceof RangeError ? e.message : '음력 날짜를 확인해 주세요.' }; }
+  }
+  function cleanProfile(body) {
+    const from = birthDateFrom(body);
+    if (from.error) return { error: from.error };
+    const date = from.date;
+    const time = body.time == null || body.time === '' ? null : String(body.time);
+    const gender = body.gender === 'male' || body.gender === 'female' ? body.gender : null;
+    const dayRollover = body.dayRollover === 'zi23' ? 'zi23' : 'midnight';
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { error: '생년월일을 YYYY-MM-DD로 넣어 주세요.' };
+    if (time && !/^\d{2}:\d{2}$/.test(time)) return { error: '태어난 시각을 HH:MM으로 넣어 주세요.' };
+    if (date > today()) return { error: '오늘 이후 날짜는 넣을 수 없어요.' };
+    if (body.consent !== true) return { error: '생년월일 사용에 동의해 주세요.' };
+    try { fourPillars({ date, time: time ?? undefined, dayRollover }); } catch (e) { return { error: e instanceof RangeError && /지원 범위/.test(e.message) ? '1900년 2월 5일부터 2100년까지만 계산할 수 있어요.' : '존재하지 않는 날짜나 시각이에요.' }; }
+    return { value: { date, time, gender, dayRollover, consentAt: new Date().toISOString(), calendar: from.calendar, ...(from.lunar ? { lunar: from.lunar } : {}), clock: 'civil' } };
+  }
+
+  const personOf = (ctx, id) => (id ? ctx.people.find(p => p.id === id) ?? null : null);
+  // 휴대폰 알림. 예약 실행이 사람마다 일정·사주를 읽어 아침 브리핑과 미팅 전 알림을 만듭니다(AI 호출 없음).
+  const push = createPush({
+    store, users, secret, publicUrl, send: pushSend,
+    async load(uid) {
+      const ctx = await openUser(uid);
+      const birth = birthOf(ctx.profile);
+      const personFor = e => personOf(ctx, e.personId);
+      return {
+        events: (from, to) => ctx.schedule.listEvents(from, to),
+        briefing: date => { const from = `${date}T00:00:00+09:00`; return dailyBriefing(birth, ctx.schedule.listEvents(from, new Date(Date.parse(from) + 864e5).toISOString()), date, personFor); },
+        advice: e => meetingAdvice(birth, e, birth ? personFor(e) : null)
+      };
+    }
+  });
+  // 내 캘린더로 내보내기(비밀 구독 주소). 캘린더 앱은 로그인 없이 주소의 토큰으로 옵니다.
+  const exporter = createExport({
+    store, users, secret, today,
+    async load(uid) {
+      const ctx = await openUser(uid);
+      return { events: ctx.schedule.listEvents(new Date(Date.now() - 3 * 864e5).toISOString(), new Date(Date.now() + 62 * 864e5).toISOString()) };
+    }
+  });
+  // 카카오 톡캘린더에 바로 넣기. 카카오 로그인과 같은 REST API 키·돌아올 주소를 씁니다.
+  const kakaocal = createKakaoCal({ store, users, secret, config: socialConfig.kakao, base: auth ? publicUrl : null, ...(fetchImpl ? { fetch: fetchImpl } : {}) });
+  const allEvents = ctx => ctx.schedule.snapshot().events;
+  const kakaoCall = async fn => {
+    try { return [200, await fn()]; }
+    catch (e) { if (e instanceof KakaoCalError) return [e.status, { error: e.message }]; console.error('[kakaocal]', e?.name ?? '', e?.message ?? ''); return [500, { error: '톡캘린더 연결을 처리하지 못했어요.' }]; }
+  };
+  const baseOf = res => publicUrl ?? `http://${res?.req?.headers?.host ?? 'localhost'}`;
+  const exportCall = async fn => {
+    try { return [200, await fn()]; }
+    catch (e) { if (e instanceof ExportError) return [e.status, { error: e.message }]; console.error('[export]', e?.name ?? '', e?.message ?? ''); return [500, { error: '내보내기를 처리하지 못했어요.' }]; }
+  };
+  const pushCall = async fn => {
+    try { return [200, await fn()]; }
+    catch (e) { if (e instanceof PushError) return [e.status, { error: e.message }]; console.error('[push]', e?.name ?? '', e?.message ?? ''); return [500, { error: '알림을 처리하지 못했어요.' }]; }
+  };
+  /** 처음 쓰는 사람 안내의 세 단계가 끝났는지(새 저장 키 없음) */
+  const setupOf = async ctx => ({
+    birth: !!birthOf(ctx.profile),
+    calendar: ((await users.read(ctx.uid, 'calendars'))?.feeds?.length ?? 0) > 0,
+    push: ((await users.read(ctx.uid, 'push'))?.subs?.length ?? 0) > 0
+  });
+  const stateOf = (ctx, account) => {
+    const t = today();
+    const birth = birthOf(ctx.profile);
+    const from = `${t}T00:00:00+09:00`, to = new Date(Date.parse(from) + 14 * 864e5).toISOString();
+    return {
+      today: todayInfo(t), events: ctx.schedule.listEvents(from, to).map(e => { const a = meetingAdvice(birth, e, birth ? personOf(ctx, e.personId) : null); return { ...e, advice: { kindKo: a.kindKo, dressKo: a.dressKo, attitude: a.attitude, mood: a.mood, hex: a.outfit.accent?.hex ?? null } }; }), pending: ctx.schedule.pending(), provider: publicProvider(), login: !!auth, mcp: mcpInfo(),
+      account: { name: account?.name ?? null, provider: account?.provider ?? 'local', canDelete: !!auth },
+      profile: birth ? { date: birth.date, time: birth.time ?? null, gender: birth.gender ?? null, dayRollover: birth.dayRollover, calendar: ctx.profile?.calendar ?? 'solar', lunar: ctx.profile?.lunar ?? null } : null,
+      personal: birth ? personalToday(birth, t) : null,
+      people: ctx.people.map(p => ({ id: p.id, name: p.name }))
+    };
+  };
+
+  const billingCall = async fn => {
+    try { return [200, await fn()]; }
+    catch (e) { if (!e.status) console.error('[billing]', e.code ?? '', e.message); return [e.status ?? 502, { error: e.status ? e.message : '결제 처리 중 문제가 생겼어요. 잠시 뒤에 다시 시도해 주세요.' }]; }
+  };
+  const calCall = async fn => {
+    try { return [200, await fn()]; }
+    catch (e) { if (e instanceof calendars.CalendarError) return [e.status, { error: e.message }]; console.error('[calendar]', e?.name ?? '', e?.message ?? ''); return [500, { error: '캘린더를 처리하지 못했어요.' }]; }
+  };
+  const routes = {
+    'GET /api/push': async ctx => pushCall(() => push.status(ctx.uid)),
+    'POST /api/push/subscribe': (ctx, body) => pushCall(() => push.subscribe(ctx.uid, body.subscription, body.label)),
+    'POST /api/push/unsubscribe': (ctx, body) => pushCall(() => push.unsubscribe(ctx.uid, body.endpoint)),
+    'POST /api/push/settings': (ctx, body) => pushCall(() => push.settings(ctx.uid, body)),
+    'POST /api/push/test': ctx => pushCall(() => push.test(ctx.uid)),
+    'GET /api/export': (ctx, body, res) => exportCall(() => exporter.status(ctx.uid, baseOf(res))),
+    'POST /api/export': (ctx, body, res) => exportCall(() => exporter.create(ctx.uid, baseOf(res), body.consent)),
+    'POST /api/export/reset': (ctx, body, res) => exportCall(() => exporter.reset(ctx.uid, baseOf(res))),
+    'POST /api/export/delete': ctx => exportCall(() => exporter.remove(ctx.uid)),
+    'GET /api/kakaocal': ctx => kakaoCall(async () => {
+      const st = await kakaocal.status(ctx.uid);
+      if (st.connected && (!st.lastSyncAt || Date.now() - Date.parse(st.lastSyncAt) > 3600e3)) { await kakaocal.sync(ctx.uid, allEvents(ctx), 4000); return kakaocal.status(ctx.uid); }
+      return st;
+    }),
+    'POST /api/kakaocal/connect': (ctx, body) => kakaoCall(() => kakaocal.start(ctx.uid, body.consent)),
+    'POST /api/kakaocal/sync': ctx => kakaoCall(async () => { await kakaocal.sync(ctx.uid, allEvents(ctx), 6000); return kakaocal.status(ctx.uid); }),
+    'POST /api/kakaocal/disconnect': (ctx, body) => kakaoCall(() => kakaocal.disconnect(ctx.uid, body.removeEvents === true)),
+    'GET /api/calendars': async ctx => [200, { feeds: await calendars.list(ctx.uid) }],
+    'POST /api/calendars': (ctx, body) => calCall(() => calendars.addUrl(ctx, { url: body.url, consent: body.consent })),
+    'POST /api/calendars/file': (ctx, body) => calCall(() => calendars.addFile(ctx, { text: body.text, name: body.name, consent: body.consent })),
+    'POST /api/calendars/sync-stale': ctx => calCall(() => calendars.syncStale(ctx)),
+    'GET /api/state': async ctx => [200, { ...stateOf(ctx, await users.get(ctx.uid)), setup: await setupOf(ctx) }],
+    'POST /api/chat': async (ctx, body) => {
+      const text = typeof body.text === 'string' ? body.text.trim() : '';
+      if (!text || text.length > 2000) return [400, { error: '보낼 말을 2,000자 안으로 적어 주세요.' }];
+      // 한 사람이 동시에 두 번 보내면 기록이 엉키므로 사람별로 잠급니다(함수 인스턴스가 달라도 저장소로 막힘).
+      const lock = `lock:chat:${ctx.uid}`;
+      if ((await store.incr(lock, 90)) > 1) return [409, { error: '앞의 말에 답하는 중이에요. 잠시 뒤에 다시 보내 주세요.' }];
+      try {
+        const limit = await plans.aiLimit(ctx.uid, limits);
+        if (providerCfg.kind !== 'demo' && limit > 0) {
+          const used = await store.incr(users.key(ctx.uid, `usage:ai:${today()}`), 2 * 86400);
+          if (used > limit) {
+            const paid = await plans.isPaid(ctx.uid);
+            return [429, { error: `오늘은 마침이와 ${limit}번 대화해서 쉬는 중이에요. 내일 다시 만나요.${paid ? '' : ` 유료 플랜은 하루 ${limits.paid}번까지 대화할 수 있어요.`}`, code: 'daily_limit' }];
+          }
+        }
+        const r = await chatTurn({ provider, schedule: ctx.schedule, history: ctx.history, userText: text, today: today(), birth: birthOf(ctx.profile), people: ctx.people, uid: ctx.uid });
+        // 다음 턴에 쓸 기록. 사용자 말 경계에서 잘라 도구 호출과 결과가 짝을 잃지 않게 합니다.
+        const starts = r.messages.map((m, i) => (m.role === 'user' ? i : -1)).filter(i => i >= 0);
+        ctx.history = r.messages.slice(starts.length > 6 ? starts[starts.length - 6] : 0);
+        await ctx.persist();
+        return [200, { reply: r.reply, proposals: r.proposals, stop: r.stop }];
+      } catch (err) {
+        // 원인을 운영 로그에서 볼 수 있게 남깁니다. 사용자 말과 키는 남기지 않습니다.
+        console.error('[chat] AI 호출 실패', JSON.stringify({ code: err.code ?? 'unknown', status: err.status ?? null, requestId: err.requestId ?? null, message: String(err.message ?? err).slice(0, 500) }));
+        const msg = { auth: '마침이의 AI 연결에 문제가 생겼어요. 잠시 뒤에 다시 시도해 주세요.', rate_limit: 'AI 사용량이 잠시 몰렸어요. 조금 뒤에 다시 시도해 주세요.', network: 'AI 서버에 닿지 않아요. 연결을 확인해 주세요.' }[err.code] ?? '답을 만들지 못했어요. 다시 시도해 주세요.';
+        return [502, { error: msg, code: err.code ?? 'unknown' }];
+      } finally { await store.del(lock); }
+    },
+    'GET /api/chart': async ctx => {
+      const birth = birthOf(ctx.profile);
+      return birth ? [200, natalChart(birth)] : [404, { error: '생년월일을 먼저 넣어 주세요.' }];
+    },
+    'POST /api/profile': async (ctx, body) => {
+      const r = cleanProfile(body);
+      if (r.error) return [400, { error: r.error }];
+      await users.write(ctx.uid, 'profile', r.value);
+      ctx.profile = r.value;
+      return [200, stateOf(ctx, await users.get(ctx.uid))];
+    },
+    'POST /api/compat': async (ctx, body) => {
+      const birth = birthOf(ctx.profile);
+      if (!birth) return [400, { error: '내 생년월일을 먼저 넣어 주세요.' }];
+      const from = birthDateFrom(body);
+      if (from.error) return [400, { error: from.error }];
+      const date = from.date;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return [400, { error: '상대 생년월일을 YYYY-MM-DD로 넣어 주세요.' }];
+      try { return [200, compatTaste(birth, date)]; } catch { return [400, { error: '계산할 수 없는 날짜예요(1900년 2월 5일 ~ 2100년).' }]; }
+    },
+    'GET /api/briefing': async (ctx, body, res, url) => {
+      const date = url.searchParams.get('date') ?? today();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return [400, { error: '날짜를 YYYY-MM-DD로 넣어 주세요.' }];
+      const from = `${date}T00:00:00+09:00`;
+      try { return [200, dailyBriefing(birthOf(ctx.profile), ctx.schedule.listEvents(from, new Date(Date.parse(from) + 864e5).toISOString()), date, e => personOf(ctx, e.personId))]; }
+      catch { return [400, { error: '계산할 수 없는 날짜예요.' }]; }
+    },
+    // 음력 입력 도우미: 그해 달 목록(윤달·길이), 날짜까지 주면 양력도.
+    'GET /api/lunar': async (ctx, body, res, url) => {
+      const year = Number(url.searchParams.get('year'));
+      try {
+        const months = lunarMonths(year).map(m => ({ month: m.month, leap: m.leap, length: m.length }));
+        const month = Number(url.searchParams.get('month')), day = Number(url.searchParams.get('day'));
+        const solar = month && day ? lunarToSolar({ year, month, day, leap: url.searchParams.get('leap') === '1' }) : null;
+        return [200, { year, months, solar }];
+      } catch (e) { return [400, { error: e instanceof RangeError ? e.message : '음력 날짜를 확인해 주세요.' }]; }
+    },
+    'GET /api/tarot/today': async ctx => [200, dailyTarot(ctx.uid, today())],
+    'GET /api/fortune': async (ctx, body, res, url) => {
+      const birth = birthOf(ctx.profile);
+      if (!birth) return [400, { error: '내 생년월일을 먼저 넣어 주세요.', needsProfile: true }];
+      const t = today(), now = Number(t.slice(0, 4));
+      const year = url.searchParams.has('year') ? Number(url.searchParams.get('year')) : fortuneYearFor(t);
+      if (!Number.isInteger(year) || year < now || year > now + 1) return [400, { error: '올해와 다음 해만 볼 수 있어요.' }];
+      return [200, yearlyFortune(birth, year)];
+    },
+    'GET /api/people': async ctx => {
+      const birth = birthOf(ctx.profile);
+      return [200, { max: MAX_PEOPLE, people: ctx.people.map(p => ({ id: p.id, name: p.name, pillar: pillarOf(p.pillar).ko, summary: birth ? compatCard(birth, p).summary : null })) }];
+    },
+    'POST /api/people': async (ctx, body) => {
+      const name = typeof body.name === 'string' ? body.name.trim() : '';
+      const from = birthDateFrom(body);
+      if (from.error) return [400, { error: from.error }];
+      const date = from.date;
+      if (!name || name.length > 20) return [400, { error: '별칭을 20자 안으로 적어 주세요.' }];
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return [400, { error: '생년월일을 YYYY-MM-DD로 넣어 주세요.' }];
+      if (body.consent !== true) return [400, { error: '안내를 확인하고 체크해 주세요.' }];
+      if (ctx.people.length >= MAX_PEOPLE) return [400, { error: `최대 ${MAX_PEOPLE}명까지 등록할 수 있어요.` }];
+      let pillar;
+      try { if (date > today()) throw new RangeError(); pillar = dayPillarIndex(date); } catch { return [400, { error: '계산할 수 없는 날짜예요(1900년 2월 5일 ~ 오늘).' }]; }
+      // 생년월일은 여기서 버리고 일주 번호만 남깁니다.
+      const person = { id: `p_${randomBytes(6).toString('hex')}`, name, pillar, createdAt: new Date().toISOString() };
+      ctx.people.push(person);
+      await ctx.savePeople();
+      const birth = birthOf(ctx.profile);
+      return [200, { person: { id: person.id, name, pillar: pillarOf(pillar).ko }, compat: birth ? compatCard(birth, person) : null }];
+    },
+    // 유료 플랜(5단계). 해지는 확인 한 번으로 끝나고(화면), 가입한 같은 화면에서 합니다.
+    'GET /api/billing': async ctx => [200, await billing.view(ctx.uid)],
+    'POST /api/billing/start': async (ctx, body) => billingCall(() => billing.start(ctx.uid, body.period)),
+    'POST /api/billing/confirm': async (ctx, body) => billingCall(() => billing.confirm(ctx.uid, { authKey: String(body.authKey ?? ''), customerKey: String(body.customerKey ?? '') })),
+    'POST /api/billing/cancel': async ctx => billingCall(() => billing.cancel(ctx.uid)),
+    'POST /api/billing/resume': async ctx => billingCall(() => billing.resume(ctx.uid)),
+    'POST /api/account/delete': async (ctx, body, res) => {
+      if (!auth) return [400, { error: '내 컴퓨터 모드에는 계정이 없어요.' }];
+      if (body.confirm !== true) return [400, { error: '탈퇴를 확인해 주세요.' }];
+      await billing.forget(ctx.uid);
+      await push.forget(ctx.uid);
+      await exporter.remove(ctx.uid);
+      const u = await users.remove(ctx.uid);
+      if (u?.provider === 'kakao') await social.unlink('kakao', u.sub);
+      res.setHeader('set-cookie', auth.clearCookie());
+      return [200, { ok: true, login: '/login' }];
+    }
+  };
+
+  // MCP 토큰의 주인 찾기: OAuth 토큰이면 그 토큰을 허락한 사람, 고정 토큰이면 운영자(로그인이 없으면 local).
+  const mcp = createMcpHandler({
+    open: openUser, today, appUrl: publicUrl ?? 'http://127.0.0.1:8787',
+    // 도구를 부를 때마다 플랜과 분당 횟수를 확인합니다. 연결과 도구 목록은 무료도 열어 둡니다.
+    gate: async uid => {
+      if (!(await plans.isPaid(uid))) return `때마침 MCP 연동은 유료 플랜에서 쓸 수 있어요. 때마침 앱의 연동 탭에서 구독할 수 있어요: ${publicUrl ?? 'http://127.0.0.1:8787'}/#settings`;
+      const n = await store.incr(`rate:mcp:${uid}:${Math.floor(Date.now() / 60000)}`, 120);
+      return n > MCP_PER_MINUTE ? `1분에 ${MCP_PER_MINUTE}번까지 부를 수 있어요. 잠시 뒤에 다시 시도해 주세요.` : null;
+    },
+    authenticate: (oauth || mcpToken) ? async bearer => {
+      if (mcpToken && bearer === mcpToken) { const uid = auth ? 'owner' : 'local'; await users.ensure(uid, auth ? 'password' : 'local'); return uid; }
+      const rec = oauth ? await oauth.verifyAccessToken(bearer) : null;
+      return rec?.uid && await users.get(rec.uid) ? rec.uid : null;
+    } : null,
+    ...(oauth ? { resourceMetadataUrl: oauth.prmUrl, scope: SCOPE } : {})
+  });
+  const sameOrigin = req => { const o = req.headers.origin; return !o || o === 'null' || (publicUrl && o === new URL(publicUrl).origin) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(o); };
+  const loginPage = (res, code, next, error, extraHeaders = {}) => {
+    const n = encodeURIComponent(next);
+    const sso = (social?.enabled ?? []).map(p => `<a class="btn sso sso-${p}" href="/auth/${p}?next=${escapeHtml(n)}">${p === 'kakao' ? '카카오로 시작하기' : 'Google로 시작하기'}</a>`).join('');
+    const pw = auth?.passwordLogin ? `<form method="post" action="/login" class="auth-form"><input type="hidden" name="next" value="${escapeHtml(next)}"><label for="pw">운영자 비밀번호</label><input id="pw" name="password" type="password" autocomplete="current-password" required${sso ? '' : ' autofocus'}><button type="submit" class="btn${sso ? ' ghost' : ' primary'}">들어가기</button></form>` : '';
+    res.writeHead(code, { ...PAGE_HEADERS, ...extraHeaders });
+    res.end(page('로그인', `<h1>때마침 시작하기</h1><p class="muted">마침이가 기다리고 있어요.</p>${error ? `<p class="auth-error" role="alert">${escapeHtml(error)}</p>` : ''}${sso ? `<div class="sso-list">${sso}</div><p class="small muted">이메일은 받지 않아요. 로그인 계정의 고유 번호만 써서 내 일정을 구분해요.</p>` : ''}${sso && pw ? `<details class="owner-login"><summary>운영자 로그인</summary>${pw}</details>` : pw}`));
+  };
+  const safeNext = n => (typeof n === 'string' && /^\/(?![\/\\])/.test(n) ? n : '/');
+
+  async function handle(req, res) {
+    const url = new URL(req.url, 'http://x');
+    const send = (code, obj, headers = {}) => { res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers }); res.end(JSON.stringify(obj)); };
+    const redirect = (to, headers = {}) => { res.writeHead(302, { location: to, 'cache-control': 'no-store', ...headers }); res.end(); };
+    try {
+      if (oauth && await oauth.handle(req, res, url)) return;
+      if (url.pathname === '/login') {
+        if (!auth) return redirect('/');
+        if (req.method === 'GET') return (await currentUser(req)) ? redirect(safeNext(url.searchParams.get('next'))) : loginPage(res, 200, safeNext(url.searchParams.get('next')));
+        if (req.method !== 'POST') return send(405, { error: 'GET과 POST만 됩니다.' });
+        if (!sameOrigin(req)) return send(403, { error: '허용되지 않은 요청입니다.' });
+        let raw = '';
+        for await (const chunk of req) { raw += chunk; if (raw.length > 4096) return send(413, { error: '요청이 너무 큽니다.' }); }
+        const form = Object.fromEntries(new URLSearchParams(raw));
+        const next = safeNext(form.next);
+        if (!auth.passwordLogin) return loginPage(res, 400, next, '비밀번호 로그인은 꺼져 있어요.');
+        if (!(await allowAttempt(store, clientIp(req), 'login', 10, 900))) return loginPage(res, 429, next, '시도가 너무 많아요. 15분 뒤에 다시 해 주세요.');
+        if (!auth.checkPassword(form.password)) return loginPage(res, 401, next, '비밀번호가 맞지 않아요.');
+        await users.ensure('owner', 'password');
+        return redirect(next, { 'set-cookie': auth.sessionCookie('owner') });
+      }
+      // 소셜 로그인: /auth/<google|kakao> 로 시작해서 /auth/<…>/callback 으로 돌아옵니다.
+      const ssoPath = /^\/auth\/(google|kakao)(\/callback)?$/.exec(url.pathname);
+      if (ssoPath && social) {
+        if (req.method !== 'GET') return send(405, { error: 'GET만 됩니다.' });
+        const [, p, isCallback] = ssoPath;
+        if (!isCallback) {
+          if (!(await allowAttempt(store, clientIp(req), 'sso', 30, 900))) return loginPage(res, 429, '/', '시도가 너무 많아요. 15분 뒤에 다시 해 주세요.');
+          const go = await social.start(p, safeNext(url.searchParams.get('next')));
+          return go ? redirect(go.location, { 'set-cookie': go.cookie }) : loginPage(res, 404, '/', '쓸 수 없는 로그인 방식이에요.');
+        }
+        // 톡캘린더 연결도 카카오 로그인과 같은 돌아올 주소를 씁니다. state로 구분.
+        if (p === 'kakao') {
+          const saved = await kakaocal.claim(url.searchParams.get('state'));
+          if (saved) {
+            const uid = await currentUser(req);
+            let msg = 'ok';
+            try { const ctx = uid ? await openUser(uid) : null; await kakaocal.finish(saved, uid, url, ctx ? allEvents(ctx) : []); }
+            catch (e) { msg = e instanceof KakaoCalError ? e.message : '카카오 연결을 마치지 못했어요. 다시 시도해 주세요.'; if (!(e instanceof KakaoCalError)) console.error('[kakaocal] finish', e?.message); }
+            return redirect(`/#kakaocal=${encodeURIComponent(msg)}`);
+          }
+        }
+        const r = await social.finish(p, req, url);
+        if (r.error) return loginPage(res, 400, safeNext(r.next), r.error, { 'set-cookie': r.clear });
+        const { uid } = await users.fromIdentity(r);
+        return redirect(safeNext(r.next), { 'set-cookie': [auth.sessionCookie(uid), r.clear] });
+      }
+      if (url.pathname === '/logout' && req.method === 'POST') {
+        if (!auth) return redirect('/');
+        return redirect('/login', { 'set-cookie': auth.clearCookie() });
+      }
+      if (url.pathname === '/mcp') return mcp(req, res);
+      // 구독 캘린더(구글·애플·아웃룩이 로그인 없이 가져감). 주소의 토큰이 곧 열쇠라 기록에 주소를 남기지 않습니다.
+      const calPath = /^\/cal\/([A-Za-z0-9_-]{1,64})\.ics$/.exec(url.pathname);
+      if (calPath) {
+        if (req.method !== 'GET' && req.method !== 'HEAD') return send(405, { error: 'GET만 됩니다.' });
+        let text;
+        try { text = await exporter.feed(calPath[1]); }
+        catch (e) { if (e instanceof ExportError) return send(e.status, { error: e.message }); throw e; }
+        if (text == null) { res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'x-robots-tag': 'noindex' }); return res.end('없는 캘린더예요.'); }
+        res.writeHead(200, { 'content-type': 'text/calendar; charset=utf-8', 'content-disposition': 'inline; filename="ttemachim.ics"', 'cache-control': 'private, max-age=300', 'x-robots-tag': 'noindex, nofollow', 'referrer-policy': 'no-referrer' });
+        return res.end(req.method === 'HEAD' ? undefined : text);
+      }
+      // 매일 결제 크론(Vercel Cron이 Authorization: Bearer <CRON_SECRET>을 보냄).
+      // 알림 예약 실행: Vercel 크론(하루 한 번, /api/cron/notify-daily)과 5분 간격 외부 예약(QStash 등, /api/cron/notify).
+      if (url.pathname === '/api/cron/notify' || url.pathname === '/api/cron/notify-daily') {
+        if (!cronSecret || req.headers.authorization !== `Bearer ${cronSecret}`) return send(401, { error: '권한이 없어요.' });
+        return send(200, await push.tick({ daily: url.pathname.endsWith('-daily') }));
+      }
+      if (url.pathname === '/api/cron/billing') {
+        if (!cronSecret || req.headers.authorization !== `Bearer ${cronSecret}`) return send(401, { error: '권한이 없어요.' });
+        return send(200, await billing.runDaily());
+      }
+      // 토스페이먼츠 웹훅(로그인 없이 오므로 서명으로 확인).
+      if (url.pathname === '/api/billing/webhook' && req.method === 'POST') {
+        let raw = '';
+        for await (const chunk of req) { raw += chunk; if (raw.length > 16384) return send(413, { error: '요청이 너무 큽니다.' }); }
+        const r = await billing.webhook(raw, req.headers);
+        return send(r.status, { ok: r.ok });
+      }
+      if (url.pathname.startsWith('/api/')) {
+        // 로그인 문: 앱 API는 로그인한 사람만, 자기 저장 공간만.
+        const uid = await currentUser(req);
+        if (!uid) return send(401, { error: '로그인이 필요해요.', login: '/login' });
+        if (req.method === 'POST') {
+          // 다른 사이트의 폼 전송을 막기 위해 JSON과 전용 헤더를 요구합니다.
+          if (!/^application\/json/.test(req.headers['content-type'] ?? '') || req.headers['x-ttemachim'] !== '1') return send(403, { error: '허용되지 않은 요청입니다.' });
+        }
+        let body = {};
+        if (req.method === 'POST') {
+          // .ics 파일 올리기만 크게(3MB 파일 + JSON 여유, Vercel 요청 한도 4.5MB 안).
+          // 조각을 모아 한 번에 풀어야 한글이 조각 경계에서 깨지지 않습니다.
+          const cap = url.pathname === '/api/calendars/file' ? 4_400_000 : 16384;
+          const parts = []; let size = 0;
+          for await (const chunk of req) { size += chunk.length; if (size > cap) return send(413, { error: '요청이 너무 큽니다.' }); parts.push(Buffer.from(chunk)); }
+          const raw = Buffer.concat(parts).toString('utf8');
+          try { body = raw ? JSON.parse(raw) : {}; } catch { return send(400, { error: 'JSON 형식이 아닙니다.' }); }
+        }
+        const ctx = await openUser(uid);
+        const m = /^\/api\/proposals\/([\w-]+)\/(approve|decline)$/.exec(url.pathname);
+        if (m && req.method === 'POST') {
+          try {
+            if (m[2] === 'approve') { const event = ctx.schedule.approve(m[1], Number(body.option)); await ctx.persist(); return send(200, { event }); }
+            ctx.schedule.decline(m[1]); await ctx.persist(); return send(200, { ok: true });
+          } catch (err) { return send(err instanceof RangeError ? 404 : 409, { error: err.message }); }
+        }
+        const cm = /^\/api\/calendars\/(cal_[\w-]+)\/(sync|delete)$/.exec(url.pathname);
+        if (cm && req.method === 'POST') {
+          const [code, obj] = await calCall(() => cm[2] === 'sync' ? calendars.sync(ctx, cm[1]) : calendars.remove(ctx, cm[1]));
+          return send(code, obj);
+        }
+        const pm = /^\/api\/people\/([\w-]+)(?:\/(delete|times))?$/.exec(url.pathname);
+        if (pm) {
+          const person = personOf(ctx, pm[1]);
+          if (!person) return send(404, { error: '등록된 사람을 찾을 수 없어요.' });
+          const birth = birthOf(ctx.profile);
+          if (!pm[2] && req.method === 'GET') return birth ? send(200, compatCard(birth, person)) : send(400, { error: '내 생년월일을 먼저 넣어 주세요.' });
+          if (pm[2] === 'delete' && req.method === 'POST') {
+            ctx.people = ctx.people.filter(p => p.id !== person.id);
+            ctx.schedule.unlinkPerson(person.id);
+            await ctx.savePeople(); await ctx.persist();
+            return send(200, { ok: true });
+          }
+          if (pm[2] === 'times' && req.method === 'POST') {
+            if (!birth) return send(400, { error: '내 생년월일을 먼저 넣어 주세요.' });
+            const kind = KINDS.includes(body.kind) ? body.kind : 'first';
+            const durationMinutes = Number.isInteger(body.durationMinutes) && body.durationMinutes >= 15 && body.durationMinutes <= 240 ? body.durationMinutes : 60;
+            const t = today();
+            const evs = ctx.schedule.listEvents(`${t}T00:00:00+09:00`, new Date(Date.parse(`${t}T00:00:00+09:00`) + 30 * 864e5).toISOString());
+            const options = findTimes(birth, person, { kind, durationMinutes, from: t, events: evs });
+            if (!body.propose) return send(200, { options });
+            if (!options.length) return send(200, { options, proposal: null, message: '10일 안에 빈 시간이 없어요.' });
+            const title = typeof body.title === 'string' && body.title.trim() ? body.title.trim().slice(0, 100) : `${person.name} ${KIND_KO_SERVER[kind]}`;
+            const proposal = ctx.schedule.propose({ title, durationMinutes, counterpart: person.name, personId: person.id, options: options.map(o => ({ start: o.start, reason: o.reason })) });
+            await ctx.persist();
+            return send(200, { options, proposal });
+          }
+          return send(405, { error: '지원하지 않는 방식입니다.' });
+        }
+        // 지운 일정 되돌리기(10분 안). 지울 때 저장해 둔 그대로만 되살립니다.
+        if (url.pathname === '/api/events/restore' && req.method === 'POST') {
+          const id = typeof body.id === 'string' ? body.id : '';
+          const saved = /^[\w-]{1,80}$/.test(id) ? await store.take(`undo:${ctx.uid}:${id}`) : null;
+          if (!saved) return send(404, { error: '되돌릴 수 있는 시간이 지났어요.' });
+          const event = ctx.schedule.restore(saved);
+          await ctx.persist();
+          return send(200, { event });
+        }
+        const ev = /^\/api\/events\/([\w-]+)\/(advice|meta|tarot|update|delete)$/.exec(url.pathname);
+        if (ev) {
+          const event = ctx.schedule.get(ev[1]);
+          if (!event) return send(404, { error: '일정을 찾을 수 없어요.' });
+          if (ev[2] === 'tarot' && req.method === 'GET') return send(200, meetingTarot(ctx.uid, event));
+          if (ev[2] === 'advice' && req.method === 'GET') return send(200, meetingAdvice(birthOf(ctx.profile), event, birthOf(ctx.profile) ? personOf(ctx, event.personId) : null));
+          if (ev[2] === 'meta' && req.method === 'POST') {
+            try { const e = ctx.schedule.setMeta(ev[1], { kind: body.kind, dress: body.dress, personId: body.personId }, { kinds: KINDS, dresses: DRESSES, people: ctx.people.map(p => p.id) }); await ctx.persist(); return send(200, meetingAdvice(birthOf(ctx.profile), e, birthOf(ctx.profile) ? personOf(ctx, e.personId) : null)); }
+            catch (err) { return send(400, { error: '자리 성격이나 격식 값이 올바르지 않아요.' }); }
+          }
+          // 직접 고치기·지우기: 사용자가 화면에서 누른 것만(모델은 proposeChange로 제안만)
+          if ((ev[2] === 'update' || ev[2] === 'delete') && req.method === 'POST') {
+            try {
+              if (ev[2] === 'update') { const e = ctx.schedule.update(ev[1], { title: body.title, start: body.start, durationMinutes: body.durationMinutes }); await ctx.persist(); return send(200, { event: e }); }
+              const e = ctx.schedule.remove(ev[1]);
+              await store.set(`undo:${ctx.uid}:${e.id}`, e, 600);
+              await ctx.persist();
+              return send(200, { event: e, undo: true });
+            } catch (err) { return send(err.code === 'imported' ? 409 : 400, { error: err.message }); }
+          }
+          return send(405, { error: '지원하지 않는 방식입니다.' });
+        }
+        const route = routes[`${req.method} ${url.pathname}`];
+        if (!route) return send(404, { error: '없는 주소입니다.' });
+        const [code, obj] = await route(ctx, body, res, url);
+        return send(code, obj);
+      }
+      // 첫 화면: 로그인 안 했으면 로그인으로(배포에서는 CDN이 주므로 화면 쪽에서도 401을 보고 이동).
+      if (auth && (url.pathname === '/' || url.pathname === '/index.html') && !(await currentUser(req))) return redirect('/login');
+      if (req.method !== 'GET' && req.method !== 'HEAD') return send(405, { error: 'GET만 됩니다.' });
+      const rel = normalize(decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname)).replace(/^([/\\])+/, '');
+      if (rel.startsWith('..')) return send(404, { error: '없는 파일입니다.' });
+      const file = join(PUBLIC, rel);
+      const data = await readFile(file).catch(() => null);
+      if (!data) return send(404, { error: '없는 파일입니다.' });
+      res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'self'; script-src 'self' https://js.tosspayments.com; connect-src 'self' https://*.tosspayments.com; frame-src https://*.tosspayments.com; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:" });
+      res.end(req.method === 'HEAD' ? undefined : data);
+    } catch (err) {
+      console.error(err);
+      send(500, { error: '서버 오류입니다.' });
+    }
+  }
+  return {
+    handle,
+    openUser,
+    users,
+    /** 테스트·점검용: 한 사람의 화면 상태 */
+    async stateFor(uid) { return stateOf(await openUser(uid), await users.get(uid)); }
+  };
+}
