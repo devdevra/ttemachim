@@ -8,7 +8,8 @@ import { createSchedule } from '../src/assistant/proposals.js';
 import { chatTurn } from '../src/assistant/agent.js';
 import { createProvider } from '../src/ai/index.js';
 import { fourPillars } from '../src/engine/pillars.js';
-import { lunarToSolar, lunarMonths } from '../src/engine/lunar.js';
+import { lunarToSolar, lunarMonths, solarToLunar } from '../src/engine/lunar.js';
+import { holidayName } from '../src/content/holidays.js';
 import { natalChart } from '../src/engine/chart.js';
 import { personalToday, compatTaste } from '../src/content/today.js';
 import { meetingAdvice, dailyBriefing, birthFromProfile, KINDS, DRESSES, KIND_KO as KIND_KO_SERVER } from '../src/content/meeting.js';
@@ -16,6 +17,8 @@ import { compatCard, findTimes, dayPillarIndex, pillarOf, MAX_PEOPLE } from '../
 import { randomBytes } from 'node:crypto';
 import { dailyTarot, meetingTarot } from '../src/content/tarot.js';
 import { yearlyFortune, fortuneYearFor } from '../src/content/fortune.js';
+import { monthFlow } from '../src/content/month.js';
+import { createWeather, WeatherError } from './weather.js';
 import { createMcpHandler } from './mcp.js';
 import { memoryStore } from './store.js';
 import { createAuth, allowAttempt, escapeHtml, page, PAGE_HEADERS } from './auth.js';
@@ -31,7 +34,7 @@ import { createOAuthServer, SCOPE } from './oauth.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const PUBLIC = join(ROOT, 'public');
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.webp': 'image/webp', '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.webp': 'image/webp', '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.woff2': 'font/woff2' };
 const ELEMENT = ['wood', 'wood', 'fire', 'fire', 'earth', 'earth', 'metal', 'metal', 'water', 'water'];
 const ELEMENT_KO = { wood: '목', fire: '화', earth: '토', metal: '금', water: '수' };
 const TIE = { wood: '#398477', fire: '#D75D47', earth: '#CC943E', metal: '#D2D6DD', water: '#315B9B' };
@@ -64,7 +67,7 @@ export function todayInfo(date) {
  * @param {typeof fetch} [opts.fetch] 소셜 로그인 서버 호출(테스트용).
  * @param {Function} [opts.pushSend] 알림 보내기(테스트용 web-push sendNotification 대체).
  */
-export async function createApp({ dataFile, today = () => kstToday(), ai = { kind: 'demo' }, providerFactory = createProvider, publicUrl, mcpToken, store = memoryStore(), ownerPassword, social: socialConfig = {}, secret, aiDailyLimit, aiLimits = AI_LIMITS, billing: billingConfig = {}, cronSecret, trustProxy = false, fetch: fetchImpl, pushSend } = {}) {
+export async function createApp({ dataFile, today = () => kstToday(), ai = { kind: 'demo' }, providerFactory = createProvider, publicUrl, mcpToken, store = memoryStore(), ownerPassword, social: socialConfig = {}, secret, aiDailyLimit, aiLimits = AI_LIMITS, billing: billingConfig = {}, cronSecret, trustProxy = false, fetch: fetchImpl, pushSend, kmaKey, kmaEndpoint } = {}) {
   const remote = !!store.persistent;
   const socialOn = Object.values(socialConfig).some(c => c?.clientId);
   const loginOn = !!ownerPassword || socialOn;
@@ -162,6 +165,13 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
   }
 
   const personOf = (ctx, id) => (id ? ctx.people.find(p => p.id === id) ?? null : null);
+  // 날씨(기상청 단기예보). 인증키가 없으면 꺼져 있고, 받아 오지 못하면 날씨 줄만 빠집니다.
+  const weather = createWeather({ store, users, key: kmaKey, ...(kmaEndpoint ? { endpoint: kmaEndpoint } : {}), ...(fetchImpl ? { fetch: fetchImpl } : {}) });
+  const weatherCall = async fn => {
+    try { return [200, await fn()]; }
+    catch (e) { if (e instanceof WeatherError) return [e.status, { error: e.message }]; console.error('[weather]', e?.message ?? ''); return [500, { error: '날씨 설정을 처리하지 못했어요.' }]; }
+  };
+  const safeWeather = async fn => { try { return await fn(); } catch { return null; } };
   // 휴대폰 알림. 예약 실행이 사람마다 일정·사주를 읽어 아침 브리핑과 미팅 전 알림을 만듭니다(AI 호출 없음).
   const push = createPush({
     store, users, secret, publicUrl, send: pushSend,
@@ -171,7 +181,7 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
       const personFor = e => personOf(ctx, e.personId);
       return {
         events: (from, to) => ctx.schedule.listEvents(from, to),
-        briefing: date => { const from = `${date}T00:00:00+09:00`; return dailyBriefing(birth, ctx.schedule.listEvents(from, new Date(Date.parse(from) + 864e5).toISOString()), date, personFor); },
+        briefing: async date => { const from = `${date}T00:00:00+09:00`; return { ...dailyBriefing(birth, ctx.schedule.listEvents(from, new Date(Date.parse(from) + 864e5).toISOString()), date, personFor), weather: await safeWeather(() => weather.day(uid, date)) }; },
         advice: e => meetingAdvice(birth, e, birth ? personFor(e) : null)
       };
     }
@@ -206,12 +216,14 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
     calendar: ((await users.read(ctx.uid, 'calendars'))?.feeds?.length ?? 0) > 0,
     push: ((await users.read(ctx.uid, 'push'))?.subs?.length ?? 0) > 0
   });
+  const lunarOf = date => { try { const l = solarToLunar(date); return { month: l.month, day: l.day, leap: l.leap }; } catch { return null; } };
+  const withAdvice = (ctx, birth, e) => { const a = meetingAdvice(birth, e, birth ? personOf(ctx, e.personId) : null); return { ...e, advice: { kindKo: a.kindKo, dressKo: a.dressKo, attitude: a.attitude, mood: a.mood, hex: a.outfit.accent?.hex ?? null } }; };
   const stateOf = (ctx, account) => {
     const t = today();
     const birth = birthOf(ctx.profile);
     const from = `${t}T00:00:00+09:00`, to = new Date(Date.parse(from) + 14 * 864e5).toISOString();
     return {
-      today: todayInfo(t), events: ctx.schedule.listEvents(from, to).map(e => { const a = meetingAdvice(birth, e, birth ? personOf(ctx, e.personId) : null); return { ...e, advice: { kindKo: a.kindKo, dressKo: a.dressKo, attitude: a.attitude, mood: a.mood, hex: a.outfit.accent?.hex ?? null } }; }), pending: ctx.schedule.pending(), provider: publicProvider(), login: !!auth, mcp: mcpInfo(),
+      today: todayInfo(t), events: ctx.schedule.listEvents(from, to).map(e => withAdvice(ctx, birth, e)), pending: ctx.schedule.pending(), provider: publicProvider(), login: !!auth, mcp: mcpInfo(),
       account: { name: account?.name ?? null, provider: account?.provider ?? 'local', canDelete: !!auth },
       profile: birth ? { date: birth.date, time: birth.time ?? null, gender: birth.gender ?? null, dayRollover: birth.dayRollover, calendar: ctx.profile?.calendar ?? 'solar', lunar: ctx.profile?.lunar ?? null } : null,
       personal: birth ? personalToday(birth, t) : null,
@@ -231,6 +243,9 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
     'GET /api/push': async ctx => pushCall(() => push.status(ctx.uid)),
     'POST /api/push/subscribe': (ctx, body) => pushCall(() => push.subscribe(ctx.uid, body.subscription, body.label)),
     'POST /api/push/unsubscribe': (ctx, body) => pushCall(() => push.unsubscribe(ctx.uid, body.endpoint)),
+    'GET /api/weather': ctx => weatherCall(() => weather.status(ctx.uid)),
+    'POST /api/weather': (ctx, body) => weatherCall(() => weather.setRegion(ctx.uid, body)),
+    'POST /api/weather/clear': ctx => weatherCall(() => weather.clear(ctx.uid)),
     'POST /api/push/settings': (ctx, body) => pushCall(() => push.settings(ctx.uid, body)),
     'POST /api/push/test': ctx => pushCall(() => push.test(ctx.uid)),
     'GET /api/export': (ctx, body, res) => exportCall(() => exporter.status(ctx.uid, baseOf(res))),
@@ -250,6 +265,46 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
     'POST /api/calendars/file': (ctx, body) => calCall(() => calendars.addFile(ctx, { text: body.text, name: body.name, consent: body.consent })),
     'POST /api/calendars/sync-stale': ctx => calCall(() => calendars.syncStale(ctx)),
     'GET /api/state': async ctx => [200, { ...stateOf(ctx, await users.get(ctx.uid)), setup: await setupOf(ctx) }],
+    // 일정 탭: 날짜 범위의 일정과 날마다의 일진. 좋은 날·주의 날 표시는 '오늘의 결'과 같은 규칙(내 일지와 합이면 good, 충이면 caution)입니다.
+    'GET /api/calendar': async (ctx, body, res, url) => {
+      const from = url.searchParams.get('from') ?? today();
+      const t0 = /^\d{4}-\d{2}-\d{2}$/.test(from) ? Date.parse(`${from}T00:00:00+09:00`) : NaN;
+      if (Number.isNaN(t0)) return [400, { error: '날짜를 YYYY-MM-DD로 주세요.' }];
+      const n = Math.min(62, Math.max(1, Math.trunc(Number(url.searchParams.get('days'))) || 7));
+      const birth = birthOf(ctx.profile);
+      const days = [];
+      for (let i = 0; i < n; i++) {
+        const date = new Date(t0 + i * 864e5 + 9 * 3600e3).toISOString().slice(0, 10);
+        try {
+          const me = birth ? personalToday(birth, date) : null;
+          days.push({ date, pillar: todayInfo(date).day, theme: me?.theme ?? null, headline: me?.headline ?? null, mark: me?.relation === 'hap' ? 'good' : me?.relation === 'chung' ? 'caution' : null, reason: me ? (me.reasons.sub ?? me.reasons.headline).replace(/^오늘(과|은)/, '이날$1') : null, holiday: holidayName(date), lunar: lunarOf(date) });
+        } catch { days.push({ date, pillar: null, theme: null, headline: null, mark: null, holiday: holidayName(date), lunar: lunarOf(date) }); }
+      }
+      const events = ctx.schedule.listEvents(new Date(t0).toISOString(), new Date(t0 + n * 864e5).toISOString()).map(e => withAdvice(ctx, birth, e));
+      return [200, { from, days, events, pending: ctx.schedule.pending() }];
+    },
+    // 일정 찾기: 제목·사람·장소. 지난 1년부터 앞으로 1년까지.
+    'GET /api/events/search': async (ctx, body, res, url) => {
+      const q = (url.searchParams.get('q') ?? '').trim().slice(0, 50);
+      if (!q) return [200, { events: [] }];
+      const now = Date.now();
+      return [200, { events: ctx.schedule.search(q, { from: new Date(now - 365 * 864e5).toISOString(), to: new Date(now + 365 * 864e5).toISOString() }) }];
+    },
+    // 새 일정 시트: 사용자가 화면에서 직접 넣습니다(모델·MCP는 여전히 제안만).
+    'POST /api/events': async (ctx, body) => {
+      const person = typeof body.personId === 'string' && body.personId ? personOf(ctx, body.personId) : null;
+      if (body.personId && !person) return [400, { error: '등록된 사람을 찾을 수 없어요.' }];
+      try {
+        const repeat = body.repeat && typeof body.repeat === 'object' && body.repeat.freq ? { freq: body.repeat.freq, until: body.repeat.until } : null;
+        const r = ctx.schedule.create({ title: body.title, start: body.start, durationMinutes: body.durationMinutes ?? 60, counterpart: person?.name ?? null, personId: person?.id ?? null, location: body.location, memo: body.memo, repeat });
+        if (KINDS.includes(body.kind)) {
+          const ids = r.event.seriesId ? ctx.schedule.snapshot().events.filter(e => e.seriesId === r.event.seriesId).map(e => e.id) : [r.event.id];
+          for (const id of ids) ctx.schedule.setMeta(id, { kind: body.kind }, { kinds: KINDS, dresses: DRESSES, people: [] });
+        }
+        await ctx.persist();
+        return [200, { event: ctx.schedule.get(r.event.id), conflicts: r.conflicts, count: r.count, conflictCount: r.conflictCount }];
+      } catch (err) { return [400, { error: err instanceof TypeError ? err.message : '일정을 넣지 못했어요.' }]; }
+    },
     'POST /api/chat': async (ctx, body) => {
       const text = typeof body.text === 'string' ? body.text.trim() : '';
       if (!text || text.length > 2000) return [400, { error: '보낼 말을 2,000자 안으로 적어 주세요.' }];
@@ -302,7 +357,7 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
       const date = url.searchParams.get('date') ?? today();
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return [400, { error: '날짜를 YYYY-MM-DD로 넣어 주세요.' }];
       const from = `${date}T00:00:00+09:00`;
-      try { return [200, dailyBriefing(birthOf(ctx.profile), ctx.schedule.listEvents(from, new Date(Date.parse(from) + 864e5).toISOString()), date, e => personOf(ctx, e.personId))]; }
+      try { return [200, { ...dailyBriefing(birthOf(ctx.profile), ctx.schedule.listEvents(from, new Date(Date.parse(from) + 864e5).toISOString()), date, e => personOf(ctx, e.personId)), weather: await safeWeather(() => weather.day(ctx.uid, date)), weatherSetup: weather.enabled && !(await users.read(ctx.uid, 'weather')) }]; }
       catch { return [400, { error: '계산할 수 없는 날짜예요.' }]; }
     },
     // 음력 입력 도우미: 그해 달 목록(윤달·길이), 날짜까지 주면 양력도.
@@ -323,6 +378,16 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
       const year = url.searchParams.has('year') ? Number(url.searchParams.get('year')) : fortuneYearFor(t);
       if (!Number.isInteger(year) || year < now || year > now + 1) return [400, { error: '올해와 다음 해만 볼 수 있어요.' }];
       return [200, yearlyFortune(birth, year)];
+    },
+    // 이번 달 흐름: 잘 맞물리는 날, 바뀌기 쉬운 날, 그날에 걸린 내 일정. 올해 앞뒤 1년만.
+    'GET /api/month': async (ctx, body, res, url) => {
+      const birth = birthOf(ctx.profile);
+      if (!birth) return [400, { error: '내 생년월일을 먼저 넣어 주세요.', needsProfile: true }];
+      const t = today(), ym = url.searchParams.get('ym') ?? t.slice(0, 7);
+      if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(ym) || Math.abs(Number(ym.slice(0, 4)) - Number(t.slice(0, 4))) > 1) return [400, { error: '올해 앞뒤 1년만 볼 수 있어요.' }];
+      const from = Date.parse(`${ym}-01T00:00:00+09:00`);
+      try { return [200, monthFlow(birth, ym, ctx.schedule.listEvents(new Date(from).toISOString(), new Date(from + 32 * 864e5).toISOString()), t, holidayName)]; }
+      catch (e) { return [400, { error: e instanceof RangeError ? e.message : '이 달은 계산할 수 없어요.' }]; }
     },
     'GET /api/people': async ctx => {
       const birth = birthOf(ctx.profile);
@@ -502,10 +567,11 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
           const [code, obj] = await calCall(() => cm[2] === 'sync' ? calendars.sync(ctx, cm[1]) : calendars.remove(ctx, cm[1]));
           return send(code, obj);
         }
-        const pm = /^\/api\/people\/([\w-]+)(?:\/(delete|times))?$/.exec(url.pathname);
+        const pm = /^\/api\/people\/([\w-]+)(?:\/(delete|times|history))?$/.exec(url.pathname);
         if (pm) {
           const person = personOf(ctx, pm[1]);
           if (!person) return send(404, { error: '등록된 사람을 찾을 수 없어요.' });
+          if (pm[2] === 'history' && req.method === 'GET') return send(200, ctx.schedule.personHistory(person.id));
           const birth = birthOf(ctx.profile);
           if (!pm[2] && req.method === 'GET') return birth ? send(200, compatCard(birth, person)) : send(400, { error: '내 생년월일을 먼저 넣어 주세요.' });
           if (pm[2] === 'delete' && req.method === 'POST') {
@@ -535,28 +601,41 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
           const id = typeof body.id === 'string' ? body.id : '';
           const saved = /^[\w-]{1,80}$/.test(id) ? await store.take(`undo:${ctx.uid}:${id}`) : null;
           if (!saved) return send(404, { error: '되돌릴 수 있는 시간이 지났어요.' });
-          const event = ctx.schedule.restore(saved);
+          const { removed, ...one } = saved; // 반복 일정을 '이후 모두' 지웠으면 한꺼번에 되살립니다.
+          let event = null;
+          for (const x of removed ?? [one]) { const r = ctx.schedule.restore(x); if (x.id === one.id) event = r; }
           await ctx.persist();
-          return send(200, { event });
+          return send(200, { event, count: (removed ?? [one]).length });
         }
-        const ev = /^\/api\/events\/([\w-]+)\/(advice|meta|tarot|update|delete)$/.exec(url.pathname);
+        const ev = /^\/api\/events\/([\w-]+)\/(advice|meta|tarot|update|delete|memo|notes|detail)$/.exec(url.pathname);
         if (ev) {
           const event = ctx.schedule.get(ev[1]);
           if (!event) return send(404, { error: '일정을 찾을 수 없어요.' });
+          if (ev[2] === 'detail' && req.method === 'GET') return send(200, { event });
           if (ev[2] === 'tarot' && req.method === 'GET') return send(200, meetingTarot(ctx.uid, event));
-          if (ev[2] === 'advice' && req.method === 'GET') return send(200, meetingAdvice(birthOf(ctx.profile), event, birthOf(ctx.profile) ? personOf(ctx, event.personId) : null));
+          if (ev[2] === 'advice' && req.method === 'GET') return send(200, { ...meetingAdvice(birthOf(ctx.profile), event, birthOf(ctx.profile) ? personOf(ctx, event.personId) : null), weather: await safeWeather(() => weather.at(ctx.uid, event.start)) });
           if (ev[2] === 'meta' && req.method === 'POST') {
             try { const e = ctx.schedule.setMeta(ev[1], { kind: body.kind, dress: body.dress, personId: body.personId }, { kinds: KINDS, dresses: DRESSES, people: ctx.people.map(p => p.id) }); await ctx.persist(); return send(200, meetingAdvice(birthOf(ctx.profile), e, birthOf(ctx.profile) ? personOf(ctx, e.personId) : null)); }
             catch (err) { return send(400, { error: '자리 성격이나 격식 값이 올바르지 않아요.' }); }
           }
+          if (ev[2] === 'notes' && req.method === 'POST') {
+            try {
+              const pick = {}; for (const k of ['memo', 'todos', 'after', 'afterSkip', 'remind']) if (k in body) pick[k] = body[k];
+              const e = ctx.schedule.setNotes(ev[1], { ...pick, scope: body.scope === 'following' ? 'following' : 'one' }); await ctx.persist(); return send(200, { event: e });
+            } catch (err) { return send(400, { error: err instanceof TypeError ? err.message : '저장하지 못했어요.' }); }
+          }
+          if (ev[2] === 'memo' && req.method === 'POST') {
+            try { const e = ctx.schedule.setMemo(ev[1], body.memo); await ctx.persist(); return send(200, { event: e }); }
+            catch (err) { return send(400, { error: err instanceof TypeError ? err.message : '메모를 남기지 못했어요.' }); }
+          }
           // 직접 고치기·지우기: 사용자가 화면에서 누른 것만(모델은 proposeChange로 제안만)
           if ((ev[2] === 'update' || ev[2] === 'delete') && req.method === 'POST') {
             try {
-              if (ev[2] === 'update') { const e = ctx.schedule.update(ev[1], { title: body.title, start: body.start, durationMinutes: body.durationMinutes }); await ctx.persist(); return send(200, { event: e }); }
-              const e = ctx.schedule.remove(ev[1]);
+              if (ev[2] === 'update') { const e = ctx.schedule.update(ev[1], { title: body.title, start: body.start, durationMinutes: body.durationMinutes, location: body.location, memo: body.memo, scope: body.scope === 'following' ? 'following' : 'one' }); await ctx.persist(); return send(200, { event: e }); }
+              const e = ctx.schedule.remove(ev[1], body.scope === 'following' ? 'following' : 'one');
               await store.set(`undo:${ctx.uid}:${e.id}`, e, 600);
               await ctx.persist();
-              return send(200, { event: e, undo: true });
+              return send(200, { event: e, undo: true, count: e.removed?.length ?? 1 });
             } catch (err) { return send(err.code === 'imported' ? 409 : 400, { error: err.message }); }
           }
           return send(405, { error: '지원하지 않는 방식입니다.' });
@@ -574,7 +653,7 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
       const file = join(PUBLIC, rel);
       const data = await readFile(file).catch(() => null);
       if (!data) return send(404, { error: '없는 파일입니다.' });
-      res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'self'; script-src 'self' https://js.tosspayments.com; connect-src 'self' https://*.tosspayments.com; frame-src https://*.tosspayments.com; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:" });
+      res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'self'; script-src 'self' https://js.tosspayments.com; connect-src 'self' https://*.tosspayments.com; frame-src https://*.tosspayments.com; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:" });
       res.end(req.method === 'HEAD' ? undefined : data);
     } catch (err) {
       console.error(err);

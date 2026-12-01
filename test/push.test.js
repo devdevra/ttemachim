@@ -121,6 +121,19 @@ test('예약 실행: 아침 브리핑 한 번, 미팅 전 알림 한 번, 없어
   t = Date.parse('2026-12-02T00:05:00Z'); // 9:05
   assert.equal((await push.tick()).morning, 1);
 
+  // 일정별 알림: 2시간 전으로 정한 일정은 설정(30분 전)보다 먼저, '없음'은 오지 않음. 누르면 그 일정이 열리는 주소
+  events.push({ id: 'e3', title: '계약 미팅', start: '2026-12-02T03:00:00Z', end: '2026-12-02T04:00:00Z', remind: 120 }, { id: 'e4', title: '조용한 일정', start: '2026-12-02T02:00:00Z', end: '2026-12-02T02:30:00Z', remind: 0 });
+  t = Date.parse('2026-12-02T01:00:00Z');
+  assert.equal((await push.tick()).meetings, 1);
+  assert.equal(sent.at(-1).msg.title, '2시간 뒤 · 12:00 계약 미팅');
+  assert.equal(sent.at(-1).msg.url, '/?event=e3');
+  t = Date.parse('2026-12-02T01:45:00Z');
+  assert.equal((await push.tick()).meetings, 0); // e4는 알림 없음, e3는 이미 보냄
+  await push.settings('u1', { before: 0 });
+  events.push({ id: 'e5', title: '따로 정한 일정', start: '2026-12-02T02:10:00Z', end: '2026-12-02T02:40:00Z', remind: 30 });
+  assert.equal((await push.tick()).meetings, 1); // 설정을 꺼도 일정에 정한 알림은 옴
+  await push.settings('u1', { before: 30 });
+
   // 시험 알림은 1분에 한 번
   assert.equal((await push.test('u1')).sent, 1);
   await assert.rejects(push.test('u1'), /1분에 한 번/);

@@ -13,6 +13,7 @@ import * as webpush from 'web-push';
 export const MAX_DEVICES = 5;
 export const MORNING_HOURS = [7, 8, 9];
 export const BEFORE_MINUTES = [0, 10, 30, 60];
+export const MAX_REMIND = 120; // 일정별 알림에서 고를 수 있는 가장 이른 시각(분)
 export const DEFAULT_SETTINGS = Object.freeze({ morning: true, morningHour: 7, before: 30, hideTitles: false });
 const PRECISE_WINDOW_MS = 30 * 60e3; // 최근 30분 안에 5분 간격 호출이 있었으면 정확 모드
 const SLACK_MS = 2 * 60e3; // 5분 간격 호출의 흔들림을 감안한 여유
@@ -75,7 +76,7 @@ const cut = (s, n) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 /** 아침 브리핑 알림 문구. brief는 dailyBriefing 결과 */
 export function morningMessage(brief, { hideTitles = false } = {}) {
   const p = brief.personal;
-  const tail = p ? [p.headline, `오늘의 색은 ${p.color.name}이에요.`].filter(Boolean).join(' ') : '생년월일을 넣으면 오늘의 조언도 함께 와요.';
+  const tail = [p ? [p.headline, `오늘의 색은 ${p.color.name}이에요.`].filter(Boolean).join(' ') : '생년월일을 넣으면 오늘의 조언도 함께 와요.', brief.weather?.line].filter(Boolean).join(' ');
   if (brief.empty) return { title: '오늘은 일정이 없어요', body: cut(tail, 160), url: '/', tag: `brief-${brief.date}` };
   const first = brief.cards[0];
   const title = hideTitles ? `오늘 일정 ${brief.cards.length}개 · 첫 일정 ${first.time}` : `오늘 일정 ${brief.cards.length}개 · 첫 일정 ${first.time} ${first.title}`;
@@ -85,10 +86,10 @@ export function morningMessage(brief, { hideTitles = false } = {}) {
 
 /** 미팅 전 알림 문구. card는 meetingAdvice 결과 */
 export function meetingMessage(card, minutes, { hideTitles = false } = {}) {
-  const when = minutes <= 1 ? '곧' : `${minutes}분 뒤`;
+  const when = minutes <= 1 ? '곧' : minutes >= 60 && minutes % 60 === 0 ? `${minutes / 60}시간 뒤` : `${minutes}분 뒤`;
   const title = hideTitles ? `${when}에 미팅이 있어요` : `${when} · ${card.time} ${card.title}`;
   const body = [`${card.kindKo} 자리 · ${card.dressKo}.`, card.attitude ?? card.prep?.[0] ?? ''].filter(Boolean).join(' ');
-  return { title: cut(title, 80), body: cut(body, 160), url: '/', tag: `mtg-${card.eventId ?? card.start}` };
+  return { title: cut(title, 80), body: cut(body, 160), url: card.eventId && /^[\w-]{1,80}$/.test(card.eventId) ? `/?event=${card.eventId}` : '/', tag: `mtg-${card.eventId ?? card.start}` };
 }
 
 /**
@@ -206,18 +207,21 @@ export function createPush({ store, users, secret, publicUrl, load, send = webpu
         // 아침 브리핑: 정확 모드면 고른 시각부터 정오 전까지, 하루 한 번 모드면 그 크론 때.
         const morningDue = s.morning && !sent.morning && hour < 12 && (isPrecise ? hour >= s.morningHour : daily);
         if (morningDue) {
-          const msg = morningMessage(who.briefing(date), s);
+          const msg = morningMessage(await who.briefing(date), s);
           if (await deliver(uid, doc, msg, { ttl: BRIEF_TTL })) { out.morning++; }
           sent.morning = true; changed = true; // 실패해도 다시 시도하지 않음(같은 아침에 여러 번 오는 것보다 나음)
         }
 
         // 미팅 전 알림: 시작까지 (고른 분 + 여유) 안에 들어온 일정.
-        if (s.before > 0 && doc.subs.length) {
-          const from = new Date(t).toISOString(), to = new Date(t + s.before * 60e3 + SLACK_MS).toISOString();
+        // 일정에 따로 정한 알림(remind)이 있으면 그 값이 먼저고, 없으면 설정의 '몇 분 전'을 씁니다.
+        if (doc.subs.length) {
+          const from = new Date(t).toISOString(), to = new Date(t + MAX_REMIND * 60e3 + SLACK_MS).toISOString();
           for (const e of who.events(from, to)) {
             if (e.busy === false || e.allDay) continue;
             const start = Date.parse(e.start);
             if (!(start > t)) continue;
+            const before = Number.isInteger(e.remind) ? e.remind : s.before;
+            if (!(before > 0) || start - t > before * 60e3 + SLACK_MS) continue;
             const k = `${e.id ?? ''}|${e.start}`;
             if (sent.ev[k]) continue;
             const minutes = Math.round((start - t) / 60e3);

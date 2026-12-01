@@ -2,6 +2,7 @@
 // 규칙 근거와 설명: 1단계 설계 문서(때마침 1단계 설계: 내 명식과 오늘의 결) "오늘의 결", "궁합 맛보기".
 import { fourPillars, BRANCHES } from '../engine/pillars.js';
 import { tenGod, natalChart, ELEMENTS, ELEMENT_KO, STEM_ELEMENT } from '../engine/chart.js';
+import { groupOfGod, dayReason, relationReason, colorReason as colorWhy } from './reason.js';
 
 // 십신별 주제와 문장 3개. 날짜로 돌려서 매일 같은 말이 나오지 않게 합니다.
 export const THEMES = {
@@ -63,7 +64,10 @@ export function personalToday(birth, date) {
     sub,
     theme: t.theme,
     mood,
+    relation: rel,
     color: { element: color, elementKo: ELEMENT_KO[color], hex: TIE_HEX[color], ...OUTFIT[color] },
+    // 늘 보이는 근거 한 줄(쉬운 말). 자세한 풀이는 why.
+    reasons: { headline: dayReason(groupOfGod(god)), sub: relationReason(rel, '오늘과'), color: colorWhy(ELEMENT_KO[color], OUTFIT[color].name) },
     why: {
       dayPillar: day.ko, dayHanja: day.hanja,
       dayMaster: `${chart.dayMaster.ko}${ELEMENT_KO[chart.dayMaster.element]}`,

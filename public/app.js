@@ -24,7 +24,15 @@ const mascot = createMascot({ hero: $('#mascot-hero'), chat: $('#mascot-chat') }
 const later = fn => (window.requestIdleCallback ? requestIdleCallback(fn, { timeout: 3000 }) : setTimeout(fn, 1500));
 const shown = new Set();
 
-const VIEWS = ['today', 'chat', 'saju', 'settings'];
+const VIEWS = ['today', 'cal', 'chat', 'people', 'saju', 'settings'];
+const SHEETS = ['#meeting', '#new-event', '#search'];
+/** 시트를 닫을 때는 아래로 내려가는 움직임을 먼저 보여 줘요(열 때보다 짧게) */
+function closeSheet(d) {
+  if (!d.open || d.classList.contains('closing')) return;
+  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) { d.close(); return; }
+  d.classList.add('closing');
+  setTimeout(() => { d.classList.remove('closing'); if (d.open) d.close(); }, 190);
+}
 let current = 'today';
 let pendingGo = null;
 const finePointer = () => window.matchMedia?.('(pointer: fine)').matches;
@@ -35,11 +43,14 @@ function show(view) {
   const changed = view !== current;
   current = view;
   for (const v of VIEWS) $(`#view-${v}`).hidden = v !== view;
+  if (changed) { const sec = $(`#view-${view}`); sec.classList.remove('enter'); void sec.offsetWidth; sec.classList.add('enter'); }
   document.querySelectorAll('.tabs button').forEach(b => { if (b.dataset.go === view) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   document.body.classList.toggle('chatting', view === 'chat');
   if (changed && view !== 'chat') window.scrollTo(0, 0);
   if (view === 'chat') { chatIntro(); renderPendingInLog(); if (finePointer()) $('#input').focus({ preventScroll: true }); scrollLog(); }
   if (view === 'saju') renderSaju();
+  if (view === 'cal') renderCal(changed);
+  if (view === 'people') { $('#people-need').hidden = !!state?.profile; renderPeople(); }
   mascot.show(view === 'chat' ? 'chat' : 'hero');
   try { localStorage.setItem('ttemachim:view', view); } catch {}
 }
@@ -66,25 +77,26 @@ function startNav(view) {
 window.addEventListener('popstate', e => {
   const h = location.hash.slice(1);
   const st = e.state || { view: VIEWS.includes(h) ? h : 'today' }; // 주소에 #chat 같은 걸 직접 넣었을 때도
-  const sheet = $('#meeting');
-  if (sheet.open && !st.sheet) sheet.close();
+  if (!st.sheet) for (const q of SHEETS) { const d = $(q); if (d.open) { d.classList.remove('closing'); d.close(); } }
   show(st.view || 'today');
   if (pendingGo) { const v = pendingGo; pendingGo = null; go(v); }
 });
 
 function renderToday() {
   const t = state.today;
-  $('#today-date').textContent = KO.format(new Date(`${t.date}T12:00:00+09:00`));
+  $('#today-date').textContent = KO_LONG.format(new Date(`${t.date}T12:00:00+09:00`));
   $('#today-pillar').textContent = `일진 ${t.day}`;
   $('#today-element').textContent = `${t.hanja}\n오늘의 색 ${t.elementKo}(${COLOR_KO[t.element]})`;
   // 나만의 오늘의 결(생년월일이 있으면). 없으면 공통 일진만 보여 주고 생일 넣기 카드를 띄웁니다.
   const me = state.personal;
   $('#color-card').hidden = !me;
   renderSetup();
-  $('#today-headline').hidden = !me; $('#today-sub').hidden = !me?.sub;
+  $('#today-headline').hidden = !me; $('#today-sub').hidden = !me?.sub; $('#today-reason').hidden = !me?.reasons;
   if (me) {
     $('#today-headline').textContent = me.headline;
     $('#today-sub').textContent = me.sub ?? '';
+    $('#today-reason').textContent = [me.reasons?.headline, me.reasons?.sub].filter(Boolean).join(' ');
+    $('#color-reason').textContent = me.reasons?.color ?? '';
     $('#today-pillar').textContent = `일진 ${t.day} · ${me.theme}의 날`;
     $('#today-element').textContent = '';
     $('#color-swatch').style.background = me.color.hex;
@@ -100,26 +112,16 @@ function renderToday() {
   }
   // 마침이: 오늘의 결이 기본 표정, 넥타이는 오늘의 색(생일이 없으면 오늘 일진의 오행)
   mascot.setBase(me?.mood ?? 'calm', me?.color.element ?? t.element);
-  const ev = $('#events'); ev.replaceChildren();
-  if (!state.events.length) ev.append(el('li', { class: 'ev-empty' }, el('span', { class: 'muted' }, '앞으로 2주 동안 일정이 없어요. '), el('button', { type: 'button', class: 'link-btn', 'data-card': 'cal-card' }, '내 캘린더 가져오기')));
-  for (const e of state.events) {
-    // 하루 종일·'한가함' 일정은 미팅 카드 없이 한 줄로만
-    if (e.allDay || e.busy === false) {
-      ev.append(el('li', { class: 'ev ev-plain' }, el('span', { class: 'ev-main' },
-        el('time', { datetime: e.start }, e.allDay ? `${KO.format(new Date(e.start))} 하루 종일` : when(e.start)),
-        el('span', { class: 'ev-title' }, e.title),
-        e.source ? el('span', { class: 'ev-src' }, `${e.source.name}에서`) : null)));
-      continue;
-    }
-    const a = e.advice ?? {};
-    const dot = el('span', { class: 'ev-dot', 'aria-hidden': 'true' }); if (a.hex) dot.style.background = a.hex;
-    ev.append(el('li', { class: 'ev' }, el('button', { type: 'button', class: 'ev-btn', onclick: () => openMeeting(e.id) },
-      el('span', { class: 'ev-main' }, el('time', { datetime: e.start }, when(e.start)), el('span', { class: 'ev-title' }, e.title), el('span', { class: 'ev-tip' }, `${a.kindKo ?? ''} · ${a.dressKo ?? ''}${a.attitude ? ` · ${a.attitude}` : ''}`),
-        e.source ? el('span', { class: 'ev-src' }, `${e.source.name}에서`) : null),
-      dot)));
-  }
+  const mine = state.events.filter(e => dateOf(e.start) <= t.date && dateOf(new Date(Date.parse(e.end) - 1).toISOString()) >= t.date);
+  $('#events').replaceChildren(...(mine.length ? mine.map(e => evRow(e)) : [el('li', { class: 'ev-empty' }, '오늘은 일정이 없어요. ', el('button', { type: 'button', class: 'link-btn', onclick: () => openNewEvent(t.date) }, '일정 넣기'), state.setup?.calendar ? null : ' · ', state.setup?.calendar ? null : el('button', { type: 'button', class: 'link-btn', 'data-card': 'cal-card' }, '내 캘린더 가져오기'))]));
+  // 오늘 끝난 미팅 가운데 기록이 없는 것: 한 줄로 물어봐요(알림으로 재촉하지 않음).
+  const ended = mine.filter(e => !e.allDay && e.busy !== false && Date.parse(e.end) <= Date.now() && !e.after && !e.afterSkip).slice(-2);
+  $('#after-ask').hidden = !ended.length;
+  $('#after-list').replaceChildren(...ended.map(e => el('li', { class: 'ev' }, el('button', { type: 'button', class: 'ev-btn', onclick: () => openMeeting(e.id) },
+    el('span', { class: 'ev-time' }, timeOf(e.start)), el('span', { class: 'ev-main' }, el('span', { class: 'ev-title' }, e.title), el('span', { class: 'ev-tip' }, '어땠나요? 한 줄 남기기')), el('span', { class: 'ev-end' }, chev())))));
+  renderNext(); renderQuick();
   const n = state.pending.length;
-  $('#pending-today').hidden = !n; $('#pending-count').textContent = `${n}건이 승인을 기다려요.`;
+  $('#pending-today').hidden = !n; $('#pending-count').textContent = `${n}건`;
   $('#badge').hidden = !n; $('#badge').textContent = String(n);
   $('#provider-chip').hidden = state.provider.kind !== 'demo'; $('#provider-chip').textContent = '체험 모드';
 }
@@ -130,6 +132,58 @@ const SETUP_STEPS = [
   { key: 'calendar', title: '내 캘린더 가져오기', why: '원래 쓰던 일정에도 조언을 붙이고 겹치는 시간을 피해요.', card: 'cal-card' },
   { key: 'push', title: '휴대폰 알림 켜기', why: '아침 브리핑과 미팅 전 한 줄을 알림으로 받아요.', card: 'push-card' }
 ];
+// 일정 한 줄(오늘·일정 탭 공통): 왼쪽 시간, 가운데 제목과 한 줄 조언
+const KO_LONG = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'long', day: 'numeric', weekday: 'long' });
+const dateOf = iso => new Date(Date.parse(iso) + 9 * 3600e3).toISOString().slice(0, 10);
+const timeOf = iso => new Date(Date.parse(iso) + 9 * 3600e3).toISOString().slice(11, 16);
+const lenKo = m => (m < 60 ? `${m}분` : `${Math.floor(m / 60)}시간${m % 60 ? ` ${m % 60}분` : ''}`);
+const REPEAT_KO = { daily: '매일', weekly: '매주', biweekly: '2주마다', monthly: '매월' };
+function evRow(e) {
+  const mins = Math.max(5, Math.round((Date.parse(e.end) - Date.parse(e.start)) / 60000));
+  const src = e.source ? `${e.source.name}에서` : null;
+  // 하루 종일·'한가함' 일정은 미팅 카드 없이 한 줄로만
+  if (e.allDay || e.busy === false) return el('li', { class: 'ev', 'data-id': e.id }, el('div', { class: 'ev-plain' },
+    el('span', { class: 'ev-time' }, e.allDay ? '종일' : timeOf(e.start)),
+    el('span', { class: 'ev-main' }, el('span', { class: 'ev-title' }, e.title), src || e.location ? el('span', { class: 'ev-tip' }, [e.location, src].filter(Boolean).join(' · ')) : null), el('span')));
+  const a = e.advice ?? {};
+  const tip = [e.location, e.todos?.length && `준비 ${e.todos.filter(t => t.done).length}/${e.todos.length}`, a.kindKo, a.dressKo, e.seriesId && REPEAT_KO[e.repeat?.freq], src].filter(Boolean).join(' · ');
+  const dot = el('span', { class: 'ev-dot', 'aria-hidden': 'true' }); if (a.hex) dot.style.background = a.hex; else dot.hidden = true;
+  return el('li', { class: 'ev', 'data-id': e.id }, el('button', { type: 'button', class: 'ev-btn', onclick: () => openMeeting(e.id) },
+    el('time', { class: 'ev-time', datetime: e.start }, timeOf(e.start), el('small', {}, lenKo(mins))),
+    el('span', { class: 'ev-main' }, el('span', { class: 'ev-title' }, e.title), tip ? el('span', { class: 'ev-tip' }, tip) : null),
+    el('span', { class: 'ev-end' }, dot, chev())));
+}
+const svg = (d, cls) => { const n = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); n.setAttribute('viewBox', '0 0 24 24'); n.setAttribute('aria-hidden', 'true'); if (cls) n.setAttribute('class', cls); const p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); p.setAttribute('d', d); n.append(p); return n; };
+const chev = () => svg('M9 6l6 6-6 6', 'chev');
+// 다음 일정 카드: 남은 시간은 30초마다 다시 세고, 글자가 바뀔 때만 살짝 굴러요.
+let nextTimer = null;
+function renderNext() {
+  const now = Date.now();
+  const e = state.events.find(x => !x.allDay && x.busy !== false && Date.parse(x.end) > now);
+  const card = $('#next-card');
+  card.hidden = !e; clearInterval(nextTimer);
+  if (!e) return;
+  card.onclick = () => openMeeting(e.id);
+  const day = dateOf(e.start), today = state.today.date;
+  const gap = Math.round((Date.parse(`${day}T00:00:00+09:00`) - Date.parse(`${today}T00:00:00+09:00`)) / 864e5);
+  $('#next-when').textContent = `${gap <= 0 ? '오늘' : gap === 1 ? '내일' : KO.format(new Date(e.start))} ${KO_T.format(new Date(e.start))}`;
+  $('#next-title').textContent = e.title;
+  const a = e.advice ?? {};
+  const meta = $('#next-meta'); meta.replaceChildren();
+  if (a.hex) { const sw = el('i', { class: 'sw' }); sw.style.background = a.hex; meta.append(el('span', {}, sw, a.dressKo ?? '옷 색')); }
+  else if (a.dressKo) meta.append(el('span', {}, a.dressKo));
+  if (a.kindKo) meta.append(el('span', {}, a.kindKo));
+  if (e.counterpart) meta.append(el('span', {}, e.counterpart));
+  const tick = () => {
+    const left = Date.parse(e.start) - Date.now();
+    const m = Math.ceil(left / 60000);
+    const text = left <= 0 ? (Date.parse(e.end) > Date.now() ? '진행 중' : '끝났어요') : m < 60 ? `${m}분 남음` : m < 1440 ? `${Math.floor(m / 60)}시간 ${m % 60}분 남음` : `${Math.floor(m / 1440)}일 뒤`;
+    const cd = $('#next-cd');
+    if (cd.textContent !== text) { const b = el('b', { class: cd.textContent ? 'tick' : '' }, text); cd.replaceChildren(b); }
+  };
+  $('#next-cd').textContent = ''; tick();
+  nextTimer = setInterval(tick, 30000);
+}
 function renderSetup() {
   const s = state.setup ?? { birth: !!state.personal, calendar: false, push: false };
   const done = SETUP_STEPS.filter(x => s[x.key]).length;
@@ -149,6 +203,7 @@ function renderSetup() {
 function goCard(id) {
   go('settings');
   const c = document.getElementById(id); if (!c) return;
+  if (c.tagName === 'DETAILS') c.open = true;
   if (id === 'cal-card') $('#cal-add').open = true;
   requestAnimationFrame(() => { c.scrollIntoView({ behavior: 'smooth', block: 'start' }); c.classList.remove('flash'); void c.offsetWidth; c.classList.add('flash'); });
 }
@@ -176,11 +231,16 @@ function approvalCard(p) {
   const add = el('button', { type: 'button', class: `btn ${p.action === 'cancel' ? 'danger-solid' : 'primary'}` }, A[1]);
   const other = el('button', { type: 'button', class: 'btn' }, A[2]);
   const card = el('div', { class: 'card approval' },
-    el('div', { class: 'card-head' }, el('p', { class: 'card-title' }, A[0]), el('span', { class: 'tag' }, '승인 필요')),
+    el('div', { class: 'card-head' }, el('p', { class: 'card-title' }, A[0]), el('span', { class: 'tag gold' }, '승인 대기')),
     el('p', { class: 'muted' }, p.action === 'cancel' ? `${p.title} · ${when(p.options[0].start)}${p.options[0].reason ? ` · ${p.options[0].reason}` : ''}` : p.action === 'move' ? [p.title, `${p.durationMinutes}분`, (x => x && `지금은 ${when(x.start)}`)(state.events.find(e => e.id === p.eventId))].filter(Boolean).join(' · ') : `${p.title} · ${p.durationMinutes}분`),
     p.action === 'cancel' ? null : opts, el('div', { class: 'row' }, add, other),
-    el('p', { class: 'muted small' }, '누르기 전에는 캘린더가 바뀌지 않아요.'), status);
-  const done = (text, ok) => { card.querySelector('.tag').textContent = ok ? '추가됨' : '닫음'; card.querySelector('.tag').classList.toggle('ok', ok); opts.querySelectorAll('button').forEach(b => (b.disabled = true)); add.disabled = other.disabled = true; status.textContent = text; };
+    el('p', { class: 'muted small hint' }, '누르기 전에는 캘린더가 바뀌지 않아요.'), status);
+  const done = (text, ok) => {
+    const tag = card.querySelector('.tag'); tag.textContent = ok ? (p.action === 'cancel' ? '취소됨' : '확정') : '닫음'; tag.className = `tag ${ok ? 'ok' : ''}`;
+    opts.querySelectorAll('button').forEach(b => (b.disabled = true)); add.disabled = other.disabled = true;
+    card.classList.add(ok ? 'done' : 'closed');
+    status.className = ok ? 'okline' : 'status'; status.replaceChildren(...(ok ? [svg('M5 12.5l4.5 4.5L19 7.5'), text] : [text]));
+  };
   add.addEventListener('click', async () => {
     add.disabled = other.disabled = true;
     try { const { event } = await api(`/api/proposals/${p.id}/approve`, { option: pick }); done(p.action === 'cancel' ? '일정을 취소했어요.' : p.action === 'move' ? `옮겼어요. 이제 ${when(event.start)} 시작이에요.` : `${when(event.start)}에 넣었어요.`, true); mascot.react('approved'); await refresh(); }
@@ -199,7 +259,7 @@ function renderPendingInLog() { for (const p of state?.pending ?? []) if (!shown
 async function say(text) {
   text = text.trim(); if (!text) return;
   bubble('me', text); $('#input').value = '';
-  const wait = bubble('bot wait', '마침이가 생각하는 중이에요…');
+  const wait = bubble('bot wait', ''); wait.setAttribute('aria-label', '마침이가 생각하는 중이에요'); wait.append(el('i'), el('i'), el('i'));
   const send = $('#composer button'); send.disabled = true;
   mascot.react('chatWait');
   try {
@@ -262,6 +322,9 @@ function renderMcp() {
     : '지금은 내 컴퓨터 모드예요. Claude Code·Cursor·VS Code에서만 연결되고, 다른 AI는 배포판 주소가 필요해요.';
   renderAccount();
   renderCalendars();
+  const su = state.setup ?? {};
+  const sum = (id, on, yes, no) => { const n = $(id); n.textContent = on ? yes : no; n.classList.toggle('on', !!on); };
+  sum('#cal-sum', su.calendar, '연결됨', '연결 안 됨'); sum('#push-sum', su.push, '켜짐', '꺼짐');
   renderPlan().then(renderMcpNote);
   const list = $('#integrations'); list.replaceChildren();
   for (const it of INTEGRATIONS(url)) {
@@ -275,9 +338,9 @@ function renderMcp() {
     }
     if (it.connect) actions.append(el('a', { class: `btn ${it.open ? '' : 'primary '}linkbtn`, href: it.connect.href, ...(it.connect.href.startsWith('https:') ? { target: '_blank', rel: 'noopener' } : {}), onclick: () => { if (!it.connect.noCopy) copy(url, st, 'MCP 주소를 복사해 뒀어요. 열린 화면에 붙여 넣으세요.'); } }, it.connect.cta));
     if (it.command) actions.append(el('button', { type: 'button', class: 'btn primary', onclick: () => copy(it.command, st, '명령을 복사했어요.') }, '명령 복사'));
-    list.append(el('li', { class: 'card integ' },
-      el('div', { class: 'integ-head' }, logo(it), el('p', { class: 'card-title' }, it.name)),
-      el('p', { class: 'muted small' }, it.steps), actions, st));
+    list.append(el('li', { class: 'integ' }, el('details', {},
+      el('summary', {}, logo(it), el('span', { class: 'grow' }, it.name), chev()),
+      el('div', { class: 'integ-body' }, el('p', { class: 'muted small' }, it.steps), actions, st))));
   }
 }
 // 유료 플랜(5단계): 고지·동의 한 번으로 가입, 확인 한 번으로 해지. 가입과 해지 모두 이 카드에서.
@@ -596,6 +659,7 @@ function renderAccount() {
   $('#account-box').hidden = !state.login;
   if (!state.login) return;
   const a = state.account;
+  $('#account-sum').textContent = a.name ?? '';
   $('#account-who').textContent = `${a.name ?? '이름 없음'} · ${VIA[a.provider] ?? a.provider}로 로그인`;
 }
 $('#delete-start').addEventListener('click', () => { $('#delete-confirm').hidden = false; $('#delete-start').hidden = true; $('#delete-go').focus(); });
@@ -633,7 +697,7 @@ async function renderSaju() {
     const fill = el('span', { class: 'bar-fill' }); fill.style.width = `${(c.elements[e] / max) * 100}%`; fill.style.background = EL_HEX[e];
     return el('li', {}, el('span', { class: 'bar-label' }, EL_KO[e]), el('span', { class: 'bar' }, fill), el('span', { class: 'bar-n' }, `${c.elements[e]}`));
   }));
-  renderPeople();
+  renderMonth();
   renderFortune();
   const d = c.daeun;
   $('#daeun-title').hidden = $('#daeun').hidden = !d;
@@ -735,7 +799,7 @@ $('#compat-form').addEventListener('submit', async e => {
 });
 
 $('#mcp-copy').addEventListener('click', () => copy(state.mcp.url, $('#mcp-status'), '주소를 복사했어요.'));
-async function refresh() { state = await api('/api/state'); renderToday(); renderMcp(); renderBriefing(); }
+async function refresh() { state = await api('/api/state'); calCache.clear(); renderToday(); renderMcp(); renderBriefing(); if (current === 'cal') renderCal(false); }
 
 // 타로
 const tarotFace = c => el('div', { class: `tarot-card face${c.reversed ? ' rev' : ''}` },
@@ -745,8 +809,10 @@ const tarotFace = c => el('div', { class: `tarot-card face${c.reversed ? ' rev' 
   el('p', { class: 'tarot-line' }, c.line));
 $('#tarot-flip').addEventListener('click', async () => {
   let t; try { t = await api('/api/tarot/today'); } catch (e) { $('#tarot-note').hidden = false; $('#tarot-note').textContent = e.message; return; }
+  $('#tarot-flip').classList.add('turning');
+  await new Promise(r => setTimeout(r, window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 0 : 200));
   $('#tarot-flip').hidden = true;
-  $('#tarot-face').replaceChildren(tarotFace(t.card)); $('#tarot-face').hidden = false;
+  $('#tarot-face').replaceChildren(tarotFace(t.card)); $('#tarot-face').hidden = false; $('#tarot-face').classList.add('turned');
   $('#tarot-note').textContent = t.note; $('#tarot-note').hidden = false;
   mascot.react('tarotFlip'); setTimeout(() => mascot.react(t.card.reversed ? 'tarotReversed' : 'tarotUp'), 1200);
 });
@@ -755,6 +821,66 @@ $('#mt-tarot-btn').addEventListener('click', async () => {
   $('#mt-tarot').replaceChildren(...t.cards.map(tarotFace), el('p', { class: 'muted small' }, t.note));
   $('#mt-tarot').hidden = false; $('#mt-tarot-btn').hidden = true;
 });
+
+// 이번 달 흐름
+let moYm = null;
+const ymAdd = (ym, n) => { const [y, m] = ym.split('-').map(Number); const d = new Date(Date.UTC(y, m - 1 + n, 1)); return d.toISOString().slice(0, 7); };
+async function renderMonth() {
+  const base = state.today.date.slice(0, 7); moYm ??= base;
+  let f; try { f = await api(`/api/month?ym=${moYm}`); } catch { $('#month-card').hidden = true; return; }
+  if (f.ym !== moYm) return;
+  $('#month-card').hidden = false;
+  const [y, m] = f.ym.split('-').map(Number);
+  $('#mo-title').textContent = f.ym === base ? `이번 달 흐름 · ${m}월` : `${y}년 ${m}월 흐름`;
+  $('#mo-prev').disabled = f.ym <= ymAdd(base, -1); $('#mo-next').disabled = f.ym >= ymAdd(base, 3);
+  const dm = d => `${Number(d.slice(8))}일`;
+  $('#mo-terms').replaceChildren(...f.terms.map(t => el('p', { class: 'mo-term' }, el('b', {}, t.changes ? `${dm(t.from)}부터는 ${t.word}의 달` : `${t.word}의 달`), el('span', { class: 'reason' }, t.line))));
+  const wd = d => WD[dowOf(d)];
+  const chips = (box, days, onTap) => box.replaceChildren(...(days.length ? days.map(d => { const b = el('button', { type: 'button', class: `chip${d < f.today ? ' past' : ''}`, 'aria-label': `${m}월 ${dm(d)} ${wd(d)}요일` }, `${dm(d)}(${wd(d)})`); b.addEventListener('click', () => onTap(d)); return b; }) : [el('p', { class: 'muted small' }, '이 달에는 없어요.')]));
+  const toCal = d => { cal.sel = d; go('cal'); };
+  chips($('#mo-good'), f.good, toCal); chips($('#mo-caution'), f.caution, toCal);
+  $('#mo-watch-box').hidden = !f.watch.length;
+  $('#mo-watch').replaceChildren(...f.watch.map(e => { const b = el('button', { type: 'button', class: 'ev-btn' }, el('span', { class: 'ev-time' }, `${dm(e.date)}`, el('small', {}, `${wd(e.date)}요일`)), el('span', { class: 'ev-main' }, el('span', { class: 'ev-title' }, e.title)), el('span', { class: 'ev-end' }, '›')); b.addEventListener('click', () => openMeeting(e.id)); return el('li', {}, b); }));
+  $('#mo-open-box').hidden = !f.open.length;
+  if (f.open.length) chips($('#mo-open'), f.open, d => openNewEvent(d));
+}
+$('#mo-prev').addEventListener('click', () => { moYm = ymAdd(moYm, -1); renderMonth(); });
+$('#mo-next').addEventListener('click', () => { moYm = ymAdd(moYm, 1); renderMonth(); });
+
+// 날씨 지역(설정). 인증키가 없는 서버에서는 카드가 보이지 않아요.
+function weatherSay(text, cls = '') { const st = $('#weather-status'); st.className = `status ${cls}`; st.textContent = text; }
+// 기상청 격자(5km) 변환. 서버의 src/content/weather.js toGrid와 같은 식이에요. 정확한 좌표는 기기 밖으로 나가지 않아요.
+function toGrid(lat, lon) {
+  const RE = 6371.00877 / 5, D = Math.PI / 180, s1 = 30 * D, s2 = 60 * D;
+  const sn = Math.log(Math.cos(s1) / Math.cos(s2)) / Math.log(Math.tan(Math.PI / 4 + s2 / 2) / Math.tan(Math.PI / 4 + s1 / 2));
+  const sf = Math.tan(Math.PI / 4 + s1 / 2) ** sn * Math.cos(s1) / sn;
+  const ro = RE * sf / Math.tan(Math.PI / 4 + 38 * D / 2) ** sn, ra = RE * sf / Math.tan(Math.PI / 4 + lat * D / 2) ** sn;
+  const th = (lon - 126) * D * sn;
+  return { nx: Math.floor(ra * Math.sin(th) + 43 + 0.5), ny: Math.floor(ro - ra * Math.cos(th) + 136 + 0.5) };
+}
+function paintWeather(w) {
+  $('#weather-card').hidden = !w?.enabled;
+  if (!w?.enabled) return;
+  $('#weather-sum').textContent = w.region?.label ?? '정하지 않음'; $('#weather-sum').classList.toggle('on', !!w.region);
+  $('#weather-region').replaceChildren(el('option', { value: '' }, w.region && !w.region.id ? '내 위치' : '고르기'), ...w.regions.map(r => { const o = el('option', { value: r.id }, r.label); if (w.region?.id === r.id) o.selected = true; return o; }));
+  $('#weather-off').hidden = !w.region;
+}
+async function renderWeather() { try { paintWeather(await api('/api/weather')); } catch { $('#weather-card').hidden = true; } }
+async function saveWeather(body, done) {
+  try { paintWeather(await api(body ? '/api/weather' : '/api/weather/clear', body ?? {})); weatherSay(done, 'good'); renderBriefing(); }
+  catch (e) { weatherSay(e.message, 'bad'); }
+}
+$('#weather-region').addEventListener('change', e => { if (e.target.value) saveWeather({ region: e.target.value }, '날씨 지역을 정했어요.'); });
+$('#weather-off').addEventListener('click', () => saveWeather(null, '날씨를 껐어요.'));
+$('#weather-here').addEventListener('click', () => {
+  if (!navigator.geolocation) { weatherSay('이 브라우저에서는 위치를 쓸 수 없어요. 지역을 골라 주세요.', 'bad'); return; }
+  weatherSay('위치를 확인하는 중이에요…');
+  navigator.geolocation.getCurrentPosition(
+    p => saveWeather(toGrid(p.coords.latitude, p.coords.longitude), '현재 위치로 맞췄어요.'),
+    () => weatherSay('위치를 받지 못했어요. 지역을 골라 주세요.', 'bad'),
+    { enableHighAccuracy: false, timeout: 8000, maximumAge: 3600e3 });
+});
+$('#brief-weather-go').addEventListener('click', () => goCard('weather-card'));
 
 // 신년운세
 async function renderFortune() {
@@ -775,8 +901,13 @@ async function renderFortune() {
 // 오늘 브리핑: 오늘 일정이 있을 때만 보여 줍니다.
 async function renderBriefing() {
   let b; try { b = await api('/api/briefing'); } catch { return; }
-  $('#briefing').hidden = b.empty;
-  if (b.empty) return;
+  // 날씨 한 줄(기상청). 일정이 없는 날에도 날씨가 있으면 카드를 보여 줍니다.
+  const w = b.weather;
+  $('#brief-weather').hidden = !w; $('#brief-weather').textContent = w ? `${w.line}${w.clothes ? ` ${w.clothes}` : ''} (${w.source})` : '';
+  $('#brief-weather-setup').hidden = !b.weatherSetup;
+  $('#briefing').hidden = b.empty && !w && !b.weatherSetup;
+  $('.brief-outfit').hidden = b.empty;
+  if (b.empty) { $('#brief-alerts').replaceChildren(); $('#brief-free').textContent = ''; return; }
   const o = b.outfit;
   $('#brief-swatch').hidden = !o.accent; if (o.accent) $('#brief-swatch').style.background = o.accent.hex;
   $('#brief-outfit').textContent = o.line;
@@ -790,14 +921,27 @@ const DRESS_KO = { formal: '정장', smart: '비즈니스 캐주얼', casual: '�
 let openId = null;
 const kstParts = iso => { const d = new Date(Date.parse(iso) + 9 * 3600e3).toISOString(); return { date: d.slice(0, 10), time: d.slice(11, 16) }; };
 /** 미팅 시트의 '일정 바꾸기'. 가져온 일정은 원래 캘린더에서 바꾸도록 안내만 */
+const extraEv = new Map(); // 2주 밖의 일정(찾기·만난 기록에서 연 것)
+const evById = id => state.events.find(x => x.id === id) ?? extraEv.get(id) ?? null;
+const keepEv = e => { if (e && !state.events.some(x => x.id === e.id)) extraEv.set(e.id, e); else if (e) extraEv.delete(e.id); return e; };
+const REMIND_OPTS = [['', '설정 따름'], ['0', '알림 없음'], ['10', '10분 전'], ['30', '30분 전'], ['60', '1시간 전'], ['120', '2시간 전']];
+const fillRemind = (sel, e) => sel.replaceChildren(...REMIND_OPTS.map(([v, l]) => opt(v, l, Number.isInteger(e.remind) ? String(e.remind) : '')));
+const remindOf = sel => (sel.value === '' ? null : Number(sel.value));
 function fillEdit(id) {
-  const e = state.events.find(x => x.id === id);
+  const e = evById(id);
   $('#mt-edit').open = false; $('#mt-edit-status').textContent = '';
-  $('#mt-edit').hidden = !e;
+  $('#mt-edit').hidden = !e; $('#mt-info').hidden = true;
   if (!e) return;
+  const info = [e.location && ['장소', e.location], e.seriesId && REPEAT_KO[e.repeat?.freq] && ['반복', `${REPEAT_KO[e.repeat.freq]}${e.repeat.until ? `, ${Number(e.repeat.until.slice(5, 7))}월 ${Number(e.repeat.until.slice(8, 10))}일까지` : ''}`], e.memo && ['메모', e.memo]].filter(Boolean);
+  $('#mt-info').hidden = !info.length; $('#mt-info').replaceChildren(...info.flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)]));
   const locked = !!e.source;
-  $('#mt-edit-locked').hidden = !locked; $('#mt-edit-form').hidden = locked;
-  if (locked) { $('#mt-edit-locked').textContent = `${e.source.name}에서 가져온 일정이라 그 캘린더에서 바꾸거나 지워 주세요. 다음에 가져올 때 때마침에도 반영돼요.`; return; }
+  $('#mt-edit-sum').textContent = locked ? '메모와 알림' : '일정 바꾸기';
+  $('#mt-edit-locked').hidden = !locked; $('#mt-edit-form').hidden = locked; $('#mt-memo-form').hidden = !locked;
+  $('#mt-memo-status').textContent = '';
+  fillRemind($('#mt-e-remind'), e); fillRemind($('#mt-m-remind'), e);
+  if (locked) { $('#mt-m-memo').value = e.memo ?? ''; $('#mt-edit-locked').textContent = `${e.source.name}에서 가져온 일정이라 시간과 제목은 그 캘린더에서 바꾸거나 지워 주세요. 메모와 알림은 여기에서 정할 수 있어요.`; return; }
+  $('#mt-e-loc').value = e.location ?? ''; $('#mt-e-memo').value = e.memo ?? '';
+  $('#mt-e-scope').hidden = !e.seriesId; $('#mt-e-scope').querySelector('[value=one]').checked = true;
   const { date, time } = kstParts(e.start);
   const len = Math.max(5, Math.round((Date.parse(e.end) - Date.parse(e.start)) / 60000));
   $('#mt-e-title').value = e.title; $('#mt-e-date').value = date; $('#mt-e-time').value = time;
@@ -810,35 +954,76 @@ $('#mt-edit-form').addEventListener('submit', async ev => {
   const date = $('#mt-e-date').value, time = $('#mt-e-time').value;
   if (!date || !time) { st.className = 'status bad'; st.textContent = '날짜와 시작 시각을 넣어 주세요.'; return; }
   try {
-    const { event } = await api(`/api/events/${encodeURIComponent(openId)}/update`, { title: $('#mt-e-title').value, start: `${date}T${time}:00+09:00`, durationMinutes: Number($('#mt-e-len').value) });
-    await refresh();
-    fillMeeting(await api(`/api/events/${encodeURIComponent(openId)}/advice`)); fillEdit(openId);
+    const { event } = await api(`/api/events/${encodeURIComponent(openId)}/update`, { title: $('#mt-e-title').value, start: `${date}T${time}:00+09:00`, durationMinutes: Number($('#mt-e-len').value), location: $('#mt-e-loc').value, memo: $('#mt-e-memo').value, scope: mtScope() });
+    const cur = evById(openId), rm = remindOf($('#mt-e-remind'));
+    if ((Number.isInteger(cur?.remind) ? cur.remind : null) !== rm) await api(`/api/events/${encodeURIComponent(openId)}/notes`, { remind: rm, scope: mtScope() });
+    await refresh(); keepEv((await api(`/api/events/${encodeURIComponent(openId)}/detail`)).event);
+    fillMeeting(await api(`/api/events/${encodeURIComponent(openId)}/advice`)); fillEdit(openId); fillNotes(openId);
     st.className = 'status good'; st.textContent = `저장했어요. ${when(event.start)} 시작이에요.`; $('#mt-edit').open = true;
   } catch (err) { st.className = 'status bad'; st.textContent = err.message; }
+});
+const mtScope = () => (!$('#mt-e-scope').hidden && $('#mt-e-scope').querySelector('[value=following]').checked ? 'following' : 'one');
+$('#mt-memo-form').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const st = $('#mt-memo-status');
+  try { keepEv((await api(`/api/events/${encodeURIComponent(openId)}/notes`, { memo: $('#mt-m-memo').value, remind: remindOf($('#mt-m-remind')) })).event); await refresh(); fillEdit(openId); $('#mt-edit').open = true; $('#mt-memo-status').className = 'status good'; $('#mt-memo-status').textContent = '저장했어요.'; }
+  catch (err) { st.className = 'status bad'; st.textContent = err.message; }
 });
 let toastTimer = null;
 function toast(text, undo) {
   $('#toast-text').textContent = text; $('#toast').hidden = false;
   $('#toast-undo').hidden = !undo; $('#toast-undo').onclick = async () => { $('#toast').hidden = true; try { await undo(); } catch (err) { alertBubble(err.message); } };
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => { $('#toast').hidden = true; }, 8000);
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { $('#toast').hidden = true; }, undo ? 8000 : 2600);
 }
 $('#mt-delete').addEventListener('click', async () => {
   const id = openId;
   try {
-    const { event } = await api(`/api/events/${encodeURIComponent(id)}/delete`, {});
-    $('#meeting').close(); await refresh();
-    toast(`'${event.title}' 일정을 지웠어요.`, async () => { await api('/api/events/restore', { id }); await refresh(); toast('일정을 되살렸어요.'); });
+    const { event, count } = await api(`/api/events/${encodeURIComponent(id)}/delete`, { scope: mtScope() });
+    closeSheet($('#meeting')); await refresh();
+    toast(count > 1 ? `'${event.title}' 일정 ${count}개를 지웠어요.` : `'${event.title}' 일정을 지웠어요.`, async () => { await api('/api/events/restore', { id }); await refresh(); toast(count > 1 ? `일정 ${count}개를 되살렸어요.` : '일정을 되살렸어요.'); });
   } catch (err) { $('#mt-edit-status').className = 'status bad'; $('#mt-edit-status').textContent = err.message; }
 });
 
+// 준비 체크리스트와 미팅 후 메모(개인 기록)
+let lastPrep = '', lastUmbrella = false;
+const saveNotes = async patch => { const { event } = await api(`/api/events/${encodeURIComponent(openId)}/notes`, patch); keepEv(event); const i = state.events.findIndex(x => x.id === event.id); if (i >= 0) state.events[i] = { ...state.events[i], ...event, todos: event.todos, after: event.after, afterSkip: event.afterSkip }; return event; };
+function fillNotes(id) {
+  const e = evById(id), box = $('#mt-todo-box'), ab = $('#mt-after-box');
+  box.hidden = !e; ab.hidden = true; $('#mt-todo-status').textContent = ''; $('#mt-after-status').textContent = '';
+  if (!e) return;
+  const todos = e.todos ?? [];
+  $('#mt-todo-count').textContent = todos.length ? `${todos.filter(t => t.done).length}/${todos.length}` : '';
+  const put = async next => { try { await saveNotes({ todos: next }); fillNotes(id); renderToday(); if (current === 'cal') renderCal(false); } catch (err) { $('#mt-todo-status').className = 'status bad'; $('#mt-todo-status').textContent = err.message; } };
+  $('#mt-todos').replaceChildren(...todos.map(t => el('li', { class: t.done ? 'done' : '' },
+    el('label', { class: 'check' }, (() => { const c = el('input', { type: 'checkbox' }); c.checked = !!t.done; c.addEventListener('change', () => put(todos.map(x => (x.id === t.id ? { ...x, done: c.checked } : x)))); return c; })(), el('span', {}, t.text)),
+    el('button', { type: 'button', class: 'todo-del', 'aria-label': `'${t.text}' 지우기`, onclick: () => put(todos.filter(x => x.id !== t.id)) }, '✕'))));
+  $('#mt-todo-form').hidden = todos.length >= 10; $('#mt-todo-suggest').hidden = todos.length >= 10;
+  $('#mt-todo-form').onsubmit = ev => { ev.preventDefault(); const v = $('#mt-todo-input').value.trim(); if (!v) return; $('#mt-todo-input').value = ''; put([...todos, { text: v }]); };
+  $('#mt-todo-suggest').onclick = () => {
+    const have = new Set(todos.map(t => t.text));
+    const add = [lastPrep, lastUmbrella && '우산 챙기기', e.location && '가는 길과 이동 시간 확인하기', e.personId && '지난 만남 기록 다시 보기'].filter(Boolean).map(x => x.slice(0, 60)).filter(x => !have.has(x)).slice(0, 10 - todos.length);
+    if (!add.length) { $('#mt-todo-status').className = 'status'; $('#mt-todo-status').textContent = '추천 항목이 이미 들어 있어요.'; return; }
+    put([...todos, ...add.map(text => ({ text }))]);
+  };
+  // 끝난 미팅이면 '어땠나요?'
+  const ended = Date.parse(e.end) <= Date.now() && !e.allDay;
+  ab.hidden = !ended;
+  if (ended) { $('#mt-after').value = e.after ?? ''; $('#mt-after-skip').hidden = !!e.after || !!e.afterSkip; }
+}
+$('#mt-after-form').addEventListener('submit', async ev => {
+  ev.preventDefault(); const st = $('#mt-after-status');
+  try { await saveNotes({ after: $('#mt-after').value }); fillNotes(openId); renderToday(); st.className = 'status good'; st.textContent = '저장했어요.'; } catch (err) { st.className = 'status bad'; st.textContent = err.message; }
+});
+$('#mt-after-skip').addEventListener('click', async () => { try { await saveNotes({ afterSkip: true }); renderToday(); closeSheet($('#meeting')); } catch (err) { alertBubble(err.message); } });
 async function openMeeting(id) {
   openId = id;
-  fillEdit(id);
+  if (!state.events.some(x => x.id === id)) { try { keepEv((await api(`/api/events/${encodeURIComponent(id)}/detail`)).event); } catch (err) { alertBubble(err.message === '일정을 찾을 수 없어요.' ? '지워진 일정이에요.' : err.message); return; } }
+  fillEdit(id); fillNotes(id);
   $('#mt-tarot').hidden = true; $('#mt-tarot-btn').hidden = false;
   try { fillMeeting(await api(`/api/events/${encodeURIComponent(id)}/advice`)); $('#meeting').showModal(); history.pushState({ view: current, sheet: true }, '', location.href); }
   catch (err) { alertBubble(err.message); }
 }
-function alertBubble(msg) { const n = el('p', { class: 'status bad', role: 'alert' }, msg); $('#events').before(n); setTimeout(() => n.remove(), 4000); }
+function alertBubble(msg) { toast(msg); }
 function pickRow(box, map, current, key) {
   box.replaceChildren(...Object.entries(map).map(([v, label]) => el('button', { type: 'button', role: 'radio', 'aria-checked': String(v === current), onclick: async () => {
     try { fillMeeting(await api(`/api/events/${encodeURIComponent(openId)}/meta`, { [key]: v })); refresh(); } catch (err) { alertBubble(err.message); }
@@ -853,8 +1038,11 @@ function fillMeeting(c) {
   $('#mt-swatch').hidden = !c.outfit.accent; if (c.outfit.accent) $('#mt-swatch').style.background = c.outfit.accent.hex;
   $('#mt-outfit').textContent = c.outfit.line;
   $('#mt-att-row').hidden = !c.attitude; $('#mt-attitude').textContent = c.attitude ?? '';
-  $('#mt-prep').textContent = c.prep;
+  $('#mt-prep').textContent = c.prep; lastPrep = typeof c.prep === 'string' ? c.prep : '';
   $('#mt-time-row').hidden = !c.timing; $('#mt-timing').textContent = c.timing ?? '';
+  for (const k of ['outfit', 'attitude', 'timing']) { const n = $(`#mt-${k}-why`), t = c.reasons?.[k] ?? ''; n.hidden = !t; n.textContent = t; }
+  const mw = c.weather ?? null; lastUmbrella = !!mw?.umbrella;
+  $('#mt-weather-row').hidden = !mw; $('#mt-weather').textContent = mw ? `${mw.line}${mw.clothes ? ` ${mw.clothes}` : ''}` : ''; $('#mt-weather-src').textContent = mw ? `${mw.source} 예보` : '';
   $('#mt-cta').hidden = !c.needsProfile;
   const people = state?.people ?? [];
   $('#mt-person-box').hidden = !people.length || c.needsProfile;
@@ -872,7 +1060,7 @@ function fillMeeting(c) {
     ].filter(Boolean).map(x => el('li', {}, x)));
   }
 }
-$('#mt-close').addEventListener('click', () => $('#meeting').close());
+$('#mt-close').addEventListener('click', () => closeSheet($('#meeting')));
 // 시트가 닫히면(닫기 버튼, Esc, 휴대폰 뒤로 가기 모두) 시트용 기록 한 칸을 걷어 내요.
 $('#meeting').addEventListener('close', () => { if (history.state?.sheet) history.back(); });
 
@@ -883,7 +1071,7 @@ async function renderPeople() {
   if (!r.people.length) { list.replaceChildren(el('li', { class: 'muted small people-empty' }, '아직 없어요. 자주 만나는 거래처나 동료를 넣어 보세요.')); return; }
   list.replaceChildren(...r.people.map(p => {
     const body = el('div', { class: 'p-body' }, el('p', { class: 'muted small' }, '불러오는 중…'));
-    const d = el('details', {}, el('summary', {}, el('span', { class: 'p-name' }, `${p.name} · ${p.pillar} 일주`), el('span', { class: 'p-sum' }, p.summary ?? '')), body);
+    const d = el('details', {}, el('summary', {}, el('span', { class: 'p-av', 'aria-hidden': 'true' }, [...p.name.trim()][0] ?? '?'), el('span', { class: 'p-name' }, `${p.name} · ${p.pillar} 일주`), el('span', { class: 'p-sum' }, p.summary ?? '')), body);
     d.addEventListener('toggle', async () => { if (d.open && !body.dataset.loaded) { body.dataset.loaded = '1'; fillPerson(body, p); } });
     return el('li', {}, d);
   }));
@@ -906,7 +1094,15 @@ async function fillPerson(body, p) {
     if (del.dataset.confirm !== '1') { del.dataset.confirm = '1'; del.textContent = '한 번 더 누르면 지워요'; return; }
     try { await api(`/api/people/${p.id}/delete`, {}); await refresh(); renderPeople(); } catch (e) { status.textContent = e.message; }
   } }, '지우기');
+  let h = { upcoming: [], past: [] }; try { h = await api(`/api/people/${p.id}/history`); } catch {}
+  const hrow = (e, tag) => el('li', { class: 'ev' }, el('button', { type: 'button', class: 'ev-btn', onclick: () => openMeeting(e.id) },
+    el('span', { class: 'ev-time' }, `${Number(dateOf(e.start).slice(5, 7))}.${Number(dateOf(e.start).slice(8))}`, el('small', {}, tag)),
+    el('span', { class: 'ev-main' }, el('span', { class: 'ev-title' }, e.title), el('span', { class: 'ev-tip' }, e.after ? e.after.split('\n')[0] : tag === '예정' ? timeOf(e.start) : '기록 없음')), el('span', { class: 'ev-end' }, chev())));
+  const hist = [...h.upcoming.map(e => hrow(e, '예정')), ...h.past.map(e => hrow(e, '지남'))];
   body.replaceChildren(
+    el('p', { class: 'p-h' }, '만난 기록'),
+    hist.length ? el('ul', { class: 'events p-hist' }, ...hist) : el('p', { class: 'muted small' }, '아직 없어요. 일정에서 만나는 사람으로 고르면 여기에 모여요.'),
+    el('p', { class: 'p-h' }, '궁합'),
     el('ul', {}, ...c.lines.map(l => el('li', {}, l))),
     el('p', { class: 'muted small' }, `${c.why.me} · ${c.person.name} ${c.why.other}. ${c.note}`),
     el('div', { class: 'p-actions' }, kind, dur, find),
@@ -928,8 +1124,301 @@ $('#mt-person').addEventListener('change', async () => {
   try { fillMeeting(await api(`/api/events/${encodeURIComponent(openId)}/meta`, { personId: v })); refresh(); } catch (err) { alertBubble(err.message); }
 });
 $('#meeting').addEventListener('click', e => { if (e.target.closest('[data-go]')) $('#meeting').close(); });
+// 시트 바깥(어두운 곳)을 누르면 닫혀요
+for (const q of SHEETS) $(q).addEventListener('click', e => { if (e.target === e.currentTarget) closeSheet(e.currentTarget); });
+for (const q of SHEETS) $(q).addEventListener('cancel', e => { e.preventDefault(); closeSheet(e.currentTarget); });
+
+// ───── 일정 탭: 주·월 보기 ─────
+// 날짜는 모두 한국 날짜 문자열(YYYY-MM-DD)로 다뤄요.
+const calCache = new Map();
+const addDays = (date, n) => new Date(Date.parse(`${date}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
+const dowOf = date => new Date(`${date}T00:00:00Z`).getUTCDay();
+const WD = ['일', '월', '화', '수', '목', '금', '토'];
+const MARK_KO = { good: '사람과 잘 맞물리는 날', caution: '일정이 바뀌기 쉬운 날' };
+const cal = { mode: 'week', sel: null };
+// 글꼴: 기본은 제목만 리틱체. 설정에서 '전체'나 '쓰지 않음'으로 바꾸면 이 기기에 기억합니다.
+const FONT_KO = { title: '제목만 리틱체', all: '전체 리틱체', none: '기본 글꼴' };
+function applyFont(v, save = false) {
+  if (!FONT_KO[v]) v = 'title';
+  if (v === 'title') delete document.documentElement.dataset.font; else document.documentElement.dataset.font = v;
+  if (save) { try { localStorage.setItem('ttemachim:font', v); } catch {} }
+  const sum = document.querySelector('#font-sum'); if (sum) sum.textContent = FONT_KO[v];
+  document.querySelectorAll('#font-pick input').forEach(i => { i.checked = i.value === v; });
+}
+{ let f = 'title'; try { f = localStorage.getItem('ttemachim:font') || f; } catch {} applyFont(f); }
+document.querySelector('#font-pick')?.addEventListener('change', e => applyFont(e.target.value, true));
+try { const m = localStorage.getItem('ttemachim:cal-mode'); if (m === 'month' || m === 'day') cal.mode = m; } catch {}
+const calRange = () => {
+  if (cal.mode !== 'month') return { from: addDays(cal.sel, -dowOf(cal.sel)), days: 7 };
+  const first = `${cal.sel.slice(0, 8)}01`;
+  return { from: addDays(first, -dowOf(first)), days: 42 };
+};
+async function calData() {
+  const { from, days } = calRange(), key = `${from}:${days}`;
+  if (!calCache.has(key)) calCache.set(key, api(`/api/calendar?from=${from}&days=${days}`).catch(e => { calCache.delete(key); throw e; }));
+  return calCache.get(key);
+}
+const eventsOn = (data, date) => data.events.filter(e => dateOf(e.start) <= date && dateOf(new Date(Date.parse(e.end) - 1).toISOString()) >= date);
+const pendingOn = (data, date) => (data.pending ?? []).filter(p => p.action !== 'cancel' && p.options[0] && dateOf(p.options[0].start) === date);
+let calSeq = 0;
+async function renderCal(fresh) {
+  cal.sel ??= state.today.date;
+  const seq = ++calSeq, today = state.today.date;
+  for (const m of ['week', 'month']) $('#cal-seg').classList.toggle(m, cal.mode === m);
+  $('#cal-seg').querySelectorAll('button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.mode === cal.mode)));
+  $('#cal-year').textContent = `${cal.sel.slice(0, 4)}년`;
+  $('#cal-title').textContent = `${Number(cal.sel.slice(5, 7))}월`;
+  let data; try { data = await calData(); } catch (e) { $('#cal-dayline').textContent = e.message; return; }
+  if (seq !== calSeq) return;
+  const byDate = new Map(data.days.map(d => [d.date, d]));
+  const pick = date => { cal.sel = date; renderCal(true); };
+  const week = $('#cal-week'), month = $('#cal-month');
+  if (cal.mode !== 'month') {
+    let pill = week.querySelector('.cal-pill');
+    const cells = data.days.map(d => {
+      const n = eventsOn(data, d.date).filter(e => !e.allDay).length + pendingOn(data, d.date).length;
+      const dots = el('span', { class: 'dots', 'aria-hidden': 'true' }); if (d.mark) dots.append(el('i', { class: d.mark })); for (let i = 0; i < Math.min(n, 3); i++) dots.append(el('i'));
+      return el('button', { type: 'button', role: 'option', class: `d${dowOf(d.date) === 0 ? ' sun' : ''}${d.holiday ? ' hol' : ''}${d.date === today ? ' is-today' : ''}`, 'aria-selected': String(d.date === cal.sel), 'aria-label': `${Number(d.date.slice(5, 7))}월 ${Number(d.date.slice(8))}일 ${WD[dowOf(d.date)]}요일${d.holiday ? `, ${d.holiday}` : ''}, 일정 ${n}개${d.mark ? `, ${MARK_KO[d.mark]}` : ''}`, onclick: () => pick(d.date) }, WD[dowOf(d.date)], el('b', {}, String(Number(d.date.slice(8)))), dots);
+    });
+    if (!pill) { pill = el('span', { class: 'cal-pill', 'aria-hidden': 'true' }); }
+    week.replaceChildren(pill, ...cells);
+    pill.style.transform = `translateX(${dowOf(cal.sel) * 100}%)`;
+  } else {
+    const m = cal.sel.slice(0, 7);
+    month.replaceChildren(...WD.map(w => el('span', { class: 'mh', 'aria-hidden': 'true' }, w)), ...data.days.map(d => {
+      const has = eventsOn(data, d.date).length + pendingOn(data, d.date).length > 0;
+      const lu = d.lunar && (d.lunar.day === 1 || d.lunar.day === 15) ? `${d.lunar.month}.${d.lunar.day}` : '';
+      return el('button', { type: 'button', class: `mc${dowOf(d.date) === 0 ? ' sun' : ''}${d.holiday ? ' hol' : ''}${d.date.slice(0, 7) !== m ? ' out' : ''}${d.mark ? ` ${d.mark}` : ''}${d.date === today ? ' is-today' : ''}`, 'aria-selected': String(d.date === cal.sel), 'aria-label': `${Number(d.date.slice(5, 7))}월 ${Number(d.date.slice(8))}일${d.holiday ? `, ${d.holiday}` : ''}${lu ? `, ${lunarKo(d.lunar)}` : ''}${has ? ', 일정 있음' : ''}${d.mark ? `, ${MARK_KO[d.mark]}` : ''}`, onclick: () => pick(d.date) }, String(Number(d.date.slice(8))), el('small', { 'aria-hidden': 'true' }, lu), has ? el('i') : null);
+    }));
+  }
+  week.hidden = cal.mode === 'month'; month.hidden = cal.mode !== 'month';
+  $('#cal-legend').hidden = !state.profile;
+  const d = byDate.get(cal.sel);
+  $('#cal-hol-note').hidden = !data.days.some(x => x.holiday);
+  $('#cal-reason').hidden = !(d?.mark && d.reason); $('#cal-reason').textContent = d?.mark ? d.reason ?? '' : '';
+  $('#cal-dayline').replaceChildren(el('b', {}, KO_LONG.format(new Date(`${cal.sel}T12:00:00+09:00`))), ...(d?.holiday ? [el('span', { class: 'tag warn' }, d.holiday)] : []), el('span', { class: 'muted' }, [d?.lunar && lunarKo(d.lunar), d?.pillar && `일진 ${d.pillar}`, d?.theme && `${d.theme}의 날`, d?.mark && MARK_KO[d.mark]].filter(Boolean).join(' · ')));
+  const rows = [...eventsOn(data, cal.sel).map(e => evRow(e)), ...pendingOn(data, cal.sel).map(p => el('li', { class: 'ev ev-prop' }, el('button', { type: 'button', class: 'ev-btn', 'data-go': 'chat' },
+    el('span', { class: 'ev-time' }, timeOf(p.options[0].start), el('small', {}, lenKo(p.durationMinutes))),
+    el('span', { class: 'ev-main' }, el('span', { class: 'ev-title' }, p.title), el('span', { class: 'ev-tip' }, '마침이 제안 · 눌러서 고르기')),
+    el('span', { class: 'tag gold' }, '승인 대기'))))];
+  const list = $('#cal-list');
+  list.hidden = cal.mode === 'day'; $('#cal-tt').hidden = cal.mode !== 'day';
+  if (cal.mode === 'day') { renderTimetable(data, fresh); return; }
+  list.classList.toggle('fresh', !!fresh);
+  list.replaceChildren(...(rows.length ? rows : [el('li', { class: 'ev-empty' }, '이날은 일정이 없어요. ', el('button', { type: 'button', class: 'link-btn', onclick: () => openNewEvent(cal.sel) }, '일정 넣기'))]));
+  if (cal.flash) { const n = list.querySelector(`[data-id="${cal.flash}"]`); if (n) { n.classList.add('ev-new'); cal.flash = null; } }
+}
+const lunarKo = l => `음력 ${l.leap ? '윤' : ''}${l.month}월 ${l.day}일`;
+// 하루 시간표: 한 시간 52px. 겹치는 일정은 나란히, 빈 칸을 누르면 그 시각으로 새 일정.
+const TT_H = 52;
+function renderTimetable(data, fresh) {
+  const date = cal.sel, day0 = Date.parse(`${date}T00:00:00+09:00`), box = $('#cal-tt');
+  const evs = eventsOn(data, date);
+  const all = el('div', { class: 'tt-all' }, ...evs.filter(e => e.allDay).map(e => el('span', { class: 'tag' }, e.title)));
+  const axis = el('div', { class: 'tt-axis' }, ...Array.from({ length: 23 }, (_, i) => { const n = el('span', {}, `${i + 1}시`); n.style.top = `${(i + 1) * TT_H}px`; return n; }));
+  const grid = el('div', { class: 'tt-grid' }, ...Array.from({ length: 24 }, (_, h) => el('button', { type: 'button', class: 'tt-slot', 'aria-label': `${h}시에 새 일정 넣기`, onclick: () => openNewEvent(date, `${String(h).padStart(2, '0')}:00`) })));
+  const items = [...evs.filter(e => !e.allDay).map(e => ({ s: Date.parse(e.start), e: Date.parse(e.end), title: e.title, sub: e.location, cls: e.busy === false ? ' free' : '', id: e.id, open: e.busy === false ? null : () => openMeeting(e.id) })),
+    ...pendingOn(data, date).map(p => ({ s: Date.parse(p.options[0].start), e: Date.parse(p.options[0].start) + p.durationMinutes * 60e3, title: p.title, sub: '승인 대기', cls: ' prop', open: () => go('chat') }))]
+    .map(x => ({ ...x, a: Math.max(0, (x.s - day0) / 60e3), b: Math.min(1440, (x.e - day0) / 60e3) })).filter(x => x.b > x.a).sort((x, y) => x.a - y.a || y.b - x.b);
+  // 겹치는 묶음마다 칸을 나눠요
+  let group = [], end = -1; const flush = () => { const cols = []; for (const x of group) { let c = cols.findIndex(t => t <= x.a); if (c < 0) c = cols.length; cols[c] = x.b; x.col = c; } for (const x of group) x.cols = cols.length; group = []; };
+  for (const x of items) { if (group.length && x.a >= end) flush(); group.push(x); end = Math.max(end, x.b); } flush();
+  for (const x of items) {
+    const h = Math.max(24, (x.b - x.a) / 60 * TT_H - 2);
+    const n = el(x.open ? 'button' : 'div', { class: `tt-ev${x.cls}`, ...(x.open ? { type: 'button', onclick: x.open } : {}), ...(x.id ? { 'data-id': x.id } : {}), 'aria-label': `${timeOf(new Date(x.s).toISOString())} ${x.title}` }, el('b', {}, x.title), h >= 40 ? el('span', {}, [`${timeOf(new Date(x.s).toISOString())}`, x.sub].filter(Boolean).join(' · ')) : null);
+    n.style.top = `${x.a / 60 * TT_H + 1}px`; n.style.height = `${h}px`;
+    n.style.left = `calc(${x.col / x.cols * 100}% + 2px)`; n.style.width = `calc(${100 / x.cols}% - 4px)`;
+    grid.append(n);
+  }
+  const nowMin = (Date.now() - day0) / 60e3;
+  if (date === state.today.date && nowMin >= 0 && nowMin < 1440) { const n = el('div', { class: 'tt-now', 'aria-hidden': 'true' }); n.style.top = `${nowMin / 60 * TT_H}px`; grid.append(n); }
+  box.replaceChildren(all, axis, grid);
+  if (cal.flash) { const n = grid.querySelector(`[data-id="${cal.flash}"]`); if (n) { n.scrollIntoView({ block: 'center' }); cal.flash = null; return; } }
+  if (fresh !== false || !box.dataset.seen) { box.dataset.seen = '1'; const focus = date === state.today.date ? nowMin - 60 : (items[0]?.a ?? 480) - 30; const top = box.getBoundingClientRect().top + window.scrollY; const max = top + Math.max(0, focus) / 60 * TT_H - 220; if (focus > 240) window.scrollTo({ top: max }); }
+}
+/** 주 ↔ 월: 달력 칸 높이가 부드럽게 늘었다 줄어요 */
+async function setCalMode(mode) {
+  if (mode === cal.mode) return;
+  const box = $('#cal-box'), h0 = box.offsetHeight;
+  cal.mode = mode; try { localStorage.setItem('ttemachim:cal-mode', mode); } catch {}
+  box.style.height = `${h0}px`;
+  await renderCal(false);
+  const h1 = (mode === 'month' ? $('#cal-month') : $('#cal-week')).scrollHeight;
+  requestAnimationFrame(() => { box.style.height = `${h1}px`; });
+  setTimeout(() => { box.style.height = ''; }, 340);
+}
+$('#cal-seg').addEventListener('click', e => { const b = e.target.closest('[data-mode]'); if (b) setCalMode(b.dataset.mode); });
+const calStep = dir => {
+  if (cal.mode === 'day') cal.sel = addDays(cal.sel, dir);
+  else if (cal.mode === 'week') cal.sel = addDays(cal.sel, 7 * dir);
+  else { const [y, m] = cal.sel.split('-').map(Number); const d = new Date(Date.UTC(y, m - 1 + dir, 1)).toISOString().slice(0, 10); cal.sel = d.slice(0, 7) === state.today.date.slice(0, 7) ? state.today.date : d; }
+  renderCal(true);
+};
+$('#cal-prev').addEventListener('click', () => calStep(-1));
+$('#cal-next').addEventListener('click', () => calStep(1));
+$('#cal-today').addEventListener('click', () => { cal.sel = state.today.date; renderCal(true); });
+$('#cal-add-btn').addEventListener('click', () => openNewEvent(cal.sel));
+
+// ───── 새 일정 시트: 사용자가 직접 넣어요. 사람을 고르면 마침이가 함께 좋은 시간을 골라 줘요. ─────
+let neKind = null;
+function paintNeKind() {
+  $('#ne-kind').replaceChildren(...Object.entries(KIND_KO).map(([v, label]) => el('button', { type: 'button', role: 'radio', 'aria-checked': String(v === neKind), onclick: () => { neKind = v === neKind ? null : v; paintNeKind(); loadSlots(); } }, label)));
+}
+function openNewEvent(date, time) {
+  const today = state.today.date, d = date && date >= today ? date : today;
+  $('#ne-form').reset(); neKind = null; paintNeKind();
+  $('#ne-status').textContent = ''; $('#ne-slots-box').hidden = true;
+  $('#ne-date').value = d; $('#ne-date').min = addDays(today, -1);
+  const h = Number(timeOf(new Date().toISOString()).slice(0, 2));
+  $('#ne-time').value = time ?? (d === today && h < 22 ? `${String(h + 1).padStart(2, '0')}:00` : '10:00');
+  $('#ne-until-box').hidden = true; neConflict();
+  const people = state.people ?? [];
+  $('#ne-person-box').hidden = !people.length;
+  $('#ne-person').replaceChildren(el('option', { value: '' }, '선택 안 함'), ...people.map(p => el('option', { value: p.id }, p.name)));
+  $('#new-event').showModal();
+  history.pushState({ view: current, sheet: true }, '', location.href);
+}
+/** 넣기 전에 겹치는 일정을 미리 알려 줘요(막지는 않아요). 반복 일정은 첫 회만 봐요. */
+function neConflict() {
+  const date = $('#ne-date').value, time = $('#ne-time').value, box = $('#ne-conflict');
+  const a = Date.parse(`${date}T${time}:00+09:00`), b = a + Number($('#ne-len').value) * 60e3;
+  const hit = Number.isFinite(a) ? (state.events ?? []).filter(e => !e.allDay && e.busy !== false && Date.parse(e.start) < b && Date.parse(e.end) > a) : [];
+  box.hidden = !hit.length;
+  if (hit.length) box.textContent = `이 시간에 '${hit[0].title}'${hit.length > 1 ? ` 외 ${hit.length - 1}개` : ''} 일정이 있어요. 그대로 넣을 수도 있어요.`;
+}
+for (const q of ['#ne-date', '#ne-time', '#ne-len']) { $(q).addEventListener('change', neConflict); $(q).addEventListener('input', neConflict); }
+const UNTIL_MAX = 366;
+function neRepeat() {
+  const on = !!$('#ne-repeat').value, date = $('#ne-date').value || state.today.date;
+  $('#ne-until-box').hidden = !on;
+  if (!on) return;
+  const [y, m, dd] = date.split('-').map(Number);
+  const def = new Date(Date.UTC(y, m - 1 + 3, dd)).toISOString().slice(0, 10);
+  $('#ne-until').min = date; $('#ne-until').max = addDays(date, UNTIL_MAX - 1);
+  if (!$('#ne-until').value || $('#ne-until').value < date || $('#ne-until').value > $('#ne-until').max) $('#ne-until').value = def;
+}
+$('#ne-repeat').addEventListener('change', neRepeat);
+$('#ne-date').addEventListener('change', neRepeat);
+let slotSeq = 0;
+async function loadSlots() {
+  const id = $('#ne-person').value, box = $('#ne-slots-box'), seq = ++slotSeq;
+  if (!id || !state.profile) { box.hidden = true; return; }
+  box.hidden = false; $('#ne-slots').replaceChildren(); $('#ne-slots-note').textContent = '함께 좋은 시간을 찾는 중이에요…';
+  try {
+    const r = await api(`/api/people/${id}/times`, { kind: neKind ?? 'first', durationMinutes: Number($('#ne-len').value) });
+    if (seq !== slotSeq) return;
+    const top = r.options.slice(0, 3);
+    if (!top.length) { $('#ne-slots-note').textContent = '10일 안에 빈 시간이 없어요. 아래에서 직접 골라 주세요.'; return; }
+    const use = (o, btn) => {
+      $('#ne-date').value = dateOf(o.start); $('#ne-time').value = timeOf(o.start); neConflict(); neRepeat();
+      $('#ne-slots').querySelectorAll('button').forEach(b => b.setAttribute('aria-checked', String(b === btn)));
+      $('#ne-slots-note').textContent = o.reason || '두 분 모두 무난한 시간이에요.';
+    };
+    const btns = top.map((o, i) => { const b = el('button', { type: 'button', class: 'slot-btn', role: 'radio', 'aria-checked': 'false', onclick: () => use(o, b) }, i === 0 ? '추천' : ' ', el('b', {}, KO.format(new Date(o.start))), KO_T.format(new Date(o.start))); return b; });
+    $('#ne-slots').replaceChildren(...btns);
+    use(top[0], btns[0]);
+  } catch (e) { if (seq === slotSeq) $('#ne-slots-note').textContent = e.message; }
+}
+$('#ne-person').addEventListener('change', loadSlots);
+$('#ne-len').addEventListener('change', loadSlots);
+$('#ne-close').addEventListener('click', () => closeSheet($('#new-event')));
+$('#new-event').addEventListener('close', () => { if (history.state?.sheet) history.back(); });
+$('#ne-form').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const st = $('#ne-status'), title = $('#ne-name').value.trim(), date = $('#ne-date').value, time = $('#ne-time').value;
+  st.className = 'status bad';
+  if (!title) { st.textContent = '무슨 일정인지 적어 주세요.'; $('#ne-name').focus(); return; }
+  if (!date || !time) { st.textContent = '날짜와 시작 시각을 넣어 주세요.'; return; }
+  const btn = ev.submitter ?? $('#ne-form button[type=submit]'); btn.disabled = true;
+  try {
+    const r = await api('/api/events', { title, start: `${date}T${time}:00+09:00`, durationMinutes: Number($('#ne-len').value), ...($('#ne-person').value ? { personId: $('#ne-person').value } : {}), ...(neKind ? { kind: neKind } : {}),
+      location: $('#ne-loc').value, memo: $('#ne-memo').value, ...($('#ne-repeat').value ? { repeat: { freq: $('#ne-repeat').value, until: $('#ne-until').value } } : {}) });
+    closeSheet($('#new-event'));
+    cal.sel = dateOf(r.event.start); cal.flash = r.event.id;
+    await refresh();
+    if (current !== 'cal') go('cal'); else await renderCal(false);
+    mascot.react('approved');
+    toast(r.count > 1 ? `${REPEAT_KO[r.event.repeat?.freq] ?? '반복'} ${r.count}번 넣었어요.${r.conflictCount ? ` 그중 ${r.conflictCount}번은 다른 일정과 겹쳐요.` : ''}` : r.conflicts.length ? `넣었어요. '${r.conflicts[0]}' 일정과 시간이 겹쳐요.` : `${when(r.event.start)}에 넣었어요.`);
+  } catch (err) { st.textContent = err.message; }
+  finally { btn.disabled = false; }
+});
+
+// ───── 마침이 빠른 버튼: 상황에 맞게 최대 세 개(규칙으로 고름) ─────
+function renderQuick() {
+  const now = Date.now(), today = state.today.date, hour = Number(timeOf(new Date(now).toISOString()).slice(0, 2));
+  const mine = state.events.filter(e => !e.allDay && e.busy !== false);
+  const todays = mine.filter(e => dateOf(e.start) === today);
+  const out = [];
+  if (state.pending.length) out.push(['승인 대기 보기', '승인 기다리는 제안 보여 줘']);
+  if (mine.some(e => Date.parse(e.start) > now && Date.parse(e.start) - now <= 3 * 3600e3)) out.push(['다음 미팅 준비', '다음 미팅 준비 알려 줘']);
+  if (todays.length && hour < 12) out.push(['오늘 브리핑', '오늘 브리핑']);
+  if (todays.some(e => Date.parse(e.end) <= now)) out.push(['오늘 미팅 정리', '오늘 미팅 정리해 줘']);
+  const who = state.people?.[state.people.length - 1];
+  if (who) out.push([`${who.name} 미팅 잡기`, `다음 주에 ${who.name}님이랑 미팅 잡아 줘`]);
+  out.push(['다음 주 미팅 잡기', '다음 주에 미팅 잡아 줘'], ['이번 주 일정 정리', '이번 주 일정 정리해 줘']);
+  $('#quick').replaceChildren(...out.slice(0, 3).map(([label, text]) => el('button', { type: 'button', class: 'chip', 'data-say': text }, label)));
+}
+// ───── 말로 입력하기: 브라우저의 음성 인식을 쓰고, 글자로 바꿔 입력칸에만 넣어요(자동으로 보내지 않음) ─────
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+if (SR) {
+  const mic = $('#mic'), note = $('#mic-note'); mic.hidden = false;
+  let rec = null, base = '';
+  const say2 = t => { note.hidden = !t; note.textContent = t ?? ''; };
+  const stop = () => { mic.setAttribute('aria-pressed', 'false'); rec = null; };
+  mic.addEventListener('click', () => {
+    if (rec) { rec.stop(); return; }
+    let told = false; try { told = localStorage.getItem('ttemachim:mic-told') === '1'; } catch {}
+    if (!told) { try { localStorage.setItem('ttemachim:mic-told', '1'); } catch {} say2('브라우저의 음성 인식을 써요. 브라우저에 따라 목소리가 브라우저 회사 서버로 보내져 글자로 바뀌고, 때마침에는 목소리가 저장되지 않아요. 한 번 더 누르면 시작해요.'); return; }
+    try {
+      rec = new SR(); rec.lang = 'ko-KR'; rec.interimResults = true; rec.continuous = false;
+      base = $('#input').value.trim();
+      rec.onresult = e => { const t = [...e.results].map(r => r[0].transcript).join(''); $('#input').value = [base, t.trim()].filter(Boolean).join(' ').slice(0, 2000); };
+      rec.onerror = e => { say2(e.error === 'not-allowed' || e.error === 'service-not-allowed' ? '마이크 권한이 꺼져 있어요. 브라우저 설정에서 이 사이트의 마이크를 허용해 주세요.' : e.error === 'no-speech' ? '말소리가 들리지 않았어요. 다시 눌러 주세요.' : '음성을 글자로 바꾸지 못했어요.'); };
+      rec.onend = () => { stop(); if ($('#input').value.trim()) $('#input').focus(); };
+      rec.start(); mic.setAttribute('aria-pressed', 'true'); say2('듣고 있어요. 다 말했으면 버튼을 다시 눌러 주세요.');
+      rec.addEventListener('end', () => { if (note.textContent.startsWith('듣고')) say2(null); });
+    } catch { stop(); say2('음성 입력을 시작하지 못했어요.'); }
+  });
+}
+// ───── 알림에서 바로 열기: /?event=<번호> 로 오거나, 열려 있는 창이 서비스 워커의 알림을 받으면 그 미팅 카드를 열어요 ─────
+function openFromUrl(u) {
+  const id = new URL(u, location.origin).searchParams.get('event');
+  if (!id || !/^[\w-]{1,80}$/.test(id)) return false;
+  history.replaceState(history.state, '', location.pathname + location.hash);
+  for (const q of SHEETS) if ($(q).open) $(q).close();
+  setTimeout(() => openMeeting(id), 50);
+  return true;
+}
+navigator.serviceWorker?.addEventListener('message', e => { if (e.data?.type === 'open' && typeof e.data.url === 'string') openFromUrl(e.data.url); });
+
+// ───── 일정 찾기 ─────
+let srSeq = 0, srTimer = null;
+async function runSearch() {
+  const q = $('#sr-q').value.trim(), seq = ++srSeq, list = $('#sr-list'), note = $('#sr-note');
+  if (!q) { list.replaceChildren(); note.textContent = '지난 1년부터 앞으로 1년까지 찾아요.'; return; }
+  try {
+    const { events } = await api(`/api/events/search?q=${encodeURIComponent(q)}`);
+    if (seq !== srSeq) return;
+    note.textContent = events.length ? `${events.length}개를 찾았어요.` : `'${q}'${iga(q) === '이' ? '으로' : '로'} 찾은 일정이 없어요.`;
+    const rows = []; let last = null;
+    for (const e of events) {
+      const d = dateOf(e.start);
+      if (d !== last) { rows.push(el('li', { class: 'sr-date' }, `${d.slice(0, 4)}년 ${KO.format(new Date(e.start))}`)); last = d; }
+      rows.push(el('li', { class: 'ev' }, el('button', { type: 'button', class: 'ev-btn', onclick: () => { closeSheet($('#search')); cal.sel = d; cal.flash = e.id; setTimeout(() => { if (current !== 'cal') go('cal'); else renderCal(true); }, 200); } },
+        el('span', { class: 'ev-time' }, e.allDay ? '종일' : timeOf(e.start)),
+        el('span', { class: 'ev-main' }, el('span', { class: 'ev-title' }, e.title), el('span', { class: 'ev-tip' }, [e.counterpart, e.location, e.source?.name].filter(Boolean).join(' · ') || ' ')),
+        el('span', { class: 'ev-end' }, chev()))));
+    }
+    list.replaceChildren(...rows);
+  } catch (err) { if (seq === srSeq) note.textContent = err.message; }
+}
+$('#cal-search-btn').addEventListener('click', () => { $('#sr-q').value = ''; runSearch(); $('#search').showModal(); history.pushState({ view: current, sheet: true }, '', location.href); $('#sr-q').focus(); });
+$('#sr-q').addEventListener('input', () => { clearTimeout(srTimer); srTimer = setTimeout(runSearch, 250); });
+$('#sr-close').addEventListener('click', () => closeSheet($('#search')));
+$('#search').addEventListener('close', () => { if (history.state?.sheet) history.back(); });
 
 document.addEventListener('click', e => { const g = e.target.closest('[data-go]'); if (g) go(g.dataset.go); const s = e.target.closest('[data-say]'); if (s) say(s.dataset.say); const c = e.target.closest('[data-card]'); if (c) goCard(c.dataset.card); });
+$('#settings-back').addEventListener('click', () => go('today'));
 $('#setup-later').addEventListener('click', () => { try { localStorage.setItem('ttemachim:setup-later', '1'); } catch {} $('#setup-card').hidden = true; });
 // 휴대폰에서 글을 쓰는 동안만 하단 바를 접어 키보드 위 공간을 넓혀요.
 $('#input').addEventListener('focus', () => { if (!finePointer()) document.body.classList.add('typing'); });
@@ -941,12 +1430,14 @@ refresh().then(async () => {
   later(() => renderPush());
   later(() => renderExport());
   later(() => renderKakao());
+  later(() => renderWeather());
   later(() => api('/api/calendars/sync-stale', {}).then(r => { if (r.synced) refresh(); }).catch(() => {}));
   if (await billingReturn()) return;
   let v = 'today'; try { v = localStorage.getItem('ttemachim:view') || v; } catch {}
   if (kakaoReturn()) v = 'settings';
   const h = location.hash.slice(1); if (VIEWS.includes(h)) v = h;
   startNav(v);
+  openFromUrl(location.href);
   // 그날 처음 볼 때 한 번 손 인사
   try { if (localStorage.getItem('ttemachim:greeted') !== state.today.date) { localStorage.setItem('ttemachim:greeted', state.today.date); setTimeout(() => mascot.react('greet'), 600); } } catch {}
 })
