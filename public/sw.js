@@ -22,7 +22,8 @@ self.addEventListener('notificationclick', e => {
   const url = new URL(e.notification.data?.url ?? '/', self.location.origin).href;
   e.waitUntil((async () => {
     const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-    for (const w of wins) if (new URL(w.url).origin === self.location.origin) { await w.focus(); return; }
+    // 이미 열린 창이 있으면 새로 열지 않고, 그 창에 '이 주소를 열어 달라'고 알립니다.
+    for (const w of wins) if (new URL(w.url).origin === self.location.origin) { w.postMessage({ type: 'open', url: new URL(url).pathname + new URL(url).search }); await w.focus(); return; }
     await self.clients.openWindow(url);
   })());
 });

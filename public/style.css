@@ -525,3 +525,31 @@ body.typing #view-chat#view-chat .mascot.lg { width: 56px; height: 56px }
 .tt-now::before { content: ""; position: absolute; left: -3px; top: -5px; width: 8px; height: 8px; border-radius: 50%; background: var(--mark) }
 .sr-date { padding: 14px 2px 4px; font-size: 13px; font-weight: 700; color: var(--muted); border-bottom: 0 !important }
 #search { min-height: 70dvh }
+
+/* 2단계: 준비 체크리스트, 미팅 후 메모, 만난 기록, 말로 입력 */
+.mt-box { display: flex; flex-direction: column; gap: 8px; padding: 14px; border-radius: 16px; background: var(--fill) }
+.mt-box[hidden], .block[hidden] { display: none }
+.mt-box h3 { margin: 0; font: 700 15px/1.3 var(--display) }
+.mt-box-head { display: flex; align-items: center; justify-content: space-between; gap: 8px }
+.mt-box textarea { background: var(--surface) }
+.todos { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column }
+.todos:empty { display: none }
+.todos li { display: flex; align-items: center; gap: 4px; min-height: 44px }
+.todos .check { flex: 1; min-height: 44px; align-items: center; cursor: pointer; min-width: 0 }
+.todos .check input { margin: 0; width: 22px; height: 22px }
+.todos .check span { overflow-wrap: anywhere }
+.todos li.done .check span { color: var(--faint); text-decoration: line-through }
+.todo-del { width: 44px; height: 44px; border: 0; background: none; color: var(--faint); cursor: pointer; flex: none; font-size: 14px }
+.todo-add { display: flex; gap: 8px }
+.todo-add[hidden] { display: none }
+.todo-add input { flex: 1; min-width: 0; height: 46px; padding: 0 14px; border-radius: 12px; border: 0; background: var(--surface); color: var(--fg); font: inherit }
+.todo-add .btn { flex: none }
+.p-h { margin: 10px 0 2px; font-weight: 700; font-size: 13px; color: var(--muted) }
+.p-hist .ev-btn { min-height: 56px; padding: 8px 2px }
+.mic { width: 50px; height: 50px; border: 0; border-radius: 999px; background: var(--surface); box-shadow: var(--shadow); color: var(--fg); cursor: pointer; display: grid; place-items: center; flex: none }
+.mic[hidden] { display: none }
+.mic[aria-pressed="true"] { background: var(--mark); color: #fff; animation: mic-pulse 1.4s ease-in-out infinite }
+.mic-note { margin: 0; padding: 0 4px }
+.mic-note[hidden] { display: none }
+@keyframes mic-pulse { 50% { box-shadow: 0 0 0 8px color-mix(in srgb, var(--mark) 22%, transparent) } }
+@media (prefers-reduced-motion: reduce) { .mic[aria-pressed="true"] { animation: none } }

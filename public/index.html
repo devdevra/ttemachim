@@ -40,6 +40,10 @@
         <div class="block-head"><h2>오늘 일정</h2><button type="button" class="link-btn small" data-go="cal">전체 일정</button></div>
         <ul class="events" id="events"></ul>
       </div>
+      <div class="block" id="after-ask" hidden>
+        <div class="block-head"><h2>방금 끝난 미팅</h2></div>
+        <ul class="events" id="after-list"></ul>
+      </div>
       <div class="card gold" id="pending-today" hidden>
         <div class="card-head"><p class="card-title">승인을 기다리는 일정</p><span class="tag gold" id="pending-count"></span></div>
         <button type="button" class="btn primary" data-go="chat">확인하러 가기</button>
@@ -117,13 +121,33 @@
         <div class="adv-row"><span class="adv-label">준비</span><p class="adv-body" id="mt-prep"></p></div>
         <div class="adv-row" id="mt-time-row" hidden><span class="adv-label">시간</span><p class="adv-body" id="mt-timing"></p></div>
       </div>
+      <section class="mt-box" id="mt-after-box" hidden>
+        <h3>어땠나요?</h3>
+        <form class="form" id="mt-after-form" novalidate>
+          <label for="mt-after" class="sr">미팅 후 메모</label>
+          <textarea id="mt-after" rows="3" maxlength="500" placeholder="결과나 다음에 할 일을 적어 두세요. 나만 봐요."></textarea>
+          <div class="row"><button type="submit" class="btn primary sm">저장</button><button type="button" class="btn sm" id="mt-after-skip">기록 안 함</button></div>
+          <p class="status" id="mt-after-status" role="status"></p>
+        </form>
+      </section>
+      <section class="mt-box" id="mt-todo-box">
+        <div class="mt-box-head"><h3>준비할 것 <span class="muted" id="mt-todo-count"></span></h3><button type="button" class="link-btn" id="mt-todo-suggest">마침이 추천 넣기</button></div>
+        <ul class="todos" id="mt-todos"></ul>
+        <form class="todo-add" id="mt-todo-form" novalidate>
+          <label for="mt-todo-input" class="sr">준비할 것 추가</label>
+          <input id="mt-todo-input" type="text" maxlength="60" autocomplete="off" placeholder="예: 명함 챙기기" enterkeyhint="done">
+          <button type="submit" class="btn sm">추가</button>
+        </form>
+        <p class="status" id="mt-todo-status" role="status"></p>
+      </section>
       <div class="note" id="mt-cta" hidden>생년월일을 넣으면 내 사주에 맞는 색과 대화 팁이 나와요. <button type="button" class="link-btn" data-go="saju">생일 넣기</button></div>
       <div class="mt-tarot"><button type="button" class="btn sm" id="mt-tarot-btn">미팅 전 타로 세 장 보기</button><div class="tarot-three" id="mt-tarot" hidden></div></div>
       <details class="why mt-edit" id="mt-edit"><summary id="mt-edit-sum">일정 바꾸기</summary>
         <p class="small muted" id="mt-edit-locked" hidden></p>
         <form class="form" id="mt-memo-form" novalidate hidden>
           <div class="field"><label for="mt-m-memo">메모</label><textarea id="mt-m-memo" rows="3" maxlength="500" placeholder="나만 보는 메모예요."></textarea></div>
-          <button type="submit" class="btn primary">메모 저장</button>
+          <div class="field"><label for="mt-m-remind">알림</label><select id="mt-m-remind"></select></div>
+          <button type="submit" class="btn primary">저장</button>
           <p class="status" id="mt-memo-status" role="status"></p>
         </form>
         <form class="form" id="mt-edit-form" novalidate>
@@ -135,6 +159,7 @@
           </div>
           <div class="field"><label for="mt-e-loc">장소</label><input id="mt-e-loc" type="text" maxlength="100" autocomplete="off"></div>
           <div class="field"><label for="mt-e-memo">메모</label><textarea id="mt-e-memo" rows="3" maxlength="500" placeholder="나만 보는 메모예요."></textarea></div>
+          <div class="field"><label for="mt-e-remind">알림</label><select id="mt-e-remind"></select></div>
           <fieldset class="scope" id="mt-e-scope" hidden><legend>반복 일정이에요. 어디까지 바꾸거나 지울까요?</legend>
             <label class="check"><input type="radio" name="mt-scope" value="one" checked> 이 일정만</label>
             <label class="check"><input type="radio" name="mt-scope" value="following"> 이 일정과 이후 모두</label>
@@ -189,14 +214,12 @@
         <p class="muted small chat-sub">내 일정 비서</p>
       </header>
       <div class="log" id="log" aria-live="polite"></div>
-      <div class="quick" id="quick">
-        <button type="button" class="chip" data-say="다음 주에 김 대표님이랑 미팅 잡아 줘">다음 주 미팅 잡기</button>
-        <button type="button" class="chip" data-say="오늘 브리핑">오늘 브리핑</button>
-        <button type="button" class="chip" data-say="이번 주 일정 정리해 줘">이번 주 일정 정리</button>
-      </div>
+      <div class="quick" id="quick"></div>
+      <p class="small muted mic-note" id="mic-note" role="status" hidden></p>
       <form class="composer" id="composer">
         <label for="input" class="sr">마침이에게 보낼 말</label>
         <input id="input" type="text" autocomplete="off" placeholder="마침이에게 말하기" maxlength="2000" enterkeyhint="send">
+        <button type="button" class="mic press" id="mic" aria-label="말로 입력하기" aria-pressed="false" hidden><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg></button>
         <button type="submit" class="send press" aria-label="보내기"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
       </form>
     </section>

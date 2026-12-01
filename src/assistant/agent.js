@@ -87,7 +87,7 @@ export function runTool(schedule, call, extra = {}) {
   const i = call.input ?? {};
   if (i.__invalidJson !== undefined) throw new TypeError('도구 입력이 올바른 JSON이 아닙니다.');
   switch (call.name) {
-    case 'list_events': return { events: schedule.listEvents(i.from, i.to).map(({ memo, ...e }) => e) }; // 메모는 개인 기록이라 모델에 넘기지 않습니다.
+    case 'list_events': return { events: schedule.listEvents(i.from, i.to).map(({ memo, todos, after, afterSkip, remind, ...e }) => e) }; // 메모·체크리스트·미팅 후 메모는 개인 기록이라 모델에 넘기지 않습니다.
     case 'get_day_pillars': { const p = fourPillars({ date: i.date }); return { date: i.date, year: p.year.ko, month: p.month.ko, day: p.day.ko, hanja: `${p.year.hanja} ${p.month.hanja} ${p.day.hanja}` }; }
     case 'get_meeting_advice': {
       const ev = i.eventId ? schedule.get(i.eventId) : (i.start && i.title ? { title: i.title, start: new Date(Date.parse(i.start)).toISOString(), kind: i.kind } : null);

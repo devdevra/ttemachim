@@ -90,3 +90,38 @@ test('반복 일정: 회차마다 일정을 만들고, 없는 날짜의 달은 �
   assert.equal(s.setMemo(ext.id, '명함').memo, '명함');
   assert.throws(() => s.update(ext.id, { title: 'x' }), /가져온 일정/);
 });
+
+test('2단계: 준비 체크리스트, 미팅 후 메모, 일정별 알림, 사람과 만난 기록', () => {
+  const s = createSchedule({ now: () => new Date('2027-01-10T00:00:00Z') });
+  const past = s.create({ title: '지난 미팅', start: '2027-01-05T10:00:00+09:00', durationMinutes: 60, personId: 'p1' }).event;
+  const next = s.create({ title: '다음 미팅', start: '2027-01-12T10:00:00+09:00', durationMinutes: 60, personId: 'p1', repeat: { freq: 'weekly', until: '2027-01-26' } }).event;
+  // 체크리스트: 준 목록 그대로, 번호는 서버가 채움
+  let e = s.setNotes(next.id, { todos: [{ text: ' 제안서 2부 ' }, { text: '명함', done: true }] });
+  assert.deepEqual(e.todos.map(t => [t.text, !!t.done]), [['제안서 2부', false], ['명함', true]]);
+  assert.ok(e.todos.every(t => /^td/.test(t.id)));
+  e = s.setNotes(next.id, { todos: [{ ...e.todos[0], done: true }] });
+  assert.equal(e.todos.length, 1); assert.equal(e.todos[0].done, true);
+  assert.throws(() => s.setNotes(next.id, { todos: Array.from({ length: 11 }, () => ({ text: 'x' })) }), /10개/);
+  assert.throws(() => s.setNotes(next.id, { todos: [{ text: '' }] }), /한 글자/);
+  assert.equal(s.setNotes(next.id, { todos: [] }).todos, undefined);
+  // 미팅 후 메모와 '기록 안 함'
+  assert.equal(s.setNotes(past.id, { after: '2차 미팅 잡기로 함' }).after, '2차 미팅 잡기로 함');
+  assert.equal(s.setNotes(past.id, { afterSkip: true }).afterSkip, true);
+  assert.equal(s.setNotes(past.id, { memo: '준비 메모' }).after, '2차 미팅 잡기로 함'); // 준 것만 바뀜
+  // 일정별 알림: 이 일정만 / 이후 모두 / 설정 따름으로 되돌리기
+  assert.equal(s.setNotes(next.id, { remind: 120 }).remind, 120);
+  const series = () => s.snapshot().events.filter(x => x.seriesId === next.seriesId).sort((a, b) => a.start.localeCompare(b.start));
+  assert.deepEqual(series().map(x => x.remind), [120, undefined, undefined]);
+  s.setNotes(series()[1].id, { remind: 0, scope: 'following' });
+  assert.deepEqual(series().map(x => x.remind), [120, 0, 0]);
+  assert.equal(s.setNotes(next.id, { remind: null }).remind, undefined);
+  assert.throws(() => s.setNotes(next.id, { remind: 45 }), /알림/);
+  // 사람과 만난 기록
+  const h = s.personHistory('p1');
+  assert.deepEqual(h.upcoming.map(x => x.title), ['다음 미팅']);
+  assert.deepEqual(h.past.map(x => [x.title, x.after]), [['지난 미팅', '2차 미팅 잡기로 함']]);
+  assert.deepEqual(s.personHistory('nobody'), { upcoming: [], past: [] });
+  // 지웠다 되살려도 기록이 남음
+  const gone = s.remove(past.id); const back = s.restore(gone);
+  assert.equal(back.after, '2차 미팅 잡기로 함'); assert.equal(back.afterSkip, true);
+});

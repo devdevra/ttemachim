@@ -545,10 +545,11 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
           const [code, obj] = await calCall(() => cm[2] === 'sync' ? calendars.sync(ctx, cm[1]) : calendars.remove(ctx, cm[1]));
           return send(code, obj);
         }
-        const pm = /^\/api\/people\/([\w-]+)(?:\/(delete|times))?$/.exec(url.pathname);
+        const pm = /^\/api\/people\/([\w-]+)(?:\/(delete|times|history))?$/.exec(url.pathname);
         if (pm) {
           const person = personOf(ctx, pm[1]);
           if (!person) return send(404, { error: '등록된 사람을 찾을 수 없어요.' });
+          if (pm[2] === 'history' && req.method === 'GET') return send(200, ctx.schedule.personHistory(person.id));
           const birth = birthOf(ctx.profile);
           if (!pm[2] && req.method === 'GET') return birth ? send(200, compatCard(birth, person)) : send(400, { error: '내 생년월일을 먼저 넣어 주세요.' });
           if (pm[2] === 'delete' && req.method === 'POST') {
@@ -584,15 +585,22 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
           await ctx.persist();
           return send(200, { event, count: (removed ?? [one]).length });
         }
-        const ev = /^\/api\/events\/([\w-]+)\/(advice|meta|tarot|update|delete|memo)$/.exec(url.pathname);
+        const ev = /^\/api\/events\/([\w-]+)\/(advice|meta|tarot|update|delete|memo|notes|detail)$/.exec(url.pathname);
         if (ev) {
           const event = ctx.schedule.get(ev[1]);
           if (!event) return send(404, { error: '일정을 찾을 수 없어요.' });
+          if (ev[2] === 'detail' && req.method === 'GET') return send(200, { event });
           if (ev[2] === 'tarot' && req.method === 'GET') return send(200, meetingTarot(ctx.uid, event));
           if (ev[2] === 'advice' && req.method === 'GET') return send(200, meetingAdvice(birthOf(ctx.profile), event, birthOf(ctx.profile) ? personOf(ctx, event.personId) : null));
           if (ev[2] === 'meta' && req.method === 'POST') {
             try { const e = ctx.schedule.setMeta(ev[1], { kind: body.kind, dress: body.dress, personId: body.personId }, { kinds: KINDS, dresses: DRESSES, people: ctx.people.map(p => p.id) }); await ctx.persist(); return send(200, meetingAdvice(birthOf(ctx.profile), e, birthOf(ctx.profile) ? personOf(ctx, e.personId) : null)); }
             catch (err) { return send(400, { error: '자리 성격이나 격식 값이 올바르지 않아요.' }); }
+          }
+          if (ev[2] === 'notes' && req.method === 'POST') {
+            try {
+              const pick = {}; for (const k of ['memo', 'todos', 'after', 'afterSkip', 'remind']) if (k in body) pick[k] = body[k];
+              const e = ctx.schedule.setNotes(ev[1], { ...pick, scope: body.scope === 'following' ? 'following' : 'one' }); await ctx.persist(); return send(200, { event: e });
+            } catch (err) { return send(400, { error: err instanceof TypeError ? err.message : '저장하지 못했어요.' }); }
           }
           if (ev[2] === 'memo' && req.method === 'POST') {
             try { const e = ctx.schedule.setMemo(ev[1], body.memo); await ctx.persist(); return send(200, { event: e }); }

@@ -4,6 +4,8 @@ const newId = p => `${p}_${Date.now().toString(36)}_${(++seq).toString(36)}`;
 
 export const REPEATS = ['daily', 'weekly', 'biweekly', 'monthly'];
 export const MAX_OCCURRENCES = 120;
+export const MAX_TODOS = 10;
+export const REMINDS = [0, 10, 30, 60, 120];
 const KST = 9 * 3600e3, DAY = 864e5;
 const text = (v, max, what) => {
   const t = String(v ?? '').trim();
@@ -149,12 +151,46 @@ export function createSchedule({ events = [], proposals = [], now = () => new Da
       return structuredClone(e);
     },
     /** 메모만 남기기. 가져온 일정에도 됩니다(메모는 때마침 안에만 있음). */
-    setMemo(id, memo) {
+    setMemo(id, memo) { return this.setNotes(id, { memo }); },
+    /**
+     * 개인 기록: 메모, 준비 체크리스트, 미팅 후 메모, 일정별 알림. 준 것만 바꿉니다. 가져온 일정에도 됩니다.
+     * remind: null(설정 따름) | 0(없음) | 10 | 30 | 60 | 120. scope 'following'이면 같은 묶음의 뒤 회차 알림도 맞춥니다.
+     */
+    setNotes(id, { memo, todos, after, afterSkip, remind, scope = 'one' } = {}) {
       const e = state.events.find(x => x.id === id);
       if (!e) throw new RangeError('일정을 찾을 수 없습니다.');
-      const note = text(memo, 500, '메모');
-      if (note) e.memo = note; else delete e.memo;
+      const put = (k, v) => { if (v === undefined) return; if (v === null || v === '' || v === false || (Array.isArray(v) && !v.length)) delete e[k]; else e[k] = v; };
+      let list;
+      if (todos !== undefined) {
+        if (!Array.isArray(todos) || todos.length > MAX_TODOS) throw new TypeError(`준비할 것은 ${MAX_TODOS}개까지 넣을 수 있어요.`);
+        const seen = new Set();
+        list = todos.map(t => {
+          const tx = text(t?.text, 60, '체크리스트');
+          if (!tx) throw new TypeError('준비할 것을 한 글자 이상 적어 주세요.');
+          let tid = typeof t?.id === 'string' && /^[\w-]{1,24}$/.test(t.id) && !seen.has(t.id) ? t.id : newId('td');
+          seen.add(tid);
+          return { id: tid, text: tx, ...(t?.done === true ? { done: true } : {}) };
+        });
+      }
+      let rm;
+      if (remind !== undefined) { rm = remind === null ? null : Number(remind); if (rm !== null && !REMINDS.includes(rm)) throw new TypeError('알림 시각이 올바르지 않습니다.'); }
+      const m = memo === undefined ? undefined : text(memo, 500, '메모');
+      const a = after === undefined ? undefined : text(after, 500, '미팅 후 메모');
+      put('memo', m); put('todos', list); put('after', a);
+      if (afterSkip !== undefined) put('afterSkip', afterSkip === true);
+      if (rm !== undefined) {
+        const targets = scope === 'following' && e.seriesId ? state.events.filter(x => x.seriesId === e.seriesId && x.start >= e.start) : [e];
+        for (const x of targets) { if (rm === null) delete x.remind; else x.remind = rm; }
+      }
       return structuredClone(e);
+    },
+    /** 한 사람과 만난 기록: 다가오는 미팅 하나와 지난 미팅 몇 개(직접 연결한 일정만) */
+    personHistory(personId, { at = now().toISOString(), past = 5 } = {}) {
+      const mine = state.events.filter(e => e.personId === personId && !e.allDay);
+      const up = mine.filter(e => e.end >= at).sort((x, y) => x.start.localeCompare(y.start)).slice(0, 1);
+      const done = mine.filter(e => e.end < at).sort((x, y) => y.start.localeCompare(x.start)).slice(0, past);
+      const slim = e => ({ id: e.id, title: e.title, start: e.start, end: e.end, ...(e.after ? { after: e.after } : {}) });
+      return { upcoming: up.map(slim), past: done.map(slim) };
     },
     /** 사용자가 화면에서 직접 지움. 이 일정에 걸린 옮기기·취소 제안도 닫음 */
     remove(id, scope = 'one') {
@@ -168,7 +204,7 @@ export function createSchedule({ events = [], proposals = [], now = () => new Da
     /** 방금 지운 일정 되살리기(서버가 지울 때 저장한 것만 넘김) */
     restore(e) {
       if (state.events.some(x => x.id === e.id)) return structuredClone(state.events.find(x => x.id === e.id));
-      const keep = ['id', 'title', 'start', 'end', 'counterpart', 'personId', 'kind', 'dress', 'fromProposal', 'createdBy', 'updatedAt', 'location', 'memo', 'seriesId', 'repeat'];
+      const keep = ['id', 'title', 'start', 'end', 'counterpart', 'personId', 'kind', 'dress', 'fromProposal', 'createdBy', 'updatedAt', 'location', 'memo', 'seriesId', 'repeat', 'todos', 'after', 'afterSkip', 'remind'];
       const ev = Object.fromEntries(keep.filter(k => e[k] !== undefined).map(k => [k, e[k]]));
       state.events.push(ev);
       return structuredClone(ev);
@@ -208,7 +244,7 @@ export function createSchedule({ events = [], proposals = [], now = () => new Da
       state.events = state.events.filter(e => e.source?.feed !== feedId);
       for (const x of events) {
         const old = keep.get(x.extId);
-        state.events.push({ id: old?.id ?? newId('ext'), title: x.title, start: x.start, end: x.end, extId: x.extId, allDay: !!x.allDay, busy: x.busy !== false, source: { feed: feedId, name: sourceName }, ...(x.location ? { location: String(x.location).slice(0, 100) } : {}), ...(old?.memo ? { memo: old.memo } : {}),
+        state.events.push({ id: old?.id ?? newId('ext'), title: x.title, start: x.start, end: x.end, extId: x.extId, allDay: !!x.allDay, busy: x.busy !== false, source: { feed: feedId, name: sourceName }, ...(x.location ? { location: String(x.location).slice(0, 100) } : {}), ...(old?.memo ? { memo: old.memo } : {}), ...(old?.todos ? { todos: old.todos } : {}), ...(old?.after ? { after: old.after } : {}), ...(old?.afterSkip ? { afterSkip: true } : {}), ...(old?.remind !== undefined ? { remind: old.remind } : {}),
           ...(old?.kind ? { kind: old.kind } : {}), ...(old?.dress ? { dress: old.dress } : {}), ...(old?.personId ? { personId: old.personId } : {}) });
       }
       return events.length;
