@@ -200,6 +200,12 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
     try { return [200, await fn()]; }
     catch (e) { if (e instanceof PushError) return [e.status, { error: e.message }]; console.error('[push]', e?.name ?? '', e?.message ?? ''); return [500, { error: '알림을 처리하지 못했어요.' }]; }
   };
+  /** 처음 쓰는 사람 안내의 세 단계가 끝났는지(새 저장 키 없음) */
+  const setupOf = async ctx => ({
+    birth: !!birthOf(ctx.profile),
+    calendar: ((await users.read(ctx.uid, 'calendars'))?.feeds?.length ?? 0) > 0,
+    push: ((await users.read(ctx.uid, 'push'))?.subs?.length ?? 0) > 0
+  });
   const stateOf = (ctx, account) => {
     const t = today();
     const birth = birthOf(ctx.profile);
@@ -243,7 +249,7 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
     'POST /api/calendars': (ctx, body) => calCall(() => calendars.addUrl(ctx, { url: body.url, consent: body.consent })),
     'POST /api/calendars/file': (ctx, body) => calCall(() => calendars.addFile(ctx, { text: body.text, name: body.name, consent: body.consent })),
     'POST /api/calendars/sync-stale': ctx => calCall(() => calendars.syncStale(ctx)),
-    'GET /api/state': async ctx => [200, stateOf(ctx, await users.get(ctx.uid))],
+    'GET /api/state': async ctx => [200, { ...stateOf(ctx, await users.get(ctx.uid)), setup: await setupOf(ctx) }],
     'POST /api/chat': async (ctx, body) => {
       const text = typeof body.text === 'string' ? body.text.trim() : '';
       if (!text || text.length > 2000) return [400, { error: '보낼 말을 2,000자 안으로 적어 주세요.' }];

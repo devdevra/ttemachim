@@ -32,6 +32,12 @@
           <p class="muted" id="today-element"></p>
         </div>
       </div>
+      <div class="card setup" id="setup-card" hidden>
+        <div class="card-head"><p class="card-title">시작하기</p><span class="muted small" id="setup-count"></span></div>
+        <p class="muted small">세 가지만 해 두면 마침이가 내 하루에 맞춰 알려 드려요. 언제든 나중에 해도 돼요.</p>
+        <ol class="setup-list" id="setup-list"></ol>
+        <button type="button" class="link-btn small" id="setup-later">나중에 할게요</button>
+      </div>
       <div class="card color-card" id="color-card" hidden>
         <div class="color-head"><span class="swatch" id="color-swatch" aria-hidden="true"></span><p class="card-title" id="color-title"></p></div>
         <p class="small" id="color-tip"></p>
@@ -48,11 +54,6 @@
         <button type="button" class="tarot-card back" id="tarot-flip" aria-label="카드 뒤집기"><span>눌러서 뒤집기</span></button>
         <div class="tarot-face" id="tarot-face" hidden></div>
         <p class="muted small" id="tarot-note" hidden></p>
-      </div>
-      <div class="card" id="profile-cta" hidden>
-        <p class="card-title">내 생일을 넣으면 나만의 오늘을 알려 드려요</p>
-        <p class="muted small">생년월일만 있으면 돼요. 30초면 끝나요.</p>
-        <button type="button" class="btn primary" data-go="saju">생일 넣기</button>
       </div>
       <div class="card" id="pending-today" hidden>
         <p class="card-title">승인을 기다리는 일정</p>
@@ -98,6 +99,7 @@
       <div class="quick" id="quick">
         <button type="button" class="chip" data-say="다음 주에 김 대표님이랑 미팅 잡아 줘">다음 주 미팅 잡기</button>
         <button type="button" class="chip" data-say="오늘 브리핑">오늘 브리핑</button>
+        <button type="button" class="chip" data-say="이번 주 일정 정리해 줘">이번 주 일정 정리</button>
       </div>
       <form class="composer" id="composer">
         <label for="input" class="sr">마침이에게 보낼 말</label>

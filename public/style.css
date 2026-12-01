@@ -309,3 +309,16 @@ body.chatting .tabs { display: none }
 .export-row { flex-wrap: nowrap }
 .export-url { flex: 1; min-width: 0; min-height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--soft); color: var(--fg); padding: 0 10px; font: 13px/1.2 ui-monospace, monospace }
 a.btn { text-decoration: none; display: inline-flex; align-items: center; color: var(--fg) }
+/* 처음 쓰는 사람 안내 */
+.setup-list { list-style: none; margin: 4px 0 8px; padding: 0; display: grid; gap: 8px }
+.setup-step { width: 100%; display: flex; gap: 12px; align-items: center; text-align: left; min-height: 56px; padding: 10px 12px; border: 1.5px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--fg); font: inherit; cursor: pointer }
+.setup-step:hover { border-color: var(--accent) }
+.setup-mark { flex: none; width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--line); display: grid; place-items: center; font-weight: 700; font-size: 14px }
+.setup-step.done { opacity: .7 }
+.setup-step.done .setup-mark { background: var(--ok); border-color: var(--ok); color: var(--on-accent) }
+.setup-step.done b { text-decoration: line-through }
+.setup-text { display: grid; gap: 2px }
+#setup-later { margin-top: 2px }
+.card.flash { animation: flash 1.6s ease-out }
+@keyframes flash { 0%, 30% { box-shadow: 0 0 0 3px var(--accent) } 100% { box-shadow: 0 0 0 0 transparent } }
+@media (prefers-reduced-motion: reduce) { .card.flash { animation: none; outline: 3px solid var(--accent) } }

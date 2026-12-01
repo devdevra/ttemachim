@@ -28,7 +28,7 @@ function go(view) {
   for (const v of ['today', 'chat', 'saju', 'settings']) $(`#view-${v}`).hidden = v !== view;
   document.querySelectorAll('.tabs button').forEach(b => { if (b.dataset.go === view) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   document.body.classList.toggle('chatting', view === 'chat');
-  if (view === 'chat') { renderPendingInLog(); $('#input').focus({ preventScroll: true }); scrollLog(); }
+  if (view === 'chat') { chatIntro(); renderPendingInLog(); $('#input').focus({ preventScroll: true }); scrollLog(); }
   if (view === 'saju') renderSaju();
   mascot.show(view === 'chat' ? 'chat' : 'hero');
   try { localStorage.setItem('ttemachim:view', view); } catch {}
@@ -41,7 +41,8 @@ function renderToday() {
   $('#today-element').textContent = `${t.hanja}\n오늘의 색 ${t.elementKo}(${COLOR_KO[t.element]})`;
   // 나만의 오늘의 결(생년월일이 있으면). 없으면 공통 일진만 보여 주고 생일 넣기 카드를 띄웁니다.
   const me = state.personal;
-  $('#profile-cta').hidden = !!me; $('#color-card').hidden = !me;
+  $('#color-card').hidden = !me;
+  renderSetup();
   $('#today-headline').hidden = !me; $('#today-sub').hidden = !me?.sub;
   if (me) {
     $('#today-headline').textContent = me.headline;
@@ -62,7 +63,7 @@ function renderToday() {
   // 마침이: 오늘의 결이 기본 표정, 넥타이는 오늘의 색(생일이 없으면 오늘 일진의 오행)
   mascot.setBase(me?.mood ?? 'calm', me?.color.element ?? t.element);
   const ev = $('#events'); ev.replaceChildren();
-  if (!state.events.length) ev.append(el('li', { class: 'ev-empty' }, el('span', { class: 'muted' }, '앞으로 2주 동안 일정이 없어요. '), el('button', { type: 'button', class: 'link-btn', 'data-go': 'settings' }, '내 캘린더 가져오기')));
+  if (!state.events.length) ev.append(el('li', { class: 'ev-empty' }, el('span', { class: 'muted' }, '앞으로 2주 동안 일정이 없어요. '), el('button', { type: 'button', class: 'link-btn', 'data-card': 'cal-card' }, '내 캘린더 가져오기')));
   for (const e of state.events) {
     // 하루 종일·'한가함' 일정은 미팅 카드 없이 한 줄로만
     if (e.allDay || e.busy === false) {
@@ -83,6 +84,40 @@ function renderToday() {
   $('#pending-today').hidden = !n; $('#pending-count').textContent = `${n}건이 승인을 기다려요.`;
   $('#badge').hidden = !n; $('#badge').textContent = String(n);
   $('#provider-chip').textContent = state.provider.kind === 'demo' ? '체험 모드' : 'Claude Haiku';
+}
+
+// 처음 쓰는 사람 안내: 오늘 탭 '시작하기' 세 단계. 권한 창은 여기서 띄우지 않고 해당 카드로 데려가기만 해요.
+const SETUP_STEPS = [
+  { key: 'birth', title: '생일 넣기', why: '나만의 오늘의 색과 미팅 조언이 생겨요.', go: 'saju' },
+  { key: 'calendar', title: '내 캘린더 가져오기', why: '원래 쓰던 일정에도 조언을 붙이고 겹치는 시간을 피해요.', card: 'cal-card' },
+  { key: 'push', title: '휴대폰 알림 켜기', why: '아침 브리핑과 미팅 전 한 줄을 알림으로 받아요.', card: 'push-card' }
+];
+function renderSetup() {
+  const s = state.setup ?? { birth: !!state.personal, calendar: false, push: false };
+  const done = SETUP_STEPS.filter(x => s[x.key]).length;
+  let later = false; try { later = localStorage.getItem('ttemachim:setup-later') === '1'; } catch {}
+  $('#setup-card').hidden = done === SETUP_STEPS.length || later;
+  $('#setup-count').textContent = `${done}/${SETUP_STEPS.length}`;
+  $('#setup-list').replaceChildren(...SETUP_STEPS.map(x => {
+    const ok = !!s[x.key];
+    const attrs = { type: 'button', class: `setup-step${ok ? ' done' : ''}`, ...(x.go ? { 'data-go': x.go } : { 'data-card': x.card }) };
+    if (ok) attrs['aria-label'] = `${x.title}, 끝났어요`;
+    return el('li', {}, el('button', attrs,
+      el('span', { class: 'setup-mark', 'aria-hidden': 'true' }, ok ? '✓' : ''),
+      el('span', { class: 'setup-text' }, el('b', {}, x.title), el('span', { class: 'small muted' }, x.why))));
+  }));
+}
+/** 연동 탭의 카드로 바로 가서 잠깐 강조 */
+function goCard(id) {
+  go('settings');
+  const c = document.getElementById(id); if (!c) return;
+  if (id === 'cal-card') $('#cal-add').open = true;
+  requestAnimationFrame(() => { c.scrollIntoView({ behavior: 'smooth', block: 'start' }); c.classList.remove('flash'); void c.offsetWidth; c.classList.add('flash'); });
+}
+/** 대화가 비어 있으면 마침이가 먼저 할 수 있는 일을 말해요 */
+function chatIntro() {
+  if ($('#log').children.length) return;
+  bubble('bot intro', '안녕하세요, 마침이예요. 미팅 시간을 잡아 드리고, 그 자리에 맞는 옷차림과 태도를 알려 드려요. 제가 고른 시간 후보를 보시고 승인하셔야 캘린더에 들어가요. 아래 버튼으로 시작해 보세요.');
 }
 
 function scrollLog() { const l = $('#log'); l.scrollTop = l.scrollHeight; }
@@ -808,7 +843,8 @@ $('#mt-person').addEventListener('change', async () => {
 });
 $('#meeting').addEventListener('click', e => { if (e.target.closest('[data-go]')) $('#meeting').close(); });
 
-document.addEventListener('click', e => { const g = e.target.closest('[data-go]'); if (g) go(g.dataset.go); const s = e.target.closest('[data-say]'); if (s) say(s.dataset.say); });
+document.addEventListener('click', e => { const g = e.target.closest('[data-go]'); if (g) go(g.dataset.go); const s = e.target.closest('[data-say]'); if (s) say(s.dataset.say); const c = e.target.closest('[data-card]'); if (c) goCard(c.dataset.card); });
+$('#setup-later').addEventListener('click', () => { try { localStorage.setItem('ttemachim:setup-later', '1'); } catch {} $('#setup-card').hidden = true; });
 $('#composer').addEventListener('submit', e => { e.preventDefault(); say($('#input').value); });
 refresh().then(async () => {
   later(() => mascot.upgrade());
