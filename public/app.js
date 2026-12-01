@@ -157,11 +157,31 @@ const svg = (d, cls) => { const n = document.createElementNS('http://www.w3.org/
 const chev = () => svg('M9 6l6 6-6 6', 'chev');
 // 다음 일정 카드: 남은 시간은 30초마다 다시 세고, 글자가 바뀔 때만 살짝 굴러요.
 let nextTimer = null;
+// 스토리 한 문장(GET /api/story). 장면이 가리키는 일정이 있으면 다음 일정 카드에 싣고, 없으면 따로 한 장.
+let story = null;
+async function renderStory() {
+  try { story = await api('/api/story'); } catch { story = null; }
+  renderNext();
+}
+function renderStoryCard(line) {
+  $('#story-card').hidden = !line;
+  if (!line) return;
+  $('#story-eyebrow').textContent = line.eyebrow;
+  $('#story-line').textContent = line.text;
+  const b = $('#story-act'), a = line.action;
+  b.hidden = !a || !['birth', 'add'].includes(a.kind);
+  if (!b.hidden) { b.textContent = a.label; b.onclick = () => (a.kind === 'birth' ? go('saju') : openNewEvent(state.today.date)); }
+}
 function renderNext() {
   const now = Date.now();
-  const e = state.events.find(x => !x.allDay && x.busy !== false && Date.parse(x.end) > now);
+  const line = story?.line ?? null;
+  const focus = line?.eventId ? state.events.find(x => x.id === line.eventId) : null;
+  const e = focus ?? state.events.find(x => !x.allDay && x.busy !== false && Date.parse(x.end) > now);
   const card = $('#next-card');
   card.hidden = !e; clearInterval(nextTimer);
+  $('#next-story').hidden = !focus;
+  if (focus) { $('#next-eyebrow').textContent = line.eyebrow; $('#next-line').textContent = line.short ?? line.text; $('#next-act').textContent = line.action ? `${line.action.label} ›` : ''; }
+  renderStoryCard(line && !focus ? line : null);
   if (!e) return;
   card.onclick = () => openMeeting(e.id);
   const day = dateOf(e.start), today = state.today.date;
@@ -799,7 +819,7 @@ $('#compat-form').addEventListener('submit', async e => {
 });
 
 $('#mcp-copy').addEventListener('click', () => copy(state.mcp.url, $('#mcp-status'), '주소를 복사했어요.'));
-async function refresh() { state = await api('/api/state'); calCache.clear(); renderToday(); renderMcp(); renderBriefing(); if (current === 'cal') renderCal(false); }
+async function refresh() { state = await api('/api/state'); calCache.clear(); renderToday(); renderMcp(); renderBriefing(); renderStory(); if (current === 'cal') renderCal(false); }
 
 // 타로
 const tarotFace = c => el('div', { class: `tarot-card face${c.reversed ? ' rev' : ''}` },
@@ -1035,6 +1055,7 @@ function fillMeeting(c) {
   $('#mt-img').src = c.outfit.accent ? `/assets/moods/machimi-${c.mood}-${c.outfit.accent.element}.webp` : '/assets/machimi.webp';
   pickRow($('#mt-kind'), KIND_KO, c.kind, 'kind');
   pickRow($('#mt-dress'), DRESS_KO, c.dress, 'dress');
+  paintPin();
   $('#mt-swatch').hidden = !c.outfit.accent; if (c.outfit.accent) $('#mt-swatch').style.background = c.outfit.accent.hex;
   $('#mt-outfit').textContent = c.outfit.line;
   $('#mt-att-row').hidden = !c.attitude; $('#mt-attitude').textContent = c.attitude ?? '';
@@ -1060,6 +1081,19 @@ function fillMeeting(c) {
     ].filter(Boolean).map(x => el('li', {}, x)));
   }
 }
+// 오늘의 자리 고정: 하루에 하나. 다른 일정을 고정하면 앞의 고정은 풀려요.
+function paintPin() {
+  const e = evById(openId), b = $('#mt-pin');
+  b.hidden = !e || e.allDay || e.busy === false || Date.parse(e.end ?? e.start) <= Date.now();
+  if (b.hidden) return;
+  b.setAttribute('aria-pressed', String(!!e.pinned));
+  b.textContent = e.pinned ? '★ 오늘의 자리로 고정함 · 풀기' : '☆ 이 일정을 그날의 자리로 고정';
+}
+$('#mt-pin').addEventListener('click', async () => {
+  const e = evById(openId); if (!e) return;
+  try { await api(`/api/events/${encodeURIComponent(openId)}/meta`, { pinned: !e.pinned }); await refresh(); paintPin(); toast(e.pinned ? '고정을 풀었어요.' : '그날의 자리로 고정했어요.'); }
+  catch (err) { alertBubble(err.message); }
+});
 $('#mt-close').addEventListener('click', () => closeSheet($('#meeting')));
 // 시트가 닫히면(닫기 버튼, Esc, 휴대폰 뒤로 가기 모두) 시트용 기록 한 칸을 걷어 내요.
 $('#meeting').addEventListener('close', () => { if (history.state?.sheet) history.back(); });
@@ -1424,6 +1458,8 @@ $('#setup-later').addEventListener('click', () => { try { localStorage.setItem('
 $('#input').addEventListener('focus', () => { if (!finePointer()) document.body.classList.add('typing'); });
 $('#input').addEventListener('blur', () => document.body.classList.remove('typing'));
 $('#composer').addEventListener('submit', e => { e.preventDefault(); say($('#input').value); });
+// 앱으로 돌아오면 장면(미팅 전·후·저녁)이 바뀌었을 수 있어 한 문장만 다시 받아요.
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && state) renderStory(); });
 refresh().then(async () => {
   later(() => mascot.upgrade());
   // 연결한 캘린더가 1시간 넘게 지났으면 뒤에서 다시 가져와요.

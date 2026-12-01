@@ -120,16 +120,23 @@ export function buildStorySnapshot({ birth = null, events = [], personFor = () =
     .filter(e => e?.start && !e.allDay && e.busy !== false && kstParts(e.start).date === tomorrow)
     .sort((a, b) => startMs(a) - startMs(b))[0];
 
+  // 장면이 가리키는 일정(미팅 전·중·후, 아침이면 오늘의 자리)
+  let focus = null;
+  const fe = scene.eventId ? events.find(e => e.id === scene.eventId) : scene.scene === 'morning' ? primaryPick?.event : null;
+  if (fe) focus = fe === primaryPick?.event && primary ? primary : { eventId: fe.id ?? null, title: fe.title, start: fe.start, time: kstParts(fe.start).time, advice: meetingAdvice(birth, fe, birth ? personFor(fe) : null), todos: todoCount(fe) };
+  if (focus) focus = { ...focus, end: fe.end ?? null, counterpart: fe.counterpart ?? null };
+
   const missing = [];
   if (!birth) missing.push('birth');
   if (primaryPick && !primaryPick.event.personId && primaryPick.event.counterpart) missing.push('personBirth');
   if (!setup.calendar) missing.push('calendar');
   if (weatherEnabled && !weather) missing.push('weather');
 
-  return {
+  const snap = {
     meta: { date, now: nowIso, scene: scene.scene, sceneReason: scene.reason, sceneEventId: scene.eventId },
     today: birth ? personalToday(birth, date) : null,
     primary,
+    focus,
     day: {
       events: dayEvents,
       free: brief.free ?? [], freeTip: brief.freeTip ?? null, alerts: brief.alerts ?? [],
@@ -140,4 +147,51 @@ export function buildStorySnapshot({ birth = null, events = [], personFor = () =
     missing,
     prefs: { sajuVoice: ['more', 'some', 'work'].includes(prefs.sajuVoice) ? prefs.sajuVoice : 'some' }
   };
+  snap.line = storyLine(snap);
+  return snap;
+}
+
+// 일정 없는 날 한 가지: 오늘의 결(십신 묶음)마다. 아침 브리핑의 빈 시간 팁과 같은 말.
+const EMPTY_TIP = {
+  협력: '동료와 짧게 맞춰 보기 좋아요.', 경쟁: '동료와 짧게 맞춰 보기 좋아요.',
+  표현: '아이디어를 적어 두기 좋아요.', 돌파: '아이디어를 적어 두기 좋아요.',
+  기회: '미뤄 둔 정산을 끝내기 좋아요.', 실속: '미뤄 둔 정산을 끝내기 좋아요.',
+  압박: '급한 요청에 대비해 여유를 남겨 두세요.', 신뢰: '급한 요청에 대비해 여유를 남겨 두세요.',
+  준비: '자료 정리에 쓰기 좋아요.', 배움: '자료 정리에 쓰기 좋아요.'
+};
+
+/**
+ * 오늘 탭 맨 위 한 문장. 틀: "[오늘의 결]이라, [시각·자리]에서는 [행동 하나]"
+ * 사주는 이유, 일정은 무대, 행동은 하나만. 규칙과 문장 틀만 씁니다.
+ * @returns {{ scene, eyebrow, text, short?, eventId, mood, action: null | { kind: 'open'|'after'|'birth'|'add', label } }}
+ */
+export function storyLine(snap) {
+  const { scene } = snap.meta;
+  const t = snap.today, f = snap.focus;
+  const lead = t ? `${t.theme}의 날이라, ` : '';
+  const out = (eyebrow, text, extra = {}) => ({ scene, eyebrow, text, eventId: null, mood: t?.mood ?? 'calm', action: null, ...extra });
+  const place = x => `${x.time} ${x.title}`;
+  const left = x => (x.todos.total > x.todos.done ? ` 준비할 것이 ${x.todos.total - x.todos.done}개 남았어요.` : '');
+  const advise = x => (x.advice.attitude ? `${lead}${place(x)}에서는 ${x.advice.attitude}` : `${place(x)} 전에 ${x.advice.prep}`);
+  // 일정 카드 안에 실을 때: 시각·제목이 카드에 이미 있으니 뺀 문장
+  const adviseShort = x => (x.advice.attitude ? `${lead}${x.advice.attitude}` : x.advice.prep);
+
+  if (scene === 'pre_meeting' && f) return out('곧 시작해요', advise(f) + left(f), { short: adviseShort(f) + left(f), eventId: f.eventId, mood: f.advice.mood, action: { kind: 'open', label: '준비 보기' } });
+  if (scene === 'in_meeting' && f) return out('지금', `${f.title} 중이에요. 끝나면 어땠는지 한 줄만 남겨 주세요.`, { eventId: f.eventId, mood: 'calm' });
+  if (scene === 'post_meeting' && f) {
+    const who = f.advice.person?.name ?? f.counterpart;
+    return out('방금 끝난 자리', `${f.title} 어땠나요? 한 줄 남겨 두면 ${who ? `다음에 ${who} 님을 만날 때` : '다음 비슷한 자리에서'} 꺼내 드려요.`, { eventId: f.eventId, mood: 'thinking', action: { kind: 'after', label: '한 줄 남기기' } });
+  }
+  if (scene === 'morning' && f) return out(snap.primary?.pickedBy === 'pinned' ? '내가 고른 오늘의 자리' : '오늘의 자리', advise(f) + left(f), { short: adviseShort(f) + left(f), eventId: f.eventId, mood: f.advice.mood, action: { kind: 'open', label: '자리 카드 보기' } });
+  if (scene === 'evening') {
+    const done = snap.day.events.filter(e => !e.allDay && e.busy && e.status === 'ended');
+    const open = done.filter(e => e.memo === 'none').length;
+    const tf = snap.day.tomorrowFirst;
+    const tail = tf ? `내일은 ${tf.time} ${tf.title}부터예요.` : '내일은 아직 비어 있어요.';
+    return out('오늘 정리', `오늘 자리 ${done.length}개를 마쳤어요. ${open ? `기록이 없는 자리가 ${open}개 있어요. ` : ''}${tail}`, { eventId: tf?.eventId ?? null, mood: 'sleepy', action: tf ? { kind: 'open', label: '내일 자리 보기' } : null });
+  }
+  // 빈 날(또는 남은 일정 없는 낮)
+  if (!t) return out('오늘 할 한 가지', '생일을 넣으면 오늘에 맞는 한 가지를 알려 드려요.', { action: { kind: 'birth', label: '생일 넣기' } });
+  const free = scene === 'empty_day' ? '일정 없는 오늘은' : '남은 시간은';
+  return out('오늘 할 한 가지', `${lead}${free} ${EMPTY_TIP[t.theme] ?? EMPTY_TIP.준비}`, { action: scene === 'empty_day' ? { kind: 'add', label: '일정 넣기' } : null });
 }

@@ -36,7 +36,13 @@
         <span class="next-k"><span id="next-when"></span><span class="next-cd" id="next-cd"></span></span>
         <span class="next-t" id="next-title"></span>
         <span class="next-m" id="next-meta"></span>
+        <span class="next-story" id="next-story" hidden><span class="next-eyebrow" id="next-eyebrow"></span><span class="next-line" id="next-line"></span><span class="next-act" id="next-act"></span></span>
       </button>
+      <div class="card story-card" id="story-card" hidden>
+        <p class="eyebrow" id="story-eyebrow"></p>
+        <p class="story-line" id="story-line"></p>
+        <button type="button" class="btn sm" id="story-act" hidden></button>
+      </div>
       <div class="block">
         <div class="block-head"><h2>오늘 일정</h2><button type="button" class="link-btn small" data-go="cal">전체 일정</button></div>
         <ul class="events" id="events"></ul>
@@ -118,6 +124,7 @@
       <div class="pick" role="radiogroup" aria-label="자리 성격" id="mt-kind"></div>
       <p class="small muted">격식</p>
       <div class="pick" role="radiogroup" aria-label="격식" id="mt-dress"></div>
+      <button type="button" class="pin-btn" id="mt-pin" aria-pressed="false" hidden></button>
       <div class="person-pick" id="mt-person-box" hidden><label for="mt-person" class="small muted">만나는 사람</label><select id="mt-person"></select></div>
       <div class="advice">
         <div class="adv-row"><span class="adv-label">입을 옷</span><div class="adv-body"><span class="swatch sm" id="mt-swatch" aria-hidden="true"></span><div><p id="mt-outfit"></p><p class="reason" id="mt-outfit-why" hidden></p></div></div></div>

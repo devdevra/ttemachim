@@ -202,3 +202,37 @@ test('고정은 하루에 하나: 같은 날 다른 일정을 고정하면 앞�
     assert.equal(q.meta.now, new Date(now).toISOString());
   } finally { await new Promise(r => srv.close(r)); }
 });
+
+// ── 한 문장 ──
+const FORBIDDEN = /망한|절대|반드시|최악|큰일|불행|죽|성사돼|보장/;
+const lineAt = (events, hm, birth = me) => buildStorySnapshot({ birth, events, now: at(hm), setup: { calendar: true } }).line;
+test('한 문장: 장면마다 틀을 따르고 금지어가 없음', () => {
+  const a = ev('a', '단가 협상', '14:00', '15:00', { counterpart: '박 이사', todos: [{ id: 't', text: 'x' }] });
+  const b = ev('b', '팀 회의', '10:00', '11:00');
+  const c = ev('c', '조찬', '08:00', '09:00', { date: '2026-12-03' });
+  const morning = lineAt([a, b, c], '08:00');
+  assert.equal(morning.eventId, 'a');
+  assert.match(morning.text, /^.+의 날이라, 14:00 단가 협상에서는 .+ 준비할 것이 1개 남았어요\.$/);
+  assert.equal(morning.action.kind, 'open');
+  assert.equal(lineAt([a, b], '13:40').eyebrow, '곧 시작해요');
+  assert.match(lineAt([a, b], '14:20').text, /^단가 협상 중이에요/);
+  const post = lineAt([a, b], '15:30');
+  assert.equal(post.action.kind, 'after');
+  assert.match(post.text, /박 이사 님/);
+  const eve = lineAt([a, b, c], '18:00');
+  assert.equal(eve.eventId, 'c');
+  assert.match(eve.text, /오늘 자리 2개를 마쳤어요\. 기록이 없는 자리가 2개 있어요\. 내일은 08:00 조찬부터예요\./);
+  assert.match(lineAt([], '09:00').text, /의 날이라, 일정 없는 오늘은 /);
+  assert.equal(lineAt([], '09:00', null).action.kind, 'birth');
+  assert.match(lineAt([a], '08:00', null).text, /^14:00 단가 협상 전에 /);
+  // 한 달치 날짜 x 장면에서 금지어 없음
+  for (let d = 1; d <= 31; d++) {
+    const date = `2026-12-${String(d).padStart(2, '0')}`;
+    const list = [ev('a', '단가 협상', '14:00', '15:00', { date }), ev('b', '김 대표와 점심', '12:00', '13:00', { date, counterpart: '김 대표' })];
+    for (const hm of ['08:00', '11:45', '12:30', '13:40', '15:30', '18:00']) {
+      const l = buildStorySnapshot({ birth: me, events: list, now: at(hm, date) }).line;
+      assert.doesNotMatch(l.text, FORBIDDEN, l.text);
+    }
+    assert.doesNotMatch(buildStorySnapshot({ birth: me, events: [], now: at('09:00', date) }).line.text, FORBIDDEN);
+  }
+});
