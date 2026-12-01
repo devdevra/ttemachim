@@ -109,6 +109,29 @@ export function buildMcpServer({ schedule, today, persist, appUrl, profile = nul
     } catch (e) { return fail(e); }
   });
 
+  tool('propose_move_event', {
+    title: '일정 옮기기 제안',
+    description: '이미 있는 일정을 다른 시간으로 옮기자는 승인 카드를 때마침 앱에 올립니다. 길이는 그대로이고, 사용자가 앱에서 고르기 전에는 바뀌지 않습니다. 다른 캘린더에서 가져온 일정은 옮길 수 없습니다.',
+    inputSchema: {
+      eventId: z.string().describe('list_events의 일정 id'),
+      options: z.array(z.object({ start: ISO, reason: z.string().max(200) })).min(1).max(5)
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }
+  }, async input => {
+    try { const r = call('propose_move_event', input); await persist(); return json({ ...r, approveAt: appUrl, note: `승인 대기 중입니다. 사용자가 때마침 앱(${appUrl})에서 골라야 옮겨집니다.` }); }
+    catch (e) { return fail(e); }
+  });
+
+  tool('propose_cancel_event', {
+    title: '일정 취소 제안',
+    description: '이미 있는 일정을 취소하자는 승인 카드를 때마침 앱에 올립니다. 사용자가 앱에서 누르기 전에는 지워지지 않습니다. 다른 캘린더에서 가져온 일정은 취소할 수 없습니다.',
+    inputSchema: { eventId: z.string(), reason: z.string().max(200).optional() },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }
+  }, async input => {
+    try { const r = call('propose_cancel_event', input); await persist(); return json({ ...r, approveAt: appUrl, note: `승인 대기 중입니다. 사용자가 때마침 앱(${appUrl})에서 눌러야 취소됩니다.` }); }
+    catch (e) { return fail(e); }
+  });
+
   tool('list_pending_proposals', {
     title: '승인 대기 목록',
     description: '아직 사용자가 승인하지 않은 일정 후보를 돌려줍니다.',

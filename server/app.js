@@ -530,7 +530,16 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
           }
           return send(405, { error: '지원하지 않는 방식입니다.' });
         }
-        const ev = /^\/api\/events\/([\w-]+)\/(advice|meta|tarot)$/.exec(url.pathname);
+        // 지운 일정 되돌리기(10분 안). 지울 때 저장해 둔 그대로만 되살립니다.
+        if (url.pathname === '/api/events/restore' && req.method === 'POST') {
+          const id = typeof body.id === 'string' ? body.id : '';
+          const saved = /^[\w-]{1,80}$/.test(id) ? await store.take(`undo:${ctx.uid}:${id}`) : null;
+          if (!saved) return send(404, { error: '되돌릴 수 있는 시간이 지났어요.' });
+          const event = ctx.schedule.restore(saved);
+          await ctx.persist();
+          return send(200, { event });
+        }
+        const ev = /^\/api\/events\/([\w-]+)\/(advice|meta|tarot|update|delete)$/.exec(url.pathname);
         if (ev) {
           const event = ctx.schedule.get(ev[1]);
           if (!event) return send(404, { error: '일정을 찾을 수 없어요.' });
@@ -539,6 +548,16 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
           if (ev[2] === 'meta' && req.method === 'POST') {
             try { const e = ctx.schedule.setMeta(ev[1], { kind: body.kind, dress: body.dress, personId: body.personId }, { kinds: KINDS, dresses: DRESSES, people: ctx.people.map(p => p.id) }); await ctx.persist(); return send(200, meetingAdvice(birthOf(ctx.profile), e, birthOf(ctx.profile) ? personOf(ctx, e.personId) : null)); }
             catch (err) { return send(400, { error: '자리 성격이나 격식 값이 올바르지 않아요.' }); }
+          }
+          // 직접 고치기·지우기: 사용자가 화면에서 누른 것만(모델은 proposeChange로 제안만)
+          if ((ev[2] === 'update' || ev[2] === 'delete') && req.method === 'POST') {
+            try {
+              if (ev[2] === 'update') { const e = ctx.schedule.update(ev[1], { title: body.title, start: body.start, durationMinutes: body.durationMinutes }); await ctx.persist(); return send(200, { event: e }); }
+              const e = ctx.schedule.remove(ev[1]);
+              await store.set(`undo:${ctx.uid}:${e.id}`, e, 600);
+              await ctx.persist();
+              return send(200, { event: e, undo: true });
+            } catch (err) { return send(err.code === 'imported' ? 409 : 400, { error: err.message }); }
           }
           return send(405, { error: '지원하지 않는 방식입니다.' });
         }

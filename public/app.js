@@ -134,21 +134,23 @@ function approvalCard(p) {
     el('span', {}, o.reason || ' '),
     ...(o.conflicts.length ? [el('span', { class: 'warn' }, `겹치는 일정: ${o.conflicts.join(', ')}`)] : []))));
   paint();
-  const add = el('button', { type: 'button', class: 'btn primary' }, '캘린더에 추가');
-  const other = el('button', { type: 'button', class: 'btn' }, '다른 시간');
+  const A = { create: ['일정 추가 승인', '캘린더에 추가', '다른 시간'], move: ['일정 옮기기 승인', '이 시간으로 옮기기', '그대로 두기'], cancel: ['일정 취소 승인', '일정 취소하기', '그대로 두기'] }[p.action ?? 'create'];
+  const add = el('button', { type: 'button', class: `btn ${p.action === 'cancel' ? 'danger-solid' : 'primary'}` }, A[1]);
+  const other = el('button', { type: 'button', class: 'btn' }, A[2]);
   const card = el('div', { class: 'card approval' },
-    el('div', { class: 'card-head' }, el('p', { class: 'card-title' }, '일정 추가 승인'), el('span', { class: 'tag' }, '승인 필요')),
-    el('p', { class: 'muted' }, `${p.title} · ${p.durationMinutes}분`), opts, el('div', { class: 'row' }, add, other),
+    el('div', { class: 'card-head' }, el('p', { class: 'card-title' }, A[0]), el('span', { class: 'tag' }, '승인 필요')),
+    el('p', { class: 'muted' }, p.action === 'cancel' ? `${p.title} · ${when(p.options[0].start)}${p.options[0].reason ? ` · ${p.options[0].reason}` : ''}` : p.action === 'move' ? [p.title, `${p.durationMinutes}분`, (x => x && `지금은 ${when(x.start)}`)(state.events.find(e => e.id === p.eventId))].filter(Boolean).join(' · ') : `${p.title} · ${p.durationMinutes}분`),
+    p.action === 'cancel' ? null : opts, el('div', { class: 'row' }, add, other),
     el('p', { class: 'muted small' }, '누르기 전에는 캘린더가 바뀌지 않아요.'), status);
   const done = (text, ok) => { card.querySelector('.tag').textContent = ok ? '추가됨' : '닫음'; card.querySelector('.tag').classList.toggle('ok', ok); opts.querySelectorAll('button').forEach(b => (b.disabled = true)); add.disabled = other.disabled = true; status.textContent = text; };
   add.addEventListener('click', async () => {
     add.disabled = other.disabled = true;
-    try { const { event } = await api(`/api/proposals/${p.id}/approve`, { option: pick }); done(`${when(event.start)}에 넣었어요.`, true); mascot.react('approved'); await refresh(); }
+    try { const { event } = await api(`/api/proposals/${p.id}/approve`, { option: pick }); done(p.action === 'cancel' ? '일정을 취소했어요.' : p.action === 'move' ? `옮겼어요. 이제 ${when(event.start)} 시작이에요.` : `${when(event.start)}에 넣었어요.`, true); mascot.react('approved'); await refresh(); }
     catch (err) { status.textContent = err.message; status.className = 'status bad'; add.disabled = other.disabled = false; }
   });
   other.addEventListener('click', async () => {
     add.disabled = other.disabled = true;
-    try { await api(`/api/proposals/${p.id}/decline`, {}); done('이 후보는 닫았어요. 원하는 날짜나 시간대를 말씀해 주세요.', false); mascot.react('declined'); await refresh(); $('#input').focus(); }
+    try { await api(`/api/proposals/${p.id}/decline`, {}); done(p.action ? '그대로 두었어요.' : '이 후보는 닫았어요. 원하는 날짜나 시간대를 말씀해 주세요.', false); mascot.react('declined'); await refresh(); $('#input').focus(); }
     catch (err) { status.textContent = err.message; add.disabled = other.disabled = false; }
   });
   $('#log').append(card); scrollLog();
@@ -748,8 +750,52 @@ async function renderBriefing() {
 const KIND_KO = { first: '첫 만남', negotiation: '협상', presentation: '발표', internal: '내부 회의', meal: '식사' };
 const DRESS_KO = { formal: '정장', smart: '비즈니스 캐주얼', casual: '캐주얼' };
 let openId = null;
+const kstParts = iso => { const d = new Date(Date.parse(iso) + 9 * 3600e3).toISOString(); return { date: d.slice(0, 10), time: d.slice(11, 16) }; };
+/** 미팅 시트의 '일정 바꾸기'. 가져온 일정은 원래 캘린더에서 바꾸도록 안내만 */
+function fillEdit(id) {
+  const e = state.events.find(x => x.id === id);
+  $('#mt-edit').open = false; $('#mt-edit-status').textContent = '';
+  $('#mt-edit').hidden = !e;
+  if (!e) return;
+  const locked = !!e.source;
+  $('#mt-edit-locked').hidden = !locked; $('#mt-edit-form').hidden = locked;
+  if (locked) { $('#mt-edit-locked').textContent = `${e.source.name}에서 가져온 일정이라 그 캘린더에서 바꾸거나 지워 주세요. 다음에 가져올 때 때마침에도 반영돼요.`; return; }
+  const { date, time } = kstParts(e.start);
+  const len = Math.max(5, Math.round((Date.parse(e.end) - Date.parse(e.start)) / 60000));
+  $('#mt-e-title').value = e.title; $('#mt-e-date').value = date; $('#mt-e-time').value = time;
+  const lens = [...new Set([30, 45, 60, 90, 120, 180, len])].sort((a, b) => a - b);
+  $('#mt-e-len').replaceChildren(...lens.map(m => { const o = el('option', { value: String(m) }, m < 60 ? `${m}분` : `${Math.floor(m / 60)}시간${m % 60 ? ` ${m % 60}분` : ''}`); if (m === len) o.selected = true; return o; }));
+}
+$('#mt-edit-form').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const st = $('#mt-edit-status');
+  const date = $('#mt-e-date').value, time = $('#mt-e-time').value;
+  if (!date || !time) { st.className = 'status bad'; st.textContent = '날짜와 시작 시각을 넣어 주세요.'; return; }
+  try {
+    const { event } = await api(`/api/events/${encodeURIComponent(openId)}/update`, { title: $('#mt-e-title').value, start: `${date}T${time}:00+09:00`, durationMinutes: Number($('#mt-e-len').value) });
+    await refresh();
+    fillMeeting(await api(`/api/events/${encodeURIComponent(openId)}/advice`)); fillEdit(openId);
+    st.className = 'status good'; st.textContent = `저장했어요. ${when(event.start)} 시작이에요.`; $('#mt-edit').open = true;
+  } catch (err) { st.className = 'status bad'; st.textContent = err.message; }
+});
+let toastTimer = null;
+function toast(text, undo) {
+  $('#toast-text').textContent = text; $('#toast').hidden = false;
+  $('#toast-undo').hidden = !undo; $('#toast-undo').onclick = async () => { $('#toast').hidden = true; try { await undo(); } catch (err) { alertBubble(err.message); } };
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { $('#toast').hidden = true; }, 8000);
+}
+$('#mt-delete').addEventListener('click', async () => {
+  const id = openId;
+  try {
+    const { event } = await api(`/api/events/${encodeURIComponent(id)}/delete`, {});
+    $('#meeting').close(); await refresh();
+    toast(`'${event.title}' 일정을 지웠어요.`, async () => { await api('/api/events/restore', { id }); await refresh(); toast('일정을 되살렸어요.'); });
+  } catch (err) { $('#mt-edit-status').className = 'status bad'; $('#mt-edit-status').textContent = err.message; }
+});
+
 async function openMeeting(id) {
   openId = id;
+  fillEdit(id);
   $('#mt-tarot').hidden = true; $('#mt-tarot-btn').hidden = false;
   try { fillMeeting(await api(`/api/events/${encodeURIComponent(id)}/advice`)); $('#meeting').showModal(); }
   catch (err) { alertBubble(err.message); }

@@ -85,8 +85,23 @@
       </div>
       <div class="note" id="mt-cta" hidden>생년월일을 넣으면 내 사주에 맞는 색과 대화 팁이 나와요. <button type="button" class="link-btn" data-go="saju">생일 넣기</button></div>
       <div class="mt-tarot"><button type="button" class="btn sm" id="mt-tarot-btn">미팅 전 타로 세 장 보기</button><div class="tarot-three" id="mt-tarot" hidden></div></div>
+      <details class="why mt-edit" id="mt-edit"><summary>일정 바꾸기</summary>
+        <p class="small muted" id="mt-edit-locked" hidden></p>
+        <form class="form" id="mt-edit-form" novalidate>
+          <div class="field"><label for="mt-e-title">제목</label><input id="mt-e-title" type="text" maxlength="100" autocomplete="off"></div>
+          <div class="row mt-e-when">
+            <div class="field"><label for="mt-e-date">날짜</label><input id="mt-e-date" type="date"></div>
+            <div class="field"><label for="mt-e-time">시작</label><input id="mt-e-time" type="time" step="300"></div>
+            <div class="field"><label for="mt-e-len">길이</label><select id="mt-e-len"></select></div>
+          </div>
+          <div class="row"><button type="submit" class="btn primary">바꾼 내용 저장</button><button type="button" class="btn danger-ghost" id="mt-delete">일정 지우기</button></div>
+          <p class="status" id="mt-edit-status" role="status"></p>
+        </form>
+      </details>
       <details class="why" id="mt-why-box"><summary>왜 이렇게 나왔나요?</summary><ul class="why-list" id="mt-why"></ul><p class="muted small">명리 규칙으로 계산한 참고 정보예요. 색이 결과를 바꾸지는 않아요.</p></details>
     </dialog>
+
+    <div class="toast" id="toast" role="status" hidden><span id="toast-text"></span><button type="button" class="link-btn" id="toast-undo">되돌리기</button></div>
 
     <!-- 대화 -->
     <section id="view-chat" class="view" aria-labelledby="chat-title" hidden>

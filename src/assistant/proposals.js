@@ -6,6 +6,14 @@ export function createSchedule({ events = [], proposals = [], now = () => new Da
   const state = { events: [...events], proposals: [...proposals] };
   const overlaps = (a0, a1, b0, b1) => a0 < b1 && b0 < a1;
   // 하루 종일·'한가함' 일정(busy:false)은 겹침으로 치지 않습니다.
+  const minutesOf = e => Math.max(5, Math.round((Date.parse(e.end ?? e.start) - Date.parse(e.start)) / 60000));
+  /** 때마침에서 만든 일정만 고칠 수 있어요 */
+  const editable = id => {
+    const e = state.events.find(x => x.id === id);
+    if (!e) throw new RangeError('일정을 찾을 수 없습니다.');
+    if (e.source) throw Object.assign(new RangeError(`${e.source.name}에서 가져온 일정이라 그 캘린더에서 바꿔 주세요.`), { code: 'imported' });
+    return e;
+  };
   const conflictsFor = (start, end) => state.events.filter(e => e.busy !== false && overlaps(Date.parse(start), Date.parse(end), Date.parse(e.start), Date.parse(e.end)));
 
   return {
@@ -26,6 +34,57 @@ export function createSchedule({ events = [], proposals = [], now = () => new Da
       state.proposals.push(p);
       return structuredClone(p);
     },
+    /**
+     * 이미 있는 일정을 옮기거나(move) 취소(cancel)하자는 제안. 모델은 이것만 할 수 있고, 바뀌는 건 사용자가 승인했을 때입니다.
+     * 다른 캘린더에서 가져온 일정은 그 캘린더에서 바꿔야 해서 제안할 수 없습니다.
+     */
+    proposeChange({ eventId, action, options = [], reason = '' }) {
+      const e = editable(eventId);
+      if (action === 'cancel') {
+        const p = { id: newId('prop'), status: 'pending', action: 'cancel', eventId: e.id, title: e.title, durationMinutes: minutesOf(e), counterpart: e.counterpart ?? null, options: [{ start: e.start, end: e.end, reason: String(reason ?? '').slice(0, 200), conflicts: [] }], createdAt: now().toISOString() };
+        state.proposals.push(p);
+        return structuredClone(p);
+      }
+      if (action !== 'move') throw new TypeError('action은 move나 cancel이어야 합니다.');
+      if (!Array.isArray(options) || options.length < 1 || options.length > 5) throw new TypeError('옮길 시간 후보를 1~5개 주세요.');
+      const len = minutesOf(e);
+      const opts = options.map(o => {
+        const t = Date.parse(o.start);
+        if (Number.isNaN(t)) throw new TypeError('시작 시각 형식이 올바르지 않습니다.');
+        const start = new Date(t).toISOString(), end = new Date(t + len * 60000).toISOString();
+        return { start, end, reason: String(o.reason ?? ''), conflicts: conflictsFor(start, end).filter(x => x.id !== e.id).map(x => x.title) };
+      });
+      const p = { id: newId('prop'), status: 'pending', action: 'move', eventId: e.id, title: e.title, durationMinutes: len, counterpart: e.counterpart ?? null, options: opts, createdAt: now().toISOString() };
+      state.proposals.push(p);
+      return structuredClone(p);
+    },
+    /** 사용자가 화면에서 직접 고침(제목·시작·길이). 가져온 일정은 못 고침 */
+    update(id, { title, start, durationMinutes }) {
+      const e = editable(id);
+      const t = start === undefined ? Date.parse(e.start) : Date.parse(start);
+      if (Number.isNaN(t)) throw new TypeError('시작 시각 형식이 올바르지 않습니다.');
+      const len = durationMinutes === undefined ? minutesOf(e) : Number(durationMinutes);
+      if (!(Number.isInteger(len) && len >= 5 && len <= 720)) throw new TypeError('길이는 5분에서 12시간 사이로 주세요.');
+      if (title !== undefined) { const tt = String(title).trim(); if (!tt || tt.length > 100) throw new TypeError('제목을 1~100자로 주세요.'); e.title = tt; }
+      e.start = new Date(t).toISOString(); e.end = new Date(t + len * 60000).toISOString();
+      e.updatedAt = now().toISOString();
+      return structuredClone(e);
+    },
+    /** 사용자가 화면에서 직접 지움. 이 일정에 걸린 옮기기·취소 제안도 닫음 */
+    remove(id) {
+      const e = editable(id);
+      state.events = state.events.filter(x => x.id !== e.id);
+      for (const p of state.proposals) if (p.status === 'pending' && p.eventId === e.id) { p.status = 'declined'; p.decidedAt = now().toISOString(); }
+      return structuredClone(e);
+    },
+    /** 방금 지운 일정 되살리기(서버가 지울 때 저장한 것만 넘김) */
+    restore(e) {
+      if (state.events.some(x => x.id === e.id)) return structuredClone(state.events.find(x => x.id === e.id));
+      const keep = ['id', 'title', 'start', 'end', 'counterpart', 'personId', 'kind', 'dress', 'fromProposal', 'updatedAt'];
+      const ev = Object.fromEntries(keep.filter(k => e[k] !== undefined).map(k => [k, e[k]]));
+      state.events.push(ev);
+      return structuredClone(ev);
+    },
     /** 사용자 승인. 화면의 버튼에서만 부릅니다. 모델 도구로 노출하지 않습니다. */
     approve(id, optionIndex) {
       const p = state.proposals.find(x => x.id === id);
@@ -33,6 +92,14 @@ export function createSchedule({ events = [], proposals = [], now = () => new Da
       if (p.status !== 'pending') throw new Error('이미 처리된 제안입니다.');
       const o = p.options[optionIndex];
       if (!o) throw new RangeError('선택한 시간이 없습니다.');
+      if (p.action === 'move' || p.action === 'cancel') {
+        const e = state.events.find(x => x.id === p.eventId);
+        if (!e) { p.status = 'declined'; p.decidedAt = now().toISOString(); throw new RangeError('그 일정이 이미 없어요.'); }
+        if (p.action === 'cancel') state.events = state.events.filter(x => x.id !== e.id);
+        else { e.start = o.start; e.end = o.end; e.updatedAt = now().toISOString(); }
+        p.status = 'approved'; p.chosen = optionIndex; p.decidedAt = now().toISOString();
+        return { ...structuredClone(e), ...(p.action === 'cancel' ? { cancelled: true } : {}) };
+      }
       const event = { id: newId('evt'), title: p.title, start: o.start, end: o.end, counterpart: p.counterpart, ...(p.personId ? { personId: p.personId } : {}), fromProposal: p.id };
       state.events.push(event);
       p.status = 'approved'; p.chosen = optionIndex; p.decidedAt = now().toISOString();

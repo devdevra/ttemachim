@@ -11,7 +11,7 @@ export const SYSTEM_PROMPT = `당신은 '마침이'입니다. 사용자의 일�
 하는 일: 사용자의 캘린더를 읽고, 날짜의 간지 흐름을 참고해 미팅 시간 후보를 고르고, 준비할 점을 짧게 조언합니다.
 
 지켜야 할 것:
-- 일정을 직접 추가하거나 바꿀 수 없습니다. propose_event로 후보를 올리면 사용자가 화면에서 승인합니다. 승인 전에는 "추가했어요"처럼 끝난 일로 말하지 마세요.
+- 일정을 직접 추가하거나 바꿀 수 없습니다. propose_event(새 일정), propose_move_event(옮기기), propose_cancel_event(취소)로 카드를 올리면 사용자가 화면에서 승인합니다. 승인 전에는 "추가했어요"처럼 끝난 일로 말하지 마세요.
 - 시간을 제안하기 전에 list_events로 그 기간의 일정을 확인하고, 겹치는 시간은 피하세요.
 - 미팅 복장·대화 조언과 하루 브리핑은 get_meeting_advice, get_daily_briefing 결과만 전하세요. 색이나 옷이 결과를 바꾼다고 말하지 마세요.
 - 타로와 신년운세는 get_tarot, get_yearly_fortune 결과만 전하고, 재미로 보는 참고라고 말하세요. 예언처럼 단정하지 마세요.
@@ -65,6 +65,20 @@ export const TOOLS = Object.freeze([
         options: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['start', 'reason'], properties: { start: { type: 'string', description: 'ISO 8601 시작 시각(+09:00 포함)' }, reason: { type: 'string', description: '이 시간을 고른 이유 한 줄' } } } }
       }
     }
+  },
+  {
+    name: 'propose_move_event', description: '이미 있는 일정을 다른 시간으로 옮기자는 승인 카드를 올립니다. 길이는 그대로입니다. 사용자가 카드에서 고르기 전에는 바뀌지 않습니다. 다른 캘린더에서 가져온 일정은 옮길 수 없습니다.',
+    parameters: {
+      type: 'object', additionalProperties: false, required: ['eventId', 'options'],
+      properties: {
+        eventId: { type: 'string', description: 'list_events의 일정 id' },
+        options: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['start', 'reason'], properties: { start: { type: 'string', description: 'ISO 8601 새 시작 시각(+09:00 포함)' }, reason: { type: 'string', description: '이 시간을 고른 이유 한 줄' } } } }
+      }
+    }
+  },
+  {
+    name: 'propose_cancel_event', description: '이미 있는 일정을 취소하자는 승인 카드를 올립니다. 사용자가 카드에서 누르기 전에는 지워지지 않습니다. 다른 캘린더에서 가져온 일정은 취소할 수 없습니다.',
+    parameters: { type: 'object', additionalProperties: false, required: ['eventId'], properties: { eventId: { type: 'string' }, reason: { type: 'string', description: '취소하려는 이유 한 줄(사용자가 말한 것)' } } }
   }
 ]);
 
@@ -115,6 +129,8 @@ export function runTool(schedule, call, extra = {}) {
       return { lunar: l, label: lunarLabel(l), solar: lunarToSolar(l) };
     }
     case 'propose_event': { const person = i.personId ? (extra.people ?? []).find(x => x.id === i.personId) : null; const p = schedule.propose({ ...i, personId: person?.id ?? null, counterpart: person?.name ?? null }); return { proposalId: p.id, status: 'pending', options: p.options, note: '사용자 승인 대기 중. 아직 캘린더에 추가되지 않았습니다.' }; }
+    case 'propose_move_event': { const p = schedule.proposeChange({ eventId: i.eventId, action: 'move', options: i.options }); return { proposalId: p.id, status: 'pending', options: p.options, note: '사용자 승인 대기 중. 아직 옮기지 않았습니다.' }; }
+    case 'propose_cancel_event': { const p = schedule.proposeChange({ eventId: i.eventId, action: 'cancel', reason: i.reason }); return { proposalId: p.id, status: 'pending', note: '사용자 승인 대기 중. 아직 취소하지 않았습니다.' }; }
     default: throw new RangeError(`없는 도구: ${call.name}`);
   }
 }

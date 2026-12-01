@@ -19,8 +19,8 @@ test('제안만으로는 캘린더가 바뀌지 않고, 승인해야 추가된�
 });
 
 test('모델 도구에는 승인·삭제가 없다', () => {
-  assert.deepEqual(TOOLS.map(t => t.name), ['list_events', 'get_day_pillars', 'get_meeting_advice', 'get_daily_briefing', 'list_people', 'find_times_with', 'get_tarot', 'get_yearly_fortune', 'convert_lunar', 'propose_event']);
-  assert.throws(() => runTool(createSchedule(), { name: 'approve', input: {} }), RangeError);
+  assert.deepEqual(TOOLS.map(t => t.name), ['list_events', 'get_day_pillars', 'get_meeting_advice', 'get_daily_briefing', 'list_people', 'find_times_with', 'get_tarot', 'get_yearly_fortune', 'convert_lunar', 'propose_event', 'propose_move_event', 'propose_cancel_event']);
+  for (const name of ['approve', 'update_event', 'delete_event', 'remove']) assert.throws(() => runTool(createSchedule(), { name, input: {} }), RangeError);
 });
 
 test('비서 루프: 도구 호출 -> 결과 전달 -> 최종 답, 제안은 승인 대기', async () => {
@@ -62,7 +62,7 @@ test('OpenAI 호환 어댑터: 요청 형식과 도구 호출 해석', async () 
   assert.equal(sent.url, 'https://openrouter.ai/api/v1/chat/completions');
   assert.equal(sent.init.headers.authorization, 'Bearer sk-test-1234');
   assert.deepEqual(sent.body.messages.map(m => m.role), ['system', 'user', 'assistant', 'tool']);
-  assert.equal(sent.body.tools.length, 10);
+  assert.equal(sent.body.tools.length, 12);
   assert.deepEqual(r.toolCalls, [{ id: 'c1', name: 'list_events', input: { from: 'a', to: 'b' } }]);
   assert.equal(r.stop, 'tool_use');
 });
