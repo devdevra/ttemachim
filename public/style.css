@@ -107,8 +107,8 @@ body.chatting .log { min-height: 0 }
 /* 휴대폰에서 글을 쓰는 동안만 하단 바를 접어요. */
 body.typing .tabs { display: none }
 body.typing .composer { padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px)) }
-.tag { align-self: center; font-size: 13px; font-weight: 500; color: var(--muted); padding: 2px 10px; border-radius: 999px; background: var(--soft) }
-.tag[hidden] { display: none }
+.mode-tag { align-self: center; font-size: 13px; font-weight: 500; color: var(--muted); padding: 2px 10px; border-radius: 999px; background: var(--soft) }
+.mode-tag[hidden] { display: none }
 .linkbtn { display: flex; align-items: center; justify-content: center; text-decoration: none }
 .form .label { font-weight: 700; font-size: 15px }
 .seg { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px }
