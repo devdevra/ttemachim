@@ -1059,7 +1059,7 @@ async function renderCal(fresh) {
   $('#cal-legend').hidden = !state.profile;
   const d = byDate.get(cal.sel);
   $('#cal-hol-note').hidden = !data.days.some(x => x.holiday);
-  $('#cal-dayline').replaceChildren(el('b', {}, KO_LONG.format(new Date(`${cal.sel}T12:00:00+09:00`))), d?.holiday ? el('span', { class: 'tag warn' }, d.holiday) : null, el('span', { class: 'muted' }, [d?.lunar && lunarKo(d.lunar), d?.pillar && `일진 ${d.pillar}`, d?.theme && `${d.theme}의 날`, d?.mark && MARK_KO[d.mark]].filter(Boolean).join(' · ')));
+  $('#cal-dayline').replaceChildren(el('b', {}, KO_LONG.format(new Date(`${cal.sel}T12:00:00+09:00`))), ...(d?.holiday ? [el('span', { class: 'tag warn' }, d.holiday)] : []), el('span', { class: 'muted' }, [d?.lunar && lunarKo(d.lunar), d?.pillar && `일진 ${d.pillar}`, d?.theme && `${d.theme}의 날`, d?.mark && MARK_KO[d.mark]].filter(Boolean).join(' · ')));
   const rows = [...eventsOn(data, cal.sel).map(e => evRow(e)), ...pendingOn(data, cal.sel).map(p => el('li', { class: 'ev ev-prop' }, el('button', { type: 'button', class: 'ev-btn', 'data-go': 'chat' },
     el('span', { class: 'ev-time' }, timeOf(p.options[0].start), el('small', {}, lenKo(p.durationMinutes))),
     el('span', { class: 'ev-main' }, el('span', { class: 'ev-title' }, p.title), el('span', { class: 'ev-tip' }, '마침이 제안 · 눌러서 고르기')),

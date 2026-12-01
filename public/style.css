@@ -1,3 +1,6 @@
+/* 제목 글꼴: 리틱체(REATIC) 1.0.0, © 2026 리틱인더스트리. 본문은 Noto Sans KR. */
+@font-face { font-family: 'REATIC'; src: url('/assets/fonts/REATIC-Regular.woff2') format('woff2'); font-weight: 400; font-display: swap }
+@font-face { font-family: 'REATIC'; src: url('/assets/fonts/REATIC-Bold.woff2') format('woff2'); font-weight: 700; font-display: swap }
 /* 때마침 화면 v2: 모바일 먼저, 덜어낸 디자인, 짧은 모션.
    색 역할: 남색=누르는 것·내 일정, 금색=마침이 제안(승인 대기), 초록=좋은 날, 빨강=주의·오류.
    모션: 누름 100ms, 탭 200ms, 시트 열기 250ms(감속)·닫기 200ms(가속), 목록 등장 300ms. 동작 줄이기면 모두 끔. */
@@ -6,7 +9,7 @@
   --bg: #FAF8F4; --surface: #FFFFFF; --fill: #F2F0EA; --soft: #EEF1F8; --fg: #1B1F2E; --muted: #5F6478; --faint: #9A9EAD; --line: #E3DFD5; --line-soft: #EEEBE4;
   --accent: #2B3A67; --on-accent: #FFFFFF; --mark: #B8432F; --mark-soft: #FBECE8; --ok: #2F7F6F; --ok-soft: #E6F2EE; --gold: #B98A2B; --gold-soft: #FBF5E7; --gold-ink: #7A5C18;
   --shadow: 0 1px 2px rgba(27, 31, 46, .04), 0 4px 16px rgba(27, 31, 46, .05);
-  --display: 'Jua', 'Noto Sans KR', sans-serif; --body: 'Noto Sans KR', system-ui, sans-serif;
+  --display: 'REATIC', 'Noto Sans KR', sans-serif; --body: 'Noto Sans KR', system-ui, sans-serif;
   --e-std: cubic-bezier(.4, 0, .2, 1); --e-out: cubic-bezier(0, 0, .2, 1); --e-in: cubic-bezier(.4, 0, 1, 1);
   --t-press: 100ms; --t-s: 200ms; --t-m: 250ms; --t-l: 300ms;
   --tabs-h: 62px; --safe-b: env(safe-area-inset-bottom, 0px);
@@ -31,9 +34,9 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column }
 .top:has(> .icon-btn) { align-items: center; justify-content: flex-start }
 .top-acts { display: flex; align-items: center; gap: 8px }
 .grow { flex: 1; min-width: 0 }
-h1 { margin: 0; font: 800 28px/1.2 var(--body); letter-spacing: -.4px }
+h1 { margin: 0; font: 700 28px/1.2 var(--display); letter-spacing: -.4px }
 h1.name { font-size: 19px; letter-spacing: 0 }
-h2 { margin: 0; font: 700 17px/1.3 var(--body) }
+h2 { margin: 0; font: 700 17px/1.3 var(--display) }
 p { margin: 0 }
 .over { font-size: 13px; font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums }
 .eyebrow { font-size: 13px; font-weight: 700; color: var(--accent); font-variant-numeric: tabular-nums }
@@ -86,7 +89,7 @@ p { margin: 0 }
 .next-cd b { display: inline-block }
 .next-cd b.tick { animation: roll var(--t-l) var(--e-out) }
 @keyframes roll { from { transform: translateY(60%); opacity: 0 } }
-.next-t { font: 800 21px/1.3 var(--body) }
+.next-t { font: 700 21px/1.3 var(--display) }
 .next-m { font-size: 13.5px; opacity: .9; display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center }
 .next-m .sw { width: 12px; height: 12px; border-radius: 50%; display: inline-block; margin-right: 5px; box-shadow: 0 0 0 2px rgba(255, 255, 255, .55); vertical-align: -1px }
 
@@ -284,7 +287,7 @@ body.typing .composer { padding-bottom: calc(10px + var(--safe-b)) }
 @keyframes fade-in { from { opacity: 0 } }
 @keyframes fade-out { to { opacity: 0 } }
 .sheet:before { content: ""; flex: none; width: 36px; height: 5px; border-radius: 3px; background: var(--line); margin: -8px auto -2px }
-.sheet h2 { font: 800 21px/1.3 var(--body) }
+.sheet h2 { font: 700 21px/1.3 var(--display) }
 .sheet-head { display: flex; gap: 12px; align-items: center }
 .sheet-head > div, .sheet-head > h2 { flex: 1; min-width: 0 }
 .sheet-head img { width: 56px; height: 56px; object-fit: contain }
