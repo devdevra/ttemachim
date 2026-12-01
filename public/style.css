@@ -1,4 +1,4 @@
-/* 제목 글꼴: 리틱체(REATIC) 1.0.0, © 2026 리틱인더스트리. 본문은 좁은 폭(Narrow), 없는 글자(한자 등)는 Noto Sans KR. */
+/* 리틱체(REATIC) 1.0.0, © 2026 리틱인더스트리. 기본은 제목만 리틱체, 본문은 Noto Sans KR. 설정 > 글꼴에서 '전체'(본문은 좁은 폭)나 '쓰지 않음'으로 바꿀 수 있어요. */
 @font-face { font-family: 'REATIC'; src: url('/assets/fonts/REATIC-Regular.woff2') format('woff2'); font-weight: 400; font-display: swap }
 @font-face { font-family: 'REATIC'; src: url('/assets/fonts/REATIC-Bold.woff2') format('woff2'); font-weight: 700; font-display: swap }
 @font-face { font-family: 'REATIC Narrow'; src: url('/assets/fonts/REATIC-Narrow.woff2') format('woff2'); font-weight: 400 500; font-display: swap }
@@ -11,7 +11,7 @@
   --bg: #FAF8F4; --surface: #FFFFFF; --fill: #F2F0EA; --soft: #EEF1F8; --fg: #1B1F2E; --muted: #5F6478; --faint: #9A9EAD; --line: #E3DFD5; --line-soft: #EEEBE4;
   --accent: #2B3A67; --on-accent: #FFFFFF; --mark: #B8432F; --mark-soft: #FBECE8; --ok: #2F7F6F; --ok-soft: #E6F2EE; --gold: #B98A2B; --gold-soft: #FBF5E7; --gold-ink: #7A5C18;
   --shadow: 0 1px 2px rgba(27, 31, 46, .04), 0 4px 16px rgba(27, 31, 46, .05);
-  --display: 'REATIC', 'Noto Sans KR', sans-serif; --body: 'REATIC Narrow', 'Noto Sans KR', system-ui, sans-serif;
+  --display: 'REATIC', 'Noto Sans KR', sans-serif; --body: 'Noto Sans KR', system-ui, sans-serif;
   --e-std: cubic-bezier(.4, 0, .2, 1); --e-out: cubic-bezier(0, 0, .2, 1); --e-in: cubic-bezier(.4, 0, 1, 1);
   --t-press: 100ms; --t-s: 200ms; --t-m: 250ms; --t-l: 300ms;
   --tabs-h: 62px; --safe-b: env(safe-area-inset-bottom, 0px);
@@ -20,6 +20,8 @@
   --bg: #14171F; --surface: #1E222E; --fill: #272C3A; --soft: #2A3048; --fg: #F1EEE6; --muted: #B4B9C9; --faint: #7F8598; --line: #353B4D; --line-soft: #2A2F3E;
   --accent: #A9BEF2; --on-accent: #14171F; --mark: #F0907C; --mark-soft: #3A2622; --ok: #7CC7B5; --ok-soft: #1E332F; --gold: #E0B866; --gold-soft: #332B19; --gold-ink: #F0D595;
   --shadow: 0 0 0 1px rgba(255, 255, 255, .04); color-scheme: dark } }
+:root[data-font="all"] { --body: 'REATIC Narrow', 'Noto Sans KR', system-ui, sans-serif }
+:root[data-font="none"] { --display: 'Noto Sans KR', system-ui, sans-serif }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent }
 html, body { margin: 0; height: 100% }
 body { background: var(--bg); color: var(--fg); font: 16px/1.55 var(--body); -webkit-font-smoothing: antialiased; overscroll-behavior-y: none }
