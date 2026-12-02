@@ -13,7 +13,7 @@ import { holidayName } from '../src/content/holidays.js';
 import { natalChart } from '../src/engine/chart.js';
 import { personalToday, compatTaste } from '../src/content/today.js';
 import { meetingAdvice, dailyBriefing, birthFromProfile, kstParts, KINDS, DRESSES, KIND_KO as KIND_KO_SERVER } from '../src/content/meeting.js';
-import { buildStorySnapshot, pickPrimary, SAJU_VOICES } from '../src/content/story.js';
+import { buildStorySnapshot, pickPrimary, SAJU_VOICES, ACT_SCENES, weekStory } from '../src/content/story.js';
 import { compatCard, findTimes, dayPillarIndex, natalPillars, pillarOf, MAX_PEOPLE, cleanPersonInfo, infoTags, bizTips, RELS, ROLES, STYLES } from '../src/content/people.js';
 import { createShare, sharePage, shareText, shareIcs, gcalUrl, ShareError } from './share.js';
 import { meetingTaste } from '../src/content/guest.js';
@@ -422,13 +422,38 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
       const events = ctx.schedule.listEvents(from, new Date(Date.parse(from) + 2 * 864e5).toISOString());
       const setup = await setupOf(ctx);
       const prefs = (await users.read(ctx.uid, 'prefs')) ?? {};
-      return [200, buildStorySnapshot({
-        prefs,
+      const acts = (await users.read(ctx.uid, 'acts')) ?? {};
+      // 일요일엔 지난 7일 일정으로 '이번 주 이야기'를 세요(개수만).
+      const sunday = new Date(`${date}T00:00:00Z`).getUTCDay() === 0;
+      const weekEvents = sunday ? ctx.schedule.listEvents(new Date(Date.parse(from) - 6 * 864e5).toISOString(), new Date(Date.parse(from) + 864e5).toISOString()) : null;
+      const snap = buildStorySnapshot({
+        prefs, acts, weekEvents,
         birth: birthOf(ctx.profile), events, personFor: e => personOf(ctx, e.personId),
         pushSent: await store.get(`push:sent:${ctx.uid}:${date}`),
         weather: await safeWeather(() => weather.day(ctx.uid, date)), weatherEnabled: weather.enabled,
         setup, now
-      })];
+      });
+      // 오늘 한 가지는 그날 처음 권한 것 하나만 남겨요(행동 문장과 일정 id만, 메모는 아님). 14일 지나면 지워요.
+      if (!acts[date] && snap.line?.act && ACT_SCENES.has(snap.meta.scene)) {
+        const keep = Object.fromEntries(Object.entries(acts).filter(([d]) => Date.parse(from) - Date.parse(`${d}T00:00:00+09:00`) < 14 * 864e5));
+        keep[date] = { text: snap.line.act, eventId: snap.line.eventId ?? null, answer: null };
+        await users.write(ctx.uid, 'acts', keep);
+        snap.acts.today = { ...keep[date] };
+        if (weekEvents) snap.week = weekStory(weekEvents, keep, now);
+      }
+      return [200, snap];
+    },
+    // 오늘 한 가지에 답하기: 했어요(done) / 못 했어요(skip). 오늘과 어제 것만, 고쳐 답할 수 있어요.
+    'POST /api/acts': async (ctx, body) => {
+      const now = clock();
+      const td = kstParts(new Date(now).toISOString()).date, yd = kstParts(new Date(now - 864e5).toISOString()).date;
+      if (![td, yd].includes(body?.date)) return [400, { error: '오늘이나 어제 것만 답할 수 있어요.' }];
+      if (!['done', 'skip'].includes(body?.answer)) return [400, { error: '답은 했어요 또는 못 했어요예요.' }];
+      const acts = (await users.read(ctx.uid, 'acts')) ?? {};
+      if (!acts[body.date]) return [404, { error: '그날 권한 한 가지가 없어요.' }];
+      acts[body.date] = { ...acts[body.date], answer: body.answer };
+      await users.write(ctx.uid, 'acts', acts);
+      return [200, { date: body.date, answer: body.answer }];
     },
     // 화면 설정(서버에 저장하는 것): 사주 말투. 알림 문구에도 쓰여서 기기가 아니라 계정에 둬요.
     'GET /api/prefs': async ctx => [200, { sajuVoice: (await users.read(ctx.uid, 'prefs'))?.sajuVoice ?? 'some' }],

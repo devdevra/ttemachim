@@ -87,7 +87,7 @@ const todoCount = e => { const t = Array.isArray(e.todos) ? e.todos : []; return
  * @param {object} [o.setup] { calendar: boolean }
  * @param {number} o.now 밀리초
  */
-export function buildStorySnapshot({ birth = null, events = [], personFor = () => null, pushSent = null, weather = null, weatherEnabled = false, setup = {}, now, prefs = {} }) {
+export function buildStorySnapshot({ birth = null, events = [], personFor = () => null, pushSent = null, weather = null, weatherEnabled = false, setup = {}, now, prefs = {}, acts = null, weekEvents = null }) {
   const nowIso = new Date(now).toISOString();
   const { date } = kstParts(nowIso);
   const tomorrow = kstParts(new Date(now + 864e5).toISOString()).date;
@@ -149,8 +149,58 @@ export function buildStorySnapshot({ birth = null, events = [], personFor = () =
     prefs: { sajuVoice: SAJU_VOICES.includes(prefs?.sajuVoice) ? prefs.sajuVoice : 'some' }
   };
   snap.line = storyLine(snap);
+  // 재방문 장치(7단계): 하루 한 가지 행동, 했어요/못 했어요, 다음 날 되짚기, 일요일 이번 주 이야기. 점수·연속 기록은 없어요.
+  const yesterday = kstParts(new Date(now - 864e5).toISOString()).date;
+  snap.acts = { today: actOf(acts?.[date]), yesterday: actOf(acts?.[yesterday]) };
+  snap.ask = askOf(snap, date, yesterday);
+  snap.recall = snap.ask ? null : recallOf(snap);
+  snap.week = weekEvents ? weekStory(weekEvents, acts, now) : null;
   return snap;
 }
+
+const ACT_ANSWERS = ['done', 'skip'];
+const actOf = r => (r && typeof r.text === 'string' ? { text: r.text, eventId: r.eventId ?? null, answer: ACT_ANSWERS.includes(r.answer) ? r.answer : null } : null);
+/** 오늘 한 가지로 기록할 장면: 행동을 권하는 장면만(미팅 후·저녁·미팅 중은 묻거나 정리하는 장면). */
+export const ACT_SCENES = new Set(['morning', 'pre_meeting', 'empty_day']);
+
+/** 물어볼 한 가지: 저녁엔 오늘 것, 다음 날 아침엔 아직 답 안 한 어제 것. */
+function askOf(snap, date, yesterday) {
+  const { scene } = snap.meta;
+  const t = snap.acts.today, y = snap.acts.yesterday;
+  if (scene === 'evening' && t && !t.answer) return { date, when: 'today', text: t.text };
+  if (scene !== 'evening' && y && !y.answer) return { date: yesterday, when: 'yesterday', text: y.text };
+  return null;
+}
+
+/** 어제 답한 한 가지를 아침에 한 줄로 되짚어요. 못 했어도 탓하지 않아요. */
+function recallOf(snap) {
+  const y = snap.acts.yesterday;
+  if (!y?.answer || !['morning', 'empty_day', 'pre_meeting'].includes(snap.meta.scene)) return null;
+  return y.answer === 'done'
+    ? variant(['어제 한 가지를 해 보셨어요. 오늘 것도 하나만 골랐어요.', '어제 한 가지는 해냈어요. 오늘도 한 가지만 볼게요.', '어제 권한 것을 해 보셨네요. 오늘 한 가지도 가볍게 가요.'], snap.meta.date)
+    : variant(['어제 한 가지는 넘어가도 괜찮아요. 오늘 것만 봐요.', '어제는 바빴나 봐요. 오늘 한 가지만 챙겨 봐요.', '어제 것은 그냥 두고, 오늘 한 가지만 볼게요.'], snap.meta.date);
+}
+
+/** 일요일(한국 날짜)에만: 지난 7일 동안 마친 자리, 남긴 기록, 만난 사람, 해 본 한 가지. 개수만 셉니다. */
+export function weekStory(events, acts, now) {
+  const { date } = kstParts(new Date(now).toISOString());
+  if (new Date(`${date}T00:00:00Z`).getUTCDay() !== 0) return null;
+  const days = Array.from({ length: 7 }, (_, i) => kstParts(new Date(now - (6 - i) * 864e5).toISOString()).date);
+  const inWeek = events.filter(e => e?.start && !e.allDay && e.busy !== false && days.includes(kstParts(e.start).date) && endMs(e) <= now);
+  const people = new Set(inWeek.map(e => e.personId ?? (e.counterpart ? `c:${e.counterpart}` : null)).filter(Boolean));
+  const asked = days.map(d => actOf(acts?.[d])).filter(Boolean);
+  const out = { from: days[0], to: date, meetings: inWeek.length, memos: inWeek.filter(e => e.after).length, people: people.size, acts: asked.length, actsDone: asked.filter(a => a.answer === 'done').length };
+  out.line = !out.meetings && !out.acts
+    ? '이번 주는 조용했어요. 다음 주에 중요한 자리 하나를 먼저 넣어 보세요.'
+    : out.memos
+      ? `기록 ${out.memos}개가 쌓였어요. 다음에 같은 사람을 만날 때 꺼내 드려요.`
+      : out.meetings ? '이번 주 자리에 한 줄씩 남겨 두면 다음 만남 때 꺼내 드려요.' : '다음 주에도 하루 한 가지만 챙겨 봐요.';
+  return out;
+}
+
+// 문구 변주: 같은 장면이 이틀 내리 같은 틀로 나오지 않게 날짜로 돌려요(따로 저장하지 않음).
+const dayNo = date => Math.floor(Date.parse(`${date}T00:00:00Z`) / 864e5);
+export const variant = (list, date, salt = 0) => list[(((dayNo(date) + salt) % list.length) + list.length) % list.length];
 
 export const SAJU_VOICES = ['more', 'some', 'work'];
 /**
@@ -175,7 +225,7 @@ const EMPTY_TIP = {
 /**
  * 오늘 탭 맨 위 한 문장. 틀: "[오늘의 결]이라, [시각·자리]에서는 [행동 하나]"
  * 사주는 이유, 일정은 무대, 행동은 하나만. 규칙과 문장 틀만 씁니다.
- * @returns {{ scene, eyebrow, text, short?, eventId, mood, action: null | { kind: 'open'|'after'|'birth'|'add', label } }}
+ * @returns {{ scene, eyebrow, text, short?, eventId, mood, action: null | { kind: 'open'|'after'|'birth'|'add', label }, act?: string|null }}
  */
 export function storyLine(snap) {
   const { scene } = snap.meta;
@@ -188,19 +238,24 @@ export function storyLine(snap) {
   // 일정 카드 안에 실을 때: 시각·제목이 카드에 이미 있으니 뺀 문장
   const adviseShort = x => (x.advice.attitude ? `${lead}${x.advice.attitude}` : x.advice.prep);
 
-  if (scene === 'pre_meeting' && f) return out('곧 시작해요', advise(f) + left(f), { short: adviseShort(f) + left(f), eventId: f.eventId, mood: f.advice.mood, action: { kind: 'open', label: '준비 보기' } });
-  if (scene === 'in_meeting' && f) return out('지금', `${f.title} 중이에요. 끝나면 어땠는지 한 줄만 남겨 주세요.`, { eventId: f.eventId, mood: 'calm' });
+  const d = snap.meta.date;
+  // 오늘 한 가지(행동만): 했어요/못 했어요로 되묻는 말
+  const actOfEvent = x => x.advice.attitude ?? x.advice.prep ?? null;
+  if (scene === 'pre_meeting' && f) return out('곧 시작해요', advise(f) + left(f), { short: adviseShort(f) + left(f), eventId: f.eventId, mood: f.advice.mood, action: { kind: 'open', label: '준비 보기' }, act: actOfEvent(f) });
+  if (scene === 'in_meeting' && f) return out('지금', variant([`${f.title} 중이에요. 끝나면 어땠는지 한 줄만 남겨 주세요.`, `${f.title} 중이에요. 끝나고 떠오르는 것 하나만 적어 두세요.`, `${f.title} 중이에요. 마치면 기억할 말 한 줄만 남겨 주세요.`], d), { eventId: f.eventId, mood: 'calm' });
   if (scene === 'post_meeting' && f) {
     const who = f.advice.person?.name ?? f.counterpart;
-    return out('방금 끝난 자리', `${f.title} 어땠나요? 한 줄 남겨 두면 ${who ? `다음에 ${who} 님을 만날 때` : '다음 비슷한 자리에서'} 꺼내 드려요.`, { eventId: f.eventId, mood: 'thinking', action: { kind: 'after', label: '한 줄 남기기' } });
+    const next = who ? `다음에 ${who} 님을 만날 때` : '다음 비슷한 자리에서';
+    return out('방금 끝난 자리', variant([`${f.title} 어땠나요? 한 줄 남겨 두면 ${next} 꺼내 드려요.`, `${f.title}, 기억할 말이 있었나요? 적어 두면 ${next} 꺼내 드려요.`, `${f.title} 끝났어요. 약속한 것 하나만 적어 두면 ${next} 꺼내 드려요.`], d), { eventId: f.eventId, mood: 'thinking', action: { kind: 'after', label: '한 줄 남기기' } });
   }
-  if (scene === 'morning' && f) return out(snap.primary?.pickedBy === 'pinned' ? '내가 고른 오늘의 자리' : '오늘의 자리', advise(f) + left(f), { short: adviseShort(f) + left(f), eventId: f.eventId, mood: f.advice.mood, action: { kind: 'open', label: '자리 카드 보기' } });
+  if (scene === 'morning' && f) return out(snap.primary?.pickedBy === 'pinned' ? '내가 고른 오늘의 자리' : '오늘의 자리', advise(f) + left(f), { short: adviseShort(f) + left(f), eventId: f.eventId, mood: f.advice.mood, action: { kind: 'open', label: '자리 카드 보기' }, act: actOfEvent(f) });
   if (scene === 'evening') {
     const done = snap.day.events.filter(e => !e.allDay && e.busy && e.status === 'ended');
     const open = done.filter(e => e.memo === 'none').length;
     const tf = snap.day.tomorrowFirst;
     const tail = tf ? `내일은 ${tf.time} ${tf.title}부터예요.` : '내일은 아직 비어 있어요.';
-    return out('오늘 정리', `오늘 자리 ${done.length}개를 마쳤어요. ${open ? `기록이 없는 자리가 ${open}개 있어요. ` : ''}${tail}`, { eventId: tf?.eventId ?? null, mood: 'sleepy', action: tf ? { kind: 'open', label: '내일 자리 보기' } : null });
+    const head = variant([`오늘 자리 ${done.length}개를 마쳤어요.`, `수고했어요. 오늘 자리 ${done.length}개가 끝났어요.`, `오늘 자리 ${done.length}개를 잘 지나왔어요.`], d);
+    return out('오늘 정리', `${head} ${open ? `기록이 없는 자리가 ${open}개 있어요. ` : ''}${tail}`, { eventId: tf?.eventId ?? null, mood: 'sleepy', action: tf ? { kind: 'open', label: '내일 자리 보기' } : null });
   }
   // 빈 날(또는 남은 일정 없는 낮)
   // 생일이 없으면: 일정이 없을 땐 중요한 미팅 하나부터(첫 실행 순서), 일정이 있으면 생일을 권해요.
@@ -208,5 +263,6 @@ export function storyLine(snap) {
     ? out('처음이라면', '가장 중요한 미팅 하나를 넣어 보세요. 그 자리에 맞는 옷차림과 대화 한 줄을 바로 알려 드려요.', { action: { kind: 'add', label: '미팅 넣기' } })
     : out('오늘 할 한 가지', '생일을 넣으면 오늘에 맞는 한 가지를 알려 드려요.', { action: { kind: 'birth', label: '생일 넣기' } });
   const free = scene === 'empty_day' ? '일정 없는 오늘은' : '남은 시간은';
-  return out('오늘 할 한 가지', `${lead}${free} ${EMPTY_TIP[t.theme] ?? EMPTY_TIP.준비}`, { action: scene === 'empty_day' ? { kind: 'add', label: '일정 넣기' } : null });
+  const tip = EMPTY_TIP[t.theme] ?? EMPTY_TIP.준비;
+  return out('오늘 할 한 가지', `${lead}${free} ${tip}`, { action: scene === 'empty_day' ? { kind: 'add', label: '일정 넣기' } : null, act: scene === 'empty_day' ? tip : null });
 }

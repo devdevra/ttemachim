@@ -39,6 +39,18 @@
         <p class="story-line" id="story-line"></p>
         <button type="button" class="btn sm" id="story-act" hidden></button>
       </div>
+      <p class="small muted act-recall" id="act-recall" hidden></p>
+      <div class="card act-card" id="act-card" hidden>
+        <p class="eyebrow" id="act-k">오늘 한 가지</p>
+        <p class="act-t" id="act-text"></p>
+        <div class="act-chips" role="group" aria-label="해 봤는지 답하기"><button type="button" class="chip press" data-act="done">했어요</button><button type="button" class="chip press" data-act="skip">못 했어요</button></div>
+        <p class="small muted" id="act-note" role="status" hidden></p>
+      </div>
+      <div class="card week-card" id="week-card" hidden>
+        <p class="eyebrow" id="week-k">이번 주 이야기</p>
+        <ul class="week-grid" id="week-grid"></ul>
+        <p class="small" id="week-line"></p>
+      </div>
       <div class="card evening-card" id="evening-card" hidden>
         <p class="card-title">오늘 정리</p>
         <p class="ec-h">오늘 마친 자리</p>

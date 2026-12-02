@@ -175,7 +175,7 @@ let nextTimer = null;
 let story = null;
 async function renderStory() {
   try { story = await api('/api/story'); } catch { story = null; }
-  renderNext(); renderEvening();
+  renderNext(); renderEvening(); renderActs();
 }
 // 저녁 정리 카드: 오늘 일정이 모두 끝난 저녁에 오늘 마친 자리와 내일을 한 장으로 보여 줘요.
 async function renderEvening() {
@@ -207,6 +207,39 @@ async function renderEvening() {
   const wl = b?.weather?.line ?? null;
   $('#ec-weather').hidden = !wl; $('#ec-weather').textContent = wl ?? '';
 }
+// 재방문 장치: 오늘 한 가지(저녁엔 오늘 것, 다음 날엔 어제 것)를 했어요/못 했어요로 묻고, 답한 다음 날엔 한 줄로 되짚어요.
+// 일요일엔 이번 주 이야기(개수만). 점수나 연속 기록은 보여 주지 않아요.
+function renderActs() {
+  const ask = story?.ask ?? null, card = $('#act-card');
+  card.hidden = !ask;
+  if (ask) {
+    $('#act-k').textContent = ask.when === 'today' ? '오늘 한 가지, 해 봤나요?' : '어제 한 가지, 해 봤나요?';
+    $('#act-text').textContent = ask.text;
+    card.querySelector('.act-chips').hidden = false; $('#act-note').hidden = true;
+    card.dataset.date = ask.date;
+  }
+  const recall = story?.recall ?? null;
+  $('#act-recall').hidden = !recall; $('#act-recall').textContent = recall ?? '';
+  const w = story?.week ?? null;
+  $('#week-card').hidden = !w;
+  if (w) {
+    const items = [['마친 자리', w.meetings], ['남긴 기록', w.memos], ['만난 사람', w.people], ['해 본 한 가지', w.acts ? `${w.actsDone}/${w.acts}` : 0]];
+    $('#week-k').textContent = `이번 주 이야기 · ${Number(w.from.slice(5, 7))}월 ${Number(w.from.slice(8))}일부터`;
+    $('#week-grid').replaceChildren(...items.map(([k, v]) => el('li', {}, el('b', {}, String(v)), el('span', {}, k))));
+    $('#week-line').textContent = w.line;
+  }
+}
+$('#act-card').addEventListener('click', async e => {
+  const b = e.target.closest('[data-act]'); if (!b) return;
+  const card = $('#act-card'), note = $('#act-note');
+  try {
+    await api('/api/acts', { date: card.dataset.date, answer: b.dataset.act });
+    card.querySelector('.act-chips').hidden = true;
+    note.hidden = false;
+    note.textContent = b.dataset.act === 'done' ? '기록했어요. 잘했어요.' : '기록했어요. 다음 한 가지는 더 가볍게 가요.';
+    mascot.react(b.dataset.act === 'done' ? 'approved' : 'declined');
+  } catch (err) { toast(err.message ?? '저장하지 못했어요.'); }
+});
 function renderStoryCard(line) {
   $('#story-card').hidden = !line;
   if (!line) return;

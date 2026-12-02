@@ -907,3 +907,14 @@ button.ab-ev:active { transform: scale(.98) }
 .next-outfit > span, .next-alerts li { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden }
 .next-alerts { list-style: none; padding-left: 0 }
 .next-alerts li::before { content: '! '; font-weight: 800; color: var(--mark) }
+
+/* 스토리 7단계: 오늘 한 가지·되짚기·이번 주 이야기 */
+.act-recall { margin: 10px 4px 0 }
+.act-card .act-t { margin: 4px 0 12px; font-size: 15.5px; line-height: 1.5 }
+.act-chips { display: flex; gap: 8px }
+.act-chips .chip { flex: 1; min-height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); font: 600 15px var(--body) }
+.act-chips .chip[data-act="done"] { background: var(--next-bg); border-color: var(--next-bg); color: var(--on-next) }
+.week-grid { list-style: none; margin: 8px 0 10px; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px }
+.week-grid li { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 2px; border-radius: 12px; background: var(--fill) }
+.week-grid b { font: 700 20px/1.1 var(--display); color: var(--accent) }
+.week-grid span { font-size: 12px; color: var(--muted); text-align: center }

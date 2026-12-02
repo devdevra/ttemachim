@@ -223,7 +223,7 @@ test('한 문장: 장면마다 틀을 따르고 금지어가 없음', () => {
   assert.match(post.text, /박 이사 님/);
   const eve = lineAt([a, b, c], '18:00');
   assert.equal(eve.eventId, 'c');
-  assert.match(eve.text, /오늘 자리 2개를 마쳤어요\. 기록이 없는 자리가 2개 있어요\. 내일은 08:00 조찬부터예요\./);
+  assert.match(eve.text, /오늘 자리 2개(를 마쳤어요|가 끝났어요|를 잘 지나왔어요)\. 기록이 없는 자리가 2개 있어요\. 내일은 08:00 조찬부터예요\./);
   assert.match(lineAt([], '09:00').text, /의 날이라, 일정 없는 오늘은 /);
   assert.equal(lineAt([], '09:00', null).action.kind, 'add'); // 첫 실행: 미팅 하나 먼저
   assert.equal(lineAt([ev('a', '단가 협상', '08:00', '08:30', { after: 'x' })], '09:00', null).action.kind, 'birth');
@@ -289,5 +289,76 @@ test('사주 말투 저장 API: 정해진 값만, 탈퇴하면 지움', async ()
     assert.equal((await (await fetch(`${base}/api/story`)).json()).prefs.sajuVoice, 'work');
     const { USER_KINDS } = await import('../server/users.js');
     assert.ok(USER_KINDS.includes('prefs'));
+  } finally { await new Promise(r => srv.close(r)); }
+});
+
+// ── 7단계: 재방문 장치 ──
+test('문구 변주: 같은 장면이 이틀 내리 같은 틀로 나오지 않음', async () => {
+  const { variant } = await import('../src/content/story.js');
+  const list = ['a', 'b', 'c'];
+  const days = ['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04'].map(d => variant(list, d));
+  for (let i = 1; i < days.length; i++) assert.notEqual(days[i], days[i - 1]);
+  const a = ev('a', '단가 협상', '14:00', '15:00', { counterpart: '박 이사' });
+  const t1 = buildStorySnapshot({ birth: me, events: [a], now: at('15:30') }).line.text;
+  const t2 = buildStorySnapshot({ birth: me, events: [{ ...a, start: iso('14:00', '2026-12-03'), end: iso('15:00', '2026-12-03') }], now: at('15:30', '2026-12-03') }).line.text;
+  assert.notEqual(t1, t2);
+  for (const t of [t1, t2]) assert.match(t, /박 이사 님을 만날 때 꺼내 드려요\./);
+});
+
+test('오늘 한 가지: 행동을 권하는 장면에만 act가 있고, 저녁엔 오늘 것을, 다음 날엔 어제 것을 물음', () => {
+  const a = ev('a', '단가 협상', '14:00', '15:00', { counterpart: '박 이사' });
+  const morning = buildStorySnapshot({ birth: me, events: [a], now: at('08:00') });
+  assert.ok(morning.line.act && morning.line.act.length > 4);
+  assert.equal(buildStorySnapshot({ birth: me, events: [a], now: at('15:30') }).line.act, undefined);
+  const acts = { [D]: { text: morning.line.act, eventId: 'a', answer: null } };
+  const eve = buildStorySnapshot({ birth: me, events: [{ ...a, after: '좋았음' }], now: at('20:00'), acts });
+  assert.deepEqual(eve.ask, { date: D, when: 'today', text: morning.line.act });
+  const next = buildStorySnapshot({ birth: me, events: [], now: at('08:00', '2026-12-03'), acts });
+  assert.equal(next.ask.when, 'yesterday'); assert.equal(next.recall, null);
+  const answered = buildStorySnapshot({ birth: me, events: [], now: at('08:00', '2026-12-03'), acts: { [D]: { ...acts[D], answer: 'skip' } } });
+  assert.equal(answered.ask, null);
+  assert.match(answered.recall, /괜찮아요|바빴나 봐요|그냥 두고/);
+  assert.doesNotMatch(answered.recall, FORBIDDEN);
+});
+
+test('이번 주 이야기: 일요일에만, 개수만 세고 점수·연속 기록은 없음', async () => {
+  const { weekStory } = await import('../src/content/story.js');
+  const sun = '2026-12-06';
+  const evs = [
+    ev('a', '단가 협상', '14:00', '15:00', { personId: 'p1', after: '메모' }),
+    ev('b', '팀 회의', '10:00', '11:00', { date: '2026-12-04' }),
+    ev('c', '조찬', '08:00', '09:00', { date: '2026-12-05', personId: 'p1' }),
+    ev('d', '지난주', '08:00', '09:00', { date: '2026-11-29' })
+  ];
+  const acts = { [D]: { text: 'x', answer: 'done' }, '2026-12-04': { text: 'y', answer: 'skip' }, '2026-12-03': { text: 'z', answer: null } };
+  const w = weekStory(evs, acts, at('19:00', sun));
+  assert.deepEqual({ ...w, line: undefined }, { from: '2026-11-30', to: sun, meetings: 3, memos: 1, people: 1, acts: 3, actsDone: 1, line: undefined });
+  assert.ok(!/점|연속|일째/.test(w.line));
+  assert.equal(weekStory(evs, acts, at('19:00', '2026-12-05')), null);
+});
+
+test('API: 오늘 한 가지를 한 번만 남기고, 했어요/못 했어요는 오늘·어제만', async () => {
+  let now = at('08:00');
+  const app = await createApp({ today: () => D, clock: () => now });
+  const ctx = await app.openUser('local');
+  ctx.schedule.approve(ctx.schedule.propose({ title: '단가 협상', durationMinutes: 60, options: [{ start: `${D}T14:00:00+09:00`, reason: 't' }] }).id, 0);
+  await ctx.persist();
+  const srv = createServer(app.handle);
+  await new Promise(r => srv.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${srv.address().port}`;
+  const post = async (p, body) => { const r = await fetch(base + p, { method: 'POST', headers: { 'content-type': 'application/json', 'x-ttemachim': '1' }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json() }; };
+  try {
+    assert.equal((await post('/api/profile', { date: '1990-05-15', time: '10:30', gender: 'male', consent: true })).status, 200);
+    const s1 = await (await fetch(`${base}/api/story`)).json();
+    assert.ok(s1.acts.today?.text);
+    now = at('15:30');
+    const s2 = await (await fetch(`${base}/api/story`)).json();
+    assert.equal(s2.acts.today.text, s1.acts.today.text);
+    assert.equal((await post('/api/acts', { date: '2026-11-20', answer: 'done' })).status, 400);
+    assert.equal((await post('/api/acts', { date: D, answer: 'maybe' })).status, 400);
+    assert.equal((await post('/api/acts', { date: D, answer: 'done' })).status, 200);
+    now = at('20:00');
+    const s3 = await (await fetch(`${base}/api/story`)).json();
+    assert.equal(s3.acts.today.answer, 'done'); assert.equal(s3.ask, null);
   } finally { await new Promise(r => srv.close(r)); }
 });
