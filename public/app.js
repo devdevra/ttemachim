@@ -84,7 +84,12 @@ window.addEventListener('popstate', e => {
 
 function renderToday() {
   const t = state.today;
-  $('#today-date').textContent = KO_LONG.format(new Date(`${t.date}T12:00:00+09:00`));
+  const tday = new Date(`${t.date}T12:00:00+09:00`);
+  $('#today-date').textContent = KO_LONG.format(tday);
+  $('#today-year').textContent = `${t.date.slice(0, 4)}년`;
+  $('#today-md').textContent = `${Number(t.date.slice(5, 7))}월 ${Number(t.date.slice(8))}일`;
+  $('#today-wd').textContent = `${WD[dowOf(t.date)]}요일`;
+  $('#today-add').onclick = () => openNewEvent(t.date);
   $('#today-pillar').textContent = `일진 ${t.day}`;
   restoreTarot(t.date);
   $('#today-element').textContent = `${t.hanja}\n오늘의 색 ${t.elementKo}(${COLOR_KO[t.element]})`;
@@ -92,7 +97,8 @@ function renderToday() {
   const me = state.personal;
   $('#color-card').hidden = !me;
   renderSetup();
-  $('#today-headline').hidden = !me; $('#today-sub').hidden = !me?.sub; $('#today-reason').hidden = !me?.reasons;
+  $('#today-headline').textContent = `오늘 일진은 ${t.day}예요. 생일을 넣으면 나에게 맞춰 알려 드려요.`;
+  $('#today-sub').hidden = !me?.sub; $('#today-reason').hidden = !me?.reasons;
   if (me) {
     $('#today-headline').textContent = me.headline;
     $('#today-sub').textContent = me.sub ?? '';
@@ -101,7 +107,8 @@ function renderToday() {
     $('#today-pillar').textContent = `일진 ${t.day} · ${me.theme}의 날`;
     $('#today-element').textContent = '';
     $('#color-swatch').style.background = me.color.hex;
-    $('#color-title').textContent = `오늘의 색 ${me.color.name}(${me.color.elementKo})`;
+    $('#color-title').textContent = me.color.name;
+    $('#color-title').title = `${me.color.elementKo}의 색`;
     $('#color-tip').textContent = `${me.color.tones} 톤을 ${me.color.items}에 써 보세요. 자리의 격식이 먼저예요.`;
     const w = me.why;
     $('#why-list').replaceChildren(...[
@@ -114,6 +121,7 @@ function renderToday() {
   // 마침이: 오늘의 결이 기본 표정, 넥타이는 오늘의 색(생일이 없으면 오늘 일진의 오행)
   mascot.setBase(me?.mood ?? 'calm', me?.color.element ?? t.element);
   const mine = state.events.filter(e => dateOf(e.start) <= t.date && dateOf(new Date(Date.parse(e.end) - 1).toISOString()) >= t.date);
+  $('#today-count').textContent = mine.length ? String(mine.length) : '';
   $('#events').replaceChildren(...(mine.length ? mine.map(e => evRow(e)) : [el('li', { class: 'ev-empty' }, '오늘은 일정이 없어요. ', el('button', { type: 'button', class: 'link-btn', onclick: () => openNewEvent(t.date) }, '일정 넣기'), state.setup?.calendar ? null : ' · ', state.setup?.calendar ? null : el('button', { type: 'button', class: 'link-btn', 'data-card': 'cal-card' }, '내 캘린더 가져오기'))]));
   // 오늘 끝난 미팅 가운데 기록이 없는 것: 한 줄로 물어봐요(알림으로 재촉하지 않음).
   // 맨 위 카드가 이미 '방금 끝난 자리'로 묻는 일정은 빼요.
@@ -150,12 +158,14 @@ function evRow(e) {
     el('span', { class: 'ev-time' }, e.allDay ? '종일' : timeOf(e.start)),
     el('span', { class: 'ev-main' }, el('span', { class: 'ev-title' }, e.title), src || e.location ? el('span', { class: 'ev-tip' }, [e.location, src].filter(Boolean).join(' · ')) : null), el('span')));
   const a = e.advice ?? {};
-  const tip = [e.location, e.guest?.savedAt && '상대 저장함', e.guest?.answer && '답변 옴', e.todos?.length && `준비 ${e.todos.filter(t => t.done).length}/${e.todos.length}`, a.kindKo, a.dressKo, e.seriesId && REPEAT_KO[e.repeat?.freq], src].filter(Boolean).join(' · ');
-  const dot = el('span', { class: 'ev-dot', 'aria-hidden': 'true' }); if (a.hex) dot.style.background = a.hex; else dot.hidden = true;
-  return el('li', { class: 'ev', 'data-id': e.id }, el('button', { type: 'button', class: 'ev-btn', onclick: () => openMeeting(e.id) },
-    el('time', { class: 'ev-time', datetime: e.start }, timeOf(e.start), el('small', {}, lenKo(mins))),
-    el('span', { class: 'ev-main' }, el('span', { class: 'ev-title' }, e.title), tip ? el('span', { class: 'ev-tip' }, tip) : null),
-    el('span', { class: 'ev-end' }, dot, chev())));
+  // 새 시안: 시각 아래 끝나는 시각, 제목 아래 상대·장소. 자리 성격은 일정 탭에서 작은 꼬리표로(글자 병기).
+  const info = [e.counterpart, e.location, e.guest?.savedAt && '상대 저장함', e.guest?.answer && '답변 옴', e.todos?.length && `준비 ${e.todos.filter(t => t.done).length}/${e.todos.length}`, e.seriesId && REPEAT_KO[e.repeat?.freq], src].filter(Boolean);
+  const tip = (info.length ? info : [a.kindKo]).filter(Boolean).join(' · ');
+  const sameDay = dateOf(e.start) === dateOf(new Date(Date.parse(e.end) - 1).toISOString());
+  return el('li', { class: `ev k-${e.kind ?? 'none'}`, 'data-id': e.id }, el('button', { type: 'button', class: 'ev-btn', onclick: () => openMeeting(e.id), 'aria-label': `${timeOf(e.start)}부터 ${lenKo(mins)}, ${e.title}${tip ? `, ${tip}` : ''}` },
+    el('time', { class: 'ev-time', datetime: e.start }, timeOf(e.start), el('small', {}, sameDay ? timeOf(e.end) : lenKo(mins))),
+    el('span', { class: 'ev-main' }, a.kindKo ? el('span', { class: 'ev-kind' }, a.kindKo) : null, el('span', { class: 'ev-title' }, e.title), tip ? el('span', { class: 'ev-tip' }, tip) : null),
+    el('span', { class: 'ev-end' }, chev())));
 }
 const svg = (d, cls) => { const n = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); n.setAttribute('viewBox', '0 0 24 24'); n.setAttribute('aria-hidden', 'true'); if (cls) n.setAttribute('class', cls); const p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); p.setAttribute('d', d); n.append(p); return n; };
 const chev = () => svg('M9 6l6 6-6 6', 'chev');
@@ -222,7 +232,9 @@ function renderNext() {
   if (merged) {
     $('#next-outfit').hidden = !o; $('#next-outfit-t').textContent = (o?.eventId === focus.id ? o.short : o?.line) ?? '';
     $('#next-swatch').hidden = !o?.hex; if (o?.hex) $('#next-swatch').style.background = o.hex;
-    $('#next-alerts').replaceChildren(...story.day.alerts.map(a => el('li', {}, a.text)));
+    // 카드가 길어지지 않게 주의할 시간은 두 줄까지, 나머지는 개수만.
+    const al = story.day.alerts;
+    $('#next-alerts').replaceChildren(...al.slice(0, 2).map(a => el('li', {}, a.text)), ...(al.length > 2 ? [el('li', { class: 'more-n' }, `겹치는 시간 ${al.length - 2}곳 더 있어요. 일정 탭에서 볼 수 있어요.`)] : []));
   }
   document.body.classList.toggle('brief-merged', merged);
   renderDayNotes();
@@ -231,14 +243,13 @@ function renderNext() {
   card.onclick = () => openMeeting(e.id);
   const day = dateOf(e.start), today = state.today.date;
   const gap = Math.round((Date.parse(`${day}T00:00:00+09:00`) - Date.parse(`${today}T00:00:00+09:00`)) / 864e5);
-  $('#next-when').textContent = `${gap <= 0 ? '오늘' : gap === 1 ? '내일' : KO.format(new Date(e.start))} ${KO_T.format(new Date(e.start))}`;
+  $('#next-when').textContent = gap <= 0 ? '다음 미팅' : gap === 1 ? '내일 미팅' : `${KO.format(new Date(e.start))} 미팅`;
   $('#next-title').textContent = e.title;
+  $('#next-time').replaceChildren(el('b', {}, timeOf(e.start)), el('span', { class: 'nt-dash', 'aria-hidden': 'true' }, '—'), el('span', { class: 'sr' }, '부터 '), timeOf(e.end));
+  paintClock(timeOf(e.start));
   const a = e.advice ?? {};
-  const meta = $('#next-meta'); meta.replaceChildren();
-  if (a.hex) { const sw = el('i', { class: 'sw' }); sw.style.background = a.hex; meta.append(el('span', {}, sw, a.dressKo ?? '옷 색')); }
-  else if (a.dressKo) meta.append(el('span', {}, a.dressKo));
-  if (a.kindKo) meta.append(el('span', {}, a.kindKo));
-  if (e.counterpart) meta.append(el('span', {}, e.counterpart));
+  const where = [e.counterpart, e.location].filter(Boolean).join(' · ') || a.kindKo || '';
+  $('#next-meta').replaceChildren(...(where ? [svg('M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z', 'pin'), el('span', {}, where)] : []));
   const tick = () => {
     const left = Date.parse(e.start) - Date.now();
     const m = Math.ceil(left / 60000);
@@ -248,6 +259,14 @@ function renderNext() {
   };
   $('#next-cd').textContent = ''; tick();
   nextTimer = setInterval(tick, 30000);
+}
+// 다음 미팅 카드의 시계: 시작 시각을 가리켜요(지금 시각이 아니라 약속 시각).
+function paintClock(hhmm) {
+  const t = $('#nc-ticks');
+  if (!t.childElementCount) for (let i = 0; i < 60; i++) { const big = i % 5 === 0; const l = document.createElementNS('http://www.w3.org/2000/svg', 'line'); l.setAttribute('x1', '50'); l.setAttribute('y1', big ? '9' : '7'); l.setAttribute('x2', '50'); l.setAttribute('y2', big ? '14' : '9.5'); l.setAttribute('transform', `rotate(${i * 6} 50 50)`); if (big) l.setAttribute('class', 'big'); t.append(l); }
+  const [h, m] = hhmm.split(':').map(Number);
+  $('#nc-h').setAttribute('transform', `rotate(${(h % 12) * 30 + m / 2} 50 50)`);
+  $('#nc-m').setAttribute('transform', `rotate(${m * 6} 50 50)`);
 }
 function renderSetup() {
   const s = state.setup ?? { meeting: false, birth: !!state.personal, calendar: false, push: false };
@@ -1583,7 +1602,10 @@ async function renderCal(fresh) {
   for (const m of ['week', 'month']) $('#cal-seg').classList.toggle(m, cal.mode === m);
   $('#cal-seg').querySelectorAll('button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.mode === cal.mode)));
   $('#cal-year').textContent = `${cal.sel.slice(0, 4)}년`;
-  $('#cal-title').textContent = `${Number(cal.sel.slice(5, 7))}월`;
+  $('#cal-title').textContent = `${Number(cal.sel.slice(5, 7))}월 일정`;
+  const md = d => `${Number(d.slice(5, 7))}. ${Number(d.slice(8))}.`;
+  { const w0 = addDays(cal.sel, -dowOf(cal.sel)); $('#cal-range').textContent = cal.mode === 'week' ? `${md(w0)} – ${md(addDays(w0, 6))}` : cal.mode === 'day' ? `${Number(cal.sel.slice(5, 7))}월 ${Number(cal.sel.slice(8))}일 ${WD[dowOf(cal.sel)]}요일` : `${cal.sel.slice(0, 4)}년 ${Number(cal.sel.slice(5, 7))}월`; }
+  $('#cal-today').hidden = cal.sel === today;
   let data; try { data = await calData(); } catch (e) { $('#cal-dayline').textContent = e.message; return; }
   if (seq !== calSeq) return;
   const byDate = new Map(data.days.map(d => [d.date, d]));
@@ -1612,7 +1634,9 @@ async function renderCal(fresh) {
   const d = byDate.get(cal.sel);
   $('#cal-hol-note').hidden = !data.days.some(x => x.holiday);
   $('#cal-reason').hidden = !(d?.mark && d.reason); $('#cal-reason').textContent = d?.mark ? d.reason ?? '' : '';
-  $('#cal-dayline').replaceChildren(el('b', {}, KO_LONG.format(new Date(`${cal.sel}T12:00:00+09:00`))), ...(d?.holiday ? [el('span', { class: 'tag warn' }, d.holiday)] : []), el('span', { class: 'muted' }, [d?.lunar && lunarKo(d.lunar), d?.pillar && `일진 ${d.pillar}`, d?.theme && `${d.theme}의 날`, d?.mark && MARK_KO[d.mark]].filter(Boolean).join(' · ')));
+  const nOn = eventsOn(data, cal.sel).length + pendingOn(data, cal.sel).length;
+  $('#cal-dayline').replaceChildren(...(cal.sel === today ? [el('span', { class: 'tag ok' }, '오늘')] : []), el('b', {}, `${Number(cal.sel.slice(8))}일 ${WD[dowOf(cal.sel)]}요일`), ...(d?.holiday ? [el('span', { class: 'tag warn' }, d.holiday)] : []), el('span', { class: 'muted dl-n' }, nOn ? `일정 ${nOn}개` : ''));
+  $('#cal-dayfoot').replaceChildren(el('span', {}, [d?.pillar && `일진 ${d.pillar}`, d?.theme && `${d.theme}의 날`, d?.mark && MARK_KO[d.mark]].filter(Boolean).join(' · ')), el('span', {}, d?.lunar ? lunarKo(d.lunar) : ''));
   const rows = [...eventsOn(data, cal.sel).map(e => evRow(e)), ...pendingOn(data, cal.sel).map(p => el('li', { class: 'ev ev-prop' }, el('button', { type: 'button', class: 'ev-btn', 'data-go': 'chat' },
     el('span', { class: 'ev-time' }, timeOf(p.options[0].start), el('small', {}, lenKo(p.durationMinutes))),
     el('span', { class: 'ev-main' }, el('span', { class: 'ev-title' }, p.title), el('span', { class: 'ev-tip' }, '마침이 제안 · 눌러서 고르기')),

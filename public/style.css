@@ -780,3 +780,125 @@ button.ab-ev:active { transform: scale(.98) }
 .ec-h { margin: 6px 0 0; font-size: 12px; font-weight: 700; color: var(--muted) }
 .ec-open .ev-tip { color: var(--accent, var(--fg)); font-weight: 500 }
 .evening-card #ec-add { align-self: flex-start }
+
+/* ───── 새 모바일 시안 1단계: 오늘·일정 (2026-12-02) ───── */
+.sr { white-space: nowrap }
+/* 오늘 머리: 2026년 / 12월 2일 수요일 + 일정 넣기 */
+.today-top { align-items: flex-end }
+.today-top h1, .cal-top h1 { font-size: 30px; letter-spacing: -.03em }
+.today-top h1 small { font-size: 17px; font-weight: 500; color: var(--muted); letter-spacing: 0 }
+.add-btn { width: 48px; height: 48px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); display: grid; place-items: center; cursor: pointer; box-shadow: var(--shadow); flex: none }
+.add-btn svg { stroke-width: 1.9 }
+
+/* 다음 미팅: 밝은 세이지 카드, 오른쪽 위 시계는 약속 시각을 가리켜요 */
+.next { position: relative; background: var(--sage); color: var(--fg); border: 1px solid var(--sage-line); border-radius: 22px; padding: 18px 20px 14px; gap: 4px; box-shadow: none }
+.next-k { justify-content: flex-start; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; opacity: 1; padding-right: 96px }
+.next-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--fg); flex: none }
+.next-cd { font-weight: 700; padding-left: 9px; border-left: 1px solid var(--sage-line); line-height: 1 }
+.next-t { font: 700 22px/1.3 var(--display); letter-spacing: -.02em; margin-top: 8px; padding-right: 96px }
+.next-time { display: flex; align-items: baseline; gap: 6px; font-size: 16px; color: var(--muted); font-variant-numeric: tabular-nums; padding-right: 96px }
+.next-time b { font-size: 24px; font-weight: 750; color: var(--fg); letter-spacing: -.02em }
+.next-clock { position: absolute; right: 16px; top: 16px; width: 84px; height: 84px; pointer-events: none }
+.nc-face { fill: color-mix(in srgb, var(--surface) 45%, transparent); stroke: var(--sage-line); stroke-width: 1.5 }
+.nc-ticks line { stroke: var(--muted); stroke-width: .8; opacity: .55 }
+.nc-ticks line.big { stroke-width: 1.4; opacity: .8 }
+.nc-h { stroke: var(--fg); stroke-width: 3.2; stroke-linecap: round }
+.nc-m { stroke: var(--fg); stroke-width: 2; stroke-linecap: round }
+.nc-c { fill: var(--fg) }
+.next-story { border-top-color: var(--sage-line); margin-top: 10px }
+.next-eyebrow { color: var(--accent); opacity: 1 }
+.next-outfit .sw, .next-m .sw { box-shadow: 0 0 0 2px var(--surface) }
+.next-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; padding-top: 12px; border-top: 1.5px dashed var(--sage-line) }
+.next-m { display: flex; align-items: center; gap: 6px; font-size: 13.5px; color: var(--muted); opacity: 1; min-width: 0 }
+.next-m span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.next-m .pin { width: 15px; height: 15px; flex: none; stroke-width: 1.8 }
+.next-go { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; white-space: nowrap; flex: none }
+.next-go i { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: color-mix(in srgb, var(--fg) 9%, transparent) }
+.next-go svg { stroke-width: 2 }
+
+/* 마침이 브리핑: 접힌 한 줄, 펼치면 오늘의 결·옷·주의할 시간·날씨 */
+.brief-row { border-bottom: 1px solid var(--line) }
+.brief-row > summary { list-style: none; display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 8px 0 12px; cursor: pointer }
+.brief-row > summary::-webkit-details-marker { display: none }
+.brief-row .mascot.sm { width: 44px; height: 44px; border-radius: 50%; background: var(--soft); overflow: hidden }
+.br-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px }
+.br-text b { font-size: 14px }
+.br-text .headline { font: 400 13.5px/1.45 var(--body); color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden }
+.brief-row[open] .br-text .headline { -webkit-line-clamp: unset; color: var(--fg) }
+.brief-row .chev, .ref-row .chev, .more .chev { width: 18px; height: 18px; flex: none; color: var(--faint); transition: transform var(--t-s) var(--e-std) }
+.brief-row > summary .chev { transform: rotate(90deg) }
+.brief-row[open] > summary .chev { transform: rotate(-90deg) }
+.br-body { display: flex; flex-direction: column; gap: 8px; padding: 0 0 16px 56px }
+.br-body .briefing { display: flex; flex-direction: column; gap: 8px }
+.br-el { white-space: pre-line }
+
+/* 오늘 일정: 시각 | 줄과 점 | 제목·상대·장소 */
+.block-head h2 { display: flex; align-items: center; gap: 8px }
+.count { display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 999px; background: var(--fill); font: 700 12px/1 var(--body); color: var(--muted) }
+.count:empty { display: none }
+.link-btn.more { display: inline-flex; align-items: center; gap: 2px; text-decoration: none; color: var(--muted); font-weight: 600 }
+.events li { border-bottom: 0 }
+.ev-btn, .ev-plain { grid-template-columns: 52px 1fr auto; gap: 0 12px; align-items: start; position: relative; padding: 14px 2px }
+.ev-time { color: var(--fg); font-size: 15px; font-variant-numeric: tabular-nums }
+.ev-time small { margin-top: 3px; color: var(--muted) }
+.ev-main { padding: 0 0 14px 20px; border-bottom: 1px solid var(--line-soft); gap: 3px }
+.events li:last-child .ev-main { border-bottom: 0 }
+.ev-btn::before { content: ""; position: absolute; left: 68px; top: 0; bottom: 0; width: 1.5px; background: var(--line) }
+.ev-btn::after { content: ""; position: absolute; left: 64.5px; top: 20px; width: 8px; height: 8px; border-radius: 50%; background: var(--line-strong, var(--muted)); box-shadow: 0 0 0 3px var(--bg) }
+.events li:first-child .ev-btn::before { top: 20px }
+.events li:last-child .ev-btn::before { bottom: auto; height: 24px }
+.events li:only-child .ev-btn::before { display: none }
+.ev.k-first .ev-btn::after, .ev.k-negotiation .ev-btn::after, .ev.k-presentation .ev-btn::after { background: var(--accent) }
+.ev.k-internal .ev-btn::after { background: var(--info) }
+.ev.k-meal .ev-btn::after { background: var(--gold) }
+.ev-prop .ev-btn::after { background: transparent; box-shadow: 0 0 0 1.5px var(--gold) inset, 0 0 0 3px var(--bg) }
+.ev-end { align-self: center; margin-top: -14px }
+.ev-title { font-size: 16px }
+.ev-kind { align-self: flex-start; display: inline-flex; align-items: center; gap: 5px; margin-bottom: 3px; padding: 2px 8px; border-radius: 6px; font-size: 12px; font-weight: 650; background: var(--soft); color: var(--accent) }
+.ev-kind::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor }
+.ev.k-internal .ev-kind { background: var(--info-soft); color: var(--info) }
+.ev.k-meal .ev-kind { background: var(--gold-soft); color: var(--gold-ink) }
+.tl .ev-kind { display: none }
+.ev-empty { border-bottom: 0 }
+
+/* 오늘의 참고: 오늘의 색 한 줄, 오늘의 타로 세 장 */
+.today-ref { gap: 0 }
+.today-ref h2 { margin-bottom: 4px }
+.ref-row { border-bottom: 1px solid var(--line) }
+.ref-row > summary { list-style: none; display: flex; align-items: center; gap: 10px; min-height: 60px; cursor: pointer }
+.ref-row > summary::-webkit-details-marker { display: none }
+.ref-row > summary b { font-size: 15px }
+.ref-row .swatch { width: 28px; height: 28px }
+.ref-row[open] > summary .chev { transform: rotate(90deg) }
+.ref-row > summary .chev { margin-left: auto }
+.ref-k { font-size: 14px; color: var(--muted) }
+.ref-body { display: flex; flex-direction: column; gap: 6px; padding: 0 0 14px 38px }
+.ref-tarot { display: grid; grid-template-columns: 1fr 150px; grid-template-rows: auto auto; align-items: center; column-gap: 12px; padding: 14px 0 6px }
+.ref-tarot > .ref-k { grid-column: 1; grid-row: 1; align-self: end; font-size: 15px; font-weight: 700; color: var(--fg) }
+.ref-tarot > .tarot-hint { grid-column: 1; grid-row: 2; align-self: start; text-align: left; margin: 0 }
+.ref-tarot > .tarot-pick { grid-column: 2; grid-row: 1 / 3; max-width: none; padding: 0; gap: 7px; margin: 0 }
+.ref-tarot > .tarot-face, .ref-tarot > #tarot-note { grid-column: 1 / -1 }
+.ref-tarot .tarot-back img { border-radius: 6px }
+:root { --info: #325781; --info-soft: #EAF0F8; --line-strong: #829792 }
+@media (prefers-color-scheme: dark) { :root { --info: #9DB8E0; --info-soft: #1E2A3A; --line-strong: #5E746B } }
+
+/* 일정 탭: 제목 줄에 찾기·'+ 일정', 그 아래 일·주·월과 오늘, 기간 줄 */
+.cal-top .top-acts { gap: 4px }
+.btn.add-ev { min-height: 44px; padding: 0 16px 0 12px; border-radius: 12px; display: inline-flex; align-items: center; gap: 4px; font-weight: 700 }
+.btn.add-ev svg { stroke-width: 2.2 }
+.cal-modes { display: flex; align-items: center; justify-content: space-between; gap: 10px }
+.cal-modes .seg2 { width: 180px }
+.today-chip { min-height: 40px; padding: 0 16px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); font-weight: 600 }
+.today-chip[hidden] { display: inline-flex !important; visibility: hidden }
+.cal-nav { margin: -6px -10px }
+.cal-range { font-size: 15px; font-weight: 650; font-variant-numeric: tabular-nums }
+.cal-pill { background: var(--accent); border-radius: 14px }
+.d[aria-selected="true"], .d[aria-selected="true"] b { color: var(--on-accent) }
+.d[aria-selected="true"] .dots i { background: var(--on-accent) }
+.dayline { align-items: center; padding-top: 6px; border-top: 1px solid var(--line) }
+.dayline b { font-size: 19px; letter-spacing: -.02em }
+.dayline .dl-n { margin-left: auto; font-size: 13px }
+.dayline .tag.ok { align-self: center; background: var(--tab-on); color: var(--accent) }
+.dayfoot { display: flex; justify-content: space-between; gap: 10px; color: var(--muted); padding-top: 10px; border-top: 1px solid var(--line) }
+.dayfoot span:first-child { font-weight: 600; color: var(--fg) }
+.dayfoot:has(span:empty + span:empty) { display: none }
