@@ -32,7 +32,7 @@ const later = fn => (window.requestIdleCallback ? requestIdleCallback(fn, { time
 const shown = new Set();
 
 const VIEWS = ['today', 'cal', 'chat', 'people', 'saju', 'settings'];
-const SHEETS = ['#meeting', '#new-event', '#search'];
+const SHEETS = ['#meeting', '#person', '#new-event', '#search'];
 /** 시트를 닫을 때는 아래로 내려가는 움직임을 먼저 보여 줘요(열 때보다 짧게) */
 function closeSheet(d) {
   if (!d.open || d.classList.contains('closing')) return;
@@ -1651,20 +1651,59 @@ function infoFields(prefix, info = {}) {
   };
 }
 let ppInfo = null;
+let peopleAll = [];
 async function renderPeople() {
   let r; try { r = await api('/api/people'); } catch { return; }
   if (!peopleOpts || !ppInfo) { peopleOpts = r.options; ppInfo = infoFields('pp'); $('#pp-info').replaceChildren(...ppInfo.nodes); }
-  const list = $('#people-list');
-  if (!r.people.length) { list.replaceChildren(el('li', { class: 'muted small people-empty' }, '아직 없어요. 자주 만나는 거래처나 동료를 넣어 보세요.')); return; }
-  list.replaceChildren(...r.people.map(p => {
-    const body = el('div', { class: 'p-body' }, el('p', { class: 'muted small' }, '불러오는 중…'));
-    const sub = [p.tags?.join(' · '), p.pillar && `${p.pillar} 일주`, p.fromThem && '생일 받음'].filter(Boolean).join(' · ');
-    const d = el('details', {}, el('summary', {}, el('span', { class: 'p-av', 'aria-hidden': 'true' }, [...p.name.trim()][0] ?? '?'),
-      el('span', { class: 'p-name' }, p.name, sub ? el('small', { class: 'p-tags' }, sub) : null), el('span', { class: 'p-sum' }, p.summary ?? '')), body);
-    d.addEventListener('toggle', async () => { if (d.open && !body.dataset.loaded) { body.dataset.loaded = '1'; fillPerson(body, p); } });
-    return el('li', {}, d);
+  peopleAll = r.people;
+  $('#pp-count').textContent = r.people.length ? String(r.people.length) : '';
+  // 오늘 만날 사람: 오늘 일정에 고른 사람 중 아직 끝나지 않은 첫 자리
+  const now = Date.now();
+  const todays = (state?.events ?? []).filter(e => e.personId && dateOf(e.start) === state.today.date && Date.parse(e.end) > now).sort((a, b) => a.start.localeCompare(b.start));
+  const tp = todays.map(e => [e, r.people.find(p => p.id === e.personId)]).find(([, p]) => p);
+  $('#pp-today').hidden = !tp;
+  if (tp) {
+    const [e, p] = tp;
+    $('#pp-today').replaceChildren(el('button', { type: 'button', class: 'pp-today-btn', onclick: () => openPerson(p) },
+      el('span', { class: 'ppt-txt' }, el('small', {}, svg('M12 7v5l3 2M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z', 'ppt-ic'), '오늘 만날 사람'),
+        el('b', {}, p.name, p.tags?.[0] ? el('em', {}, p.tags[0]) : null), el('span', {}, `${timeOf(e.start)} · ${e.title}`)),
+      el('span', { class: 'p-av lg', 'aria-hidden': 'true' }, [...p.name.trim()][0] ?? '?')));
+  }
+  paintPeople();
+}
+function paintPeople() {
+  const list = $('#people-list'), q = ($('#pp-q').value ?? '').trim().toLowerCase();
+  if (!peopleAll.length) { list.replaceChildren(el('li', { class: 'muted small people-empty' }, '아직 없어요. 자주 만나는 거래처나 동료를 넣어 보세요.')); $('#pp-none').hidden = true; return; }
+  const hit = peopleAll.filter(p => !q || [p.name, ...(p.tags ?? []), p.summary].some(v => String(v ?? '').toLowerCase().includes(q)));
+  $('#pp-none').hidden = !!hit.length;
+  list.replaceChildren(...hit.map(p => {
+    const [rel, ...rest] = p.tags ?? [];
+    const sub = [rest.join(' · '), p.pillar && `${p.pillar} 일주`].filter(Boolean).join(' · ');
+    return el('li', {}, el('button', { type: 'button', class: 'pp-row', onclick: () => openPerson(p) },
+      el('span', { class: 'p-av', 'aria-hidden': 'true' }, [...p.name.trim()][0] ?? '?'),
+      el('span', { class: 'p-name' }, p.name, sub ? el('small', { class: 'p-tags' }, sub) : null),
+      rel ? el('span', { class: 'tag' }, rel) : el('span'), chev()));
   }));
 }
+$('#pp-q').addEventListener('input', paintPeople);
+$('#pp-add-btn').addEventListener('click', () => { const d = $('#people-add'); d.open = true; d.scrollIntoView({ block: 'start', behavior: 'smooth' }); setTimeout(() => $('#pp-name').focus({ preventScroll: true }), 350); });
+// 사람 상세 페이지
+let psCur = null;
+function openPerson(p) {
+  psCur = p;
+  $('#ps-av').textContent = [...p.name.trim()][0] ?? '?';
+  $('#ps-name').textContent = p.name;
+  const [rel, ...rest] = p.tags ?? [];
+  $('#ps-sub').textContent = rest.join(' · ');
+  $('#ps-tags').replaceChildren(...[rel, p.pillar && `${p.pillar} 일주`, p.fromThem && '생일 받음'].filter(Boolean).map(t => el('span', { class: 'tag' }, t)));
+  const body = $('#ps-body'); body.replaceChildren(el('p', { class: 'muted small' }, '불러오는 중…'));
+  $('#person').showModal(); history.pushState({ view: current, sheet: true }, '', location.href);
+  fillPerson(body, p);
+}
+$('#ps-close').addEventListener('click', () => closeSheet($('#person')));
+$('#person').addEventListener('close', () => { if (history.state?.sheet) history.back(); });
+$('#ps-edit-btn').addEventListener('click', () => { const d = $('#ps-body .ps-edit'); if (d) { d.open = true; d.scrollIntoView({ block: 'start', behavior: 'smooth' }); } });
+$('#person').addEventListener('click', e => { if (e.target.closest('[data-go]')) closeSheet($('#person')); });
 async function fillPerson(body, p) {
   let c; try { c = await api(`/api/people/${p.id}`); } catch (e) { body.replaceChildren(el('p', { class: 'status bad' }, e.message)); return; }
   const status = el('p', { class: 'small', role: 'status' });
@@ -1686,7 +1725,7 @@ async function fillPerson(body, p) {
   }
   const del = el('button', { type: 'button', class: 'btn sm danger-ghost', onclick: async () => {
     if (del.dataset.confirm !== '1') { del.dataset.confirm = '1'; del.textContent = '한 번 더 누르면 지워요'; return; }
-    try { await api(`/api/people/${p.id}/delete`, {}); await refresh(); renderPeople(); } catch (e) { status.textContent = e.message; }
+    try { await api(`/api/people/${p.id}/delete`, {}); closeSheet($('#person')); await refresh(); renderPeople(); } catch (e) { status.textContent = e.message; }
   } }, '지우기');
   let h = { upcoming: [], past: [] }; try { h = await api(`/api/people/${p.id}/history`); } catch {}
   const hrow = (e, tag) => el('li', { class: 'ev' }, el('button', { type: 'button', class: 'ev-btn', onclick: () => openMeeting(e.id) },
@@ -1714,14 +1753,19 @@ async function fillPerson(body, p) {
     try { await api(`/api/people/${p.id}/info`, { name: name.value, ...f.value() }); fst.className = 'status good'; fst.textContent = '저장했어요.'; await refresh(); renderPeople(); }
     catch (e) { fst.className = 'status bad'; fst.textContent = e.message; }
   } }, el('div', { class: 'field' }, el('label', { for: name.id }, '별칭'), name), el('div', { class: 'info-grid' }, ...f.nodes), el('button', { type: 'submit', class: 'btn primary sm' }, '저장'), fst);
+  const ic = (d, t) => el('h3', { class: 'ps-h' }, svg(d, 'fi'), t);
+  const info = c.info ?? {};
+  const facts = [['관계', peopleOpts?.rel?.[info.rel]], ['직급', peopleOpts?.role?.[info.role]], ['하는 일', info.job], ['대화 성향', peopleOpts?.style?.[info.style]]].filter(([, v]) => v);
   body.replaceChildren(
-    el('p', { class: 'p-h' }, '만난 기록'),
-    hist.length ? el('ul', { class: 'events p-hist' }, ...hist) : el('p', { class: 'muted small' }, '아직 없어요. 일정에서 만나는 사람으로 고르면 여기에 모여요.'),
-    el('p', { class: 'p-h' }, '상대 정보로 고른 팁'), tips,
-    el('p', { class: 'p-h' }, '사업 궁합'), ...compat,
-    ...(c.fromThem && !c.compat ? [el('p', { class: 'small fromthem' }, `${c.name}님이 직접 알려 준 사주가 있어요. 내 생년월일을 넣으면 사업 궁합을 볼 수 있어요. 상대 생년월일은 나에게도 보이지 않아요.`)] : []),
-    ...(finder ? [finder] : []), status,
-    el('details', { class: 'why' }, el('summary', {}, '정보 고치기'), form),
+    el('section', { class: 'ps-card' }, ic('M4 7h16M4 7v12h16V7M4 7V5h16v2M8 3v4M16 3v4', '만난 기록'),
+      hist.length ? el('ul', { class: 'events p-hist' }, ...hist) : el('p', { class: 'muted small' }, '아직 없어요. 일정에서 만나는 사람으로 고르면 여기에 모여요.')),
+    el('section', { class: 'ps-card sage' }, ic('M4 5h16v11H8l-4 4V5z', '대화 준비'), tips,
+      ...(facts.length ? [el('dl', { class: 'ps-facts' }, ...facts.flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)]))] : [])),
+    ...(info.memo ? [el('section', { class: 'ps-card' }, ic('M7 11V8a5 5 0 0 1 10 0v3M5 11h14v9H5z', '나만의 메모'), el('p', { class: 'ps-memo' }, info.memo))] : []),
+    el('section', { class: 'ps-card' }, ic('M8 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM16 20a4 4 0 1 0 0-8 4 4 0 0 0 0 8z', '사업 궁합'), ...compat,
+      ...(c.fromThem && !c.compat ? [el('p', { class: 'small fromthem' }, `${c.name}님이 직접 알려 준 사주가 있어요. 내 생년월일을 넣으면 사업 궁합을 볼 수 있어요. 상대 생년월일은 나에게도 보이지 않아요.`)] : []),
+      ...(finder ? [finder] : []), status),
+    el('details', { class: 'why ps-edit' }, el('summary', {}, '정보 고치기'), form),
     el('div', { class: 'p-actions' }, del));
 }
 $('#people-form').addEventListener('submit', async e => {

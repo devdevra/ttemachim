@@ -276,6 +276,12 @@
         <p class="small muted" id="mt-share-none" hidden>이 일정은 안내장을 만들 수 없어요.</p>
       </div>
     </dialog>
+    <dialog class="sheet page" id="person" aria-labelledby="ps-name">
+      <div class="pg-bar"><button type="button" class="pg-back" id="ps-close" aria-label="뒤로 가기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg><span>사람</span></button><button type="button" class="pg-act" id="ps-edit-btn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4"/></svg>수정</button></div>
+      <p class="ps-kicker">사람 상세</p>
+      <div class="ps-hero"><span class="ps-av" id="ps-av" aria-hidden="true"></span><h2 id="ps-name"></h2><p class="muted" id="ps-sub"></p><div class="ps-tags" id="ps-tags"></div></div>
+      <div class="ps-body" id="ps-body"></div>
+    </dialog>
     <dialog class="sheet" id="new-event" aria-labelledby="ne-title">
       <div class="sheet-head"><h2 id="ne-title">새 일정</h2><button type="button" class="icon-btn" id="ne-close" aria-label="닫기">✕</button></div>
       <form class="form" id="ne-form" novalidate>
@@ -349,14 +355,17 @@
     <!-- 사람 -->
     <section id="view-people" class="view" aria-labelledby="people-title" hidden>
             <div class="appbar"><span class="ab-brand"><img src="/assets/brand-mark.svg" alt="" width="27" height="27">때마침</span><span class="ab-acts"><button type="button" class="ab-btn" data-go="settings" aria-label="설정"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.6 3.2.6-1h3.6l.6 1 .5 1.5 1.4.8 1.5-.4 1.2.1 1.8 3.2-.5 1.1-1.1 1.1v1.7l1.1 1.1.5 1.1-1.8 3.2-1.2.1-1.5-.4-1.4.8-.5 1.5-.6 1h-3.6l-.6-1-.5-1.5-1.4-.8-1.5.4-1.2-.1-1.8-3.2.5-1.1 1.1-1.1v-1.7L3.8 9.5l-.5-1.1 1.8-3.2 1.2-.1 1.5.4 1.4-.8.4-1.5z"/><circle cx="12" cy="11.5" r="3.1"/></svg></button></span></div>
-      <header class="top"><div><h1 id="people-title">사람</h1><p class="muted small">자주 만나는 사람과 잘 맞는 때를 찾아요</p></div></header>
+      <header class="top pp-top"><div><h1 id="people-title">사람</h1></div><button type="button" class="pg-act" id="pp-add-btn" aria-controls="people-add"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>사람 추가</button></header>
+      <label class="pp-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg><span class="sr">사람 찾기</span><input id="pp-q" type="search" placeholder="이름, 관계, 하는 일 검색" autocomplete="off" enterkeyhint="search"></label>
+      <div class="pp-today" id="pp-today" hidden></div>
       <div class="note" id="people-need" hidden>내 생년월일을 넣으면 사람마다 궁합과 함께 만날 시간을 볼 수 있어요. <button type="button" class="link-btn" data-go="saju">생일 넣기</button></div>
       <div id="people-box">
-        <div class="card" id="people-card">
-          <p class="card-title">자주 만나는 사람</p>
-          <p class="muted small">내가 아는 정보만 적어요. 상대에게 묻거나 알리지 않아요. 관계·직급·성향은 대화 팁을 고르는 데 쓰고, 생일은 알 때만 넣어요.</p>
+        <div class="pp-sec" id="people-card">
+          <h2 class="pp-h">자주 만나는 사람 <span class="count" id="pp-count"></span></h2>
           <ul class="people" id="people-list"></ul>
-          <details class="why" id="people-add"><summary>사람 추가</summary>
+          <p class="muted small pp-none" id="pp-none" hidden>찾는 사람이 없어요.</p>
+          <details class="why card pp-addcard" id="people-add"><summary>사람 추가</summary>
+            <p class="muted small">내가 아는 정보만 적어요. 상대에게 묻거나 알리지 않아요. 관계·직급·성향은 대화 팁을 고르는 데 쓰고, 생일은 알 때만 넣어요.</p>
             <form class="form" id="people-form" novalidate>
               <div class="field"><label for="pp-name">별칭</label><input id="pp-name" maxlength="20" required placeholder="예: A사 박 대표" autocomplete="off"></div>
               <div class="info-grid" id="pp-info"></div>
@@ -374,6 +383,7 @@
           <p class="muted small">상대 생년월일만 넣어요. 저장하지 않아요.</p>
           <form class="form" id="compat-form"><label for="compat-date" class="sr">상대 생년월일</label><input id="compat-date" type="date" min="1900-02-05" required><button type="submit" class="btn primary">보기</button></form>
           <p class="compat-line" id="compat-line" role="status"></p></div>
+        <p class="pp-privacy small muted"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>내가 적은 관계 정보는 상대에게 알리지 않아요.</p>
       </div>
     </section>
 
