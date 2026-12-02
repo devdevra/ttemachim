@@ -284,3 +284,26 @@ test('사업 궁합: 상대가 알려 준 사주 전체로 서로 채워 주는 
   }
   assert.ok(fills > 0, '채워 주는 기운 줄이 적어도 한 번은 나와요');
 });
+
+test('지난 만남 기록: 같은 사람과의 다음 미팅 카드에 직전 한 줄을 꺼내요', async () => {
+  const s = await serve();
+  try {
+    const pr = await s.post('/api/people', { name: '박 대표' });
+    const pid = pr.body.person?.id ?? pr.body.id;
+    assert.ok(pid);
+    const old1 = await addEvent(s.app, '첫 만남', '2026-11-20T14:00:00+09:00', { personId: pid, counterpart: '박 대표' });
+    const old2 = await addEvent(s.app, '두 번째', '2026-11-27T14:00:00+09:00', { personId: pid, counterpart: '박 대표' });
+    const next = await addEvent(s.app, '계약 미팅', `${D}T15:00:00+09:00`, { personId: pid, counterpart: '박 대표' });
+    const other = await addEvent(s.app, '다른 사람', `${D}T17:00:00+09:00`);
+    assert.equal((await s.get(`/api/events/${next}/advice`)).lastMeet, null); // 아직 기록 없음
+    await s.post(`/api/events/${old1}/notes`, { after: '납기 걱정이 큼' });
+    await s.post(`/api/events/${old2}/notes`, { after: '단가 10% 조정 원함\n다음엔 견적서' });
+    const lm = (await s.get(`/api/events/${next}/advice`)).lastMeet;
+    assert.equal(lm.after, '단가 10% 조정 원함\n다음엔 견적서'); // 가장 최근 기록
+    assert.equal(lm.title, '두 번째');
+    assert.equal((await s.get(`/api/events/${other}/advice`)).lastMeet, null); // 다른 사람 일정엔 없음
+    assert.equal((await s.get(`/api/events/${old1}/advice`)).lastMeet, null); // 자기보다 앞선 기록만
+    const st = await s.get('/api/state');
+    assert.deepEqual(st.people.find(p => p.id === pid), { id: pid, name: '박 대표', hasBirth: false });
+  } finally { await s.close(); }
+});

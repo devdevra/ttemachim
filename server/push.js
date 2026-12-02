@@ -13,9 +13,11 @@ import { leadOf } from '../src/content/story.js';
 
 export const MAX_DEVICES = 5;
 export const MORNING_HOURS = [7, 8, 9];
+export const EVENING_HOURS = [19, 20, 21];
 export const BEFORE_MINUTES = [0, 10, 30, 60];
 export const MAX_REMIND = 120; // 일정별 알림에서 고를 수 있는 가장 이른 시각(분)
-export const DEFAULT_SETTINGS = Object.freeze({ morning: true, morningHour: 7, before: 30, hideTitles: false });
+// 저녁 정리는 원하는 사람만 켜요(기본 꺼짐). 정확 모드(5분 예약)일 때만 보내요.
+export const DEFAULT_SETTINGS = Object.freeze({ morning: true, morningHour: 7, before: 30, hideTitles: false, evening: false, eveningHour: 20 });
 const PRECISE_WINDOW_MS = 30 * 60e3; // 최근 30분 안에 5분 간격 호출이 있었으면 정확 모드
 const SLACK_MS = 2 * 60e3; // 5분 간격 호출의 흔들림을 감안한 여유
 const BRIEF_TTL = 3 * 3600;
@@ -63,6 +65,8 @@ export function cleanSettings(input, prev = DEFAULT_SETTINGS) {
   if (MORNING_HOURS.includes(Number(input?.morningHour))) s.morningHour = Number(input.morningHour);
   if (BEFORE_MINUTES.includes(Number(input?.before))) s.before = Number(input.before);
   if (typeof input?.hideTitles === 'boolean') s.hideTitles = input.hideTitles;
+  if (typeof input?.evening === 'boolean') s.evening = input.evening;
+  if (EVENING_HOURS.includes(Number(input?.eveningHour))) s.eveningHour = Number(input.eveningHour);
   return s;
 }
 
@@ -73,6 +77,24 @@ export function kstNow(ms) {
 }
 const hm = iso => new Date(Date.parse(iso) + 9 * 3600e3).toISOString().slice(11, 16);
 const cut = (s, n) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+
+/**
+ * 저녁 정리 알림 문구. day는 스토리 스냅샷의 day(오늘 일정 상태, 내일 첫 일정).
+ * 아직 남은 일정이 있거나, 오늘 마친 자리도 내일 일정도 없으면 null(보내지 않음).
+ */
+export function eveningMessage(day, { hideTitles = false } = {}, date = '') {
+  const timed = (day?.events ?? []).filter(e => !e.allDay && e.busy);
+  if (timed.some(e => e.status !== 'ended')) return null;
+  const done = timed.length, open = timed.filter(e => e.memo === 'none').length;
+  const tf = day?.tomorrowFirst ?? null;
+  if (!done && !tf) return null;
+  const parts = [
+    done ? `오늘 자리 ${done}개를 마쳤어요.` : '오늘은 잡힌 자리가 없었어요.',
+    open ? `기록이 없는 자리가 ${open}개 있어요. 한 줄만 남겨 두면 다음 만남에 꺼내 드려요.` : null,
+    tf ? (hideTitles ? `내일 첫 일정은 ${tf.time}이에요.` : `내일은 ${tf.time} ${tf.title}부터예요.`) : '내일은 아직 비어 있어요.'
+  ].filter(Boolean);
+  return { title: '오늘 정리', body: cut(parts.join(' '), 160), url: '/', tag: `evening-${date}` };
+}
 
 /**
  * 아침 브리핑 알림 문구. brief는 dailyBriefing 결과.
@@ -198,7 +220,7 @@ export function createPush({ store, users, secret, publicUrl, load, send = webpu
       if (!daily) await store.set('push:tick', t);
       const isPrecise = !daily || await precise();
       const { date, hour } = kstNow(t);
-      const out = { users: 0, morning: 0, meetings: 0 };
+      const out = { users: 0, morning: 0, meetings: 0, evening: 0 };
       for (const uid of await index()) {
         const doc = await read(uid);
         if (!doc.subs.length || !(await users.get(uid))) { await setIndexed(uid, false); continue; }
@@ -216,6 +238,13 @@ export function createPush({ store, users, secret, publicUrl, load, send = webpu
           const msg = morningMessage(await who.briefing(date), s, await who.story?.(date, t) ?? {});
           if (await deliver(uid, doc, msg, { ttl: BRIEF_TTL })) { out.morning++; }
           sent.morning = true; changed = true; // 실패해도 다시 시도하지 않음(같은 아침에 여러 번 오는 것보다 나음)
+        }
+
+        // 저녁 정리: 켠 사람만, 정확 모드에서 고른 시각부터 자정 전까지 하루 한 번.
+        if (s.evening && !sent.evening && isPrecise && !daily && hour >= s.eveningHour && who.evening) {
+          const msg = eveningMessage(await who.evening(date, t), s, date);
+          if (msg && await deliver(uid, doc, msg, { ttl: BRIEF_TTL })) out.evening++;
+          sent.evening = true; changed = true;
         }
 
         // 미팅 전 알림: 시작까지 (고른 분 + 여유) 안에 들어온 일정.

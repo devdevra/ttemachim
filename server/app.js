@@ -192,6 +192,11 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
           const from = `${date}T00:00:00+09:00`;
           const p = pickPrimary(ctx.schedule.listEvents(from, new Date(Date.parse(from) + 864e5).toISOString()), at);
           return { primaryId: p?.event.id ?? null, sajuVoice: (await users.read(uid, 'prefs'))?.sajuVoice ?? 'some' };
+        },
+        // 저녁 정리: 오늘 일정 상태와 내일 첫 일정(메모 내용은 쓰지 않고 있음/없음만)
+        evening: async (date, at = clock()) => {
+          const from = `${date}T00:00:00+09:00`;
+          return buildStorySnapshot({ birth, events: ctx.schedule.listEvents(from, new Date(Date.parse(from) + 2 * 864e5).toISOString()), personFor, now: at }).day;
         }
       };
     }
@@ -266,7 +271,7 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
       account: { name: account?.name ?? null, provider: account?.provider ?? 'local', canDelete: !!auth },
       profile: birth ? { date: birth.date, time: birth.time ?? null, gender: birth.gender ?? null, dayRollover: birth.dayRollover, calendar: ctx.profile?.calendar ?? 'solar', lunar: ctx.profile?.lunar ?? null } : null,
       personal: birth ? personalToday(birth, t) : null,
-      people: ctx.people.map(p => ({ id: p.id, name: p.name }))
+      people: ctx.people.map(p => ({ id: p.id, name: p.name, hasBirth: p.pillar != null }))
     };
   };
 
@@ -781,7 +786,12 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
             } catch (err) { if (err instanceof ShareError) return send(err.status, { error: err.message }); throw err; }
           }
           if (ev[2] === 'tarot' && req.method === 'GET') return send(200, meetingTarot(ctx.uid, event));
-          if (ev[2] === 'advice' && req.method === 'GET') return send(200, { ...meetingAdvice(birthOf(ctx.profile), event, personOf(ctx, event.personId)), weather: await safeWeather(() => weather.at(ctx.uid, event.start)) });
+          if (ev[2] === 'advice' && req.method === 'GET') {
+            // 지난 만남 기록: 같은 사람과 이 일정 전에 남긴 한 줄(나만 보는 기록, AI에는 안 보냄)
+            const lp = event.personId ? ctx.schedule.personHistory(event.personId, { at: event.start, past: 10 }).past.find(x => x.after && x.id !== event.id && x.end <= event.start) : null;
+            const lastMeet = lp ? { eventId: lp.id, title: lp.title, start: lp.start, after: lp.after } : null;
+            return send(200, { ...meetingAdvice(birthOf(ctx.profile), event, personOf(ctx, event.personId)), weather: await safeWeather(() => weather.at(ctx.uid, event.start)), lastMeet });
+          }
           if (ev[2] === 'meta' && req.method === 'POST') {
             try { const e = ctx.schedule.setMeta(ev[1], { kind: body.kind, dress: body.dress, personId: body.personId, pinned: body.pinned }, { kinds: KINDS, dresses: DRESSES, people: ctx.people.map(p => p.id) }); await ctx.persist(); return send(200, meetingAdvice(birthOf(ctx.profile), e, personOf(ctx, e.personId))); }
             catch (err) { return send(400, { error: '자리 성격이나 격식 값이 올바르지 않아요.' }); }

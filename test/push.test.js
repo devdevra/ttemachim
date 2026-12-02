@@ -57,8 +57,9 @@ test('알림 구독: 알려진 푸시 서버만, 키 모양 검사, 설정 값 �
     assert.throws(() => cleanSubscription({ ...sub, endpoint: bad }), /알림/);
   }
   assert.throws(() => cleanSubscription({ ...sub, keys: { p256dh: 'short', auth: sub.keys.auth } }), /올바르지/);
-  assert.deepEqual(cleanSettings({ morning: false, morningHour: 3, before: 45, hideTitles: 'yes' }), { morning: false, morningHour: 7, before: 30, hideTitles: false });
-  assert.deepEqual(cleanSettings({ morningHour: 9, before: 60, hideTitles: true }), { morning: true, morningHour: 9, before: 60, hideTitles: true });
+  assert.deepEqual(cleanSettings({ morning: false, morningHour: 3, before: 45, hideTitles: 'yes' }), { morning: false, morningHour: 7, before: 30, hideTitles: false, evening: false, eveningHour: 20 });
+  assert.deepEqual(cleanSettings({ morningHour: 9, before: 60, hideTitles: true }), { morning: true, morningHour: 9, before: 60, hideTitles: true, evening: false, eveningHour: 20 });
+  assert.deepEqual(cleanSettings({ evening: true, eveningHour: 18 }), { ...cleanSettings({}), evening: true, eveningHour: 20 }); // 19~21시만
 });
 
 test('알림 문구: 브리핑·미팅 전, 제목 숨기기', () => {
@@ -99,14 +100,14 @@ test('예약 실행: 아침 브리핑 한 번, 미팅 전 알림 한 번, 없어
   assert.deepEqual(await store.get('push:users'), ['u1']);
 
   // 하루 한 번 크론(7시대): 브리핑만. 미팅은 50분 뒤라 아직(30분 전 설정)
-  assert.deepEqual(await push.tick({ daily: true }), { users: 1, morning: 1, meetings: 0 });
+  assert.deepEqual(await push.tick({ daily: true }), { users: 1, morning: 1, meetings: 0, evening: 0 });
   assert.equal(sent[0].msg.title, '오늘 일정 1개 · 첫 일정 08:00 투자사 미팅');
   assert.equal(sent[0].opts.TTL, 3 * 3600);
   assert.equal((await push.tick({ daily: true })).morning, 0); // 두 번 보내지 않음
 
   // 5분 간격 실행: 7:30이면 미팅 30분 전
   t = Date.parse('2026-11-30T22:30:00Z');
-  assert.deepEqual(await push.tick(), { users: 1, morning: 0, meetings: 1 });
+  assert.deepEqual(await push.tick(), { users: 1, morning: 0, meetings: 1, evening: 0 });
   assert.equal(sent[1].msg.title, '30분 뒤 · 08:00 투자사 미팅');
   assert.equal(sent[1].opts.urgency, 'high');
   assert.ok(sent[1].opts.TTL <= 1800);
@@ -172,4 +173,40 @@ test('알림 API: 구독·설정·시험, 예약 실행은 CRON_SECRET이 있어
     assert.equal(ok.status, 200);
     assert.equal((await post('/api/push/unsubscribe', { endpoint: sub.endpoint })).body.devices.length, 0);
   } finally { srv.close(); }
+});
+
+test('저녁 정리 알림: 켠 사람만, 정확 모드에서 고른 시각에 한 번, 남은 일정이 있으면 안 보냄', async () => {
+  const store = memoryStore(), users = createUsers(store);
+  await users.ensure('u1', 'google');
+  const sent = [];
+  const send = async (sub, payload) => { sent.push(JSON.parse(payload)); };
+  let t = Date.parse('2026-12-02T10:00:00Z'); // 한국 19:00
+  let day = { events: [
+    { allDay: false, busy: true, status: 'ended', memo: 'saved' },
+    { allDay: false, busy: true, status: 'ended', memo: 'none' }
+  ], tomorrowFirst: { time: '10:00', title: 'B사 미팅' } };
+  const load = async () => ({ events: () => [], briefing: date => dailyBriefing(null, [], date), advice: e => meetingAdvice(null, e), evening: async () => day });
+  const push = createPush({ store, users, secret: 'k'.repeat(32), publicUrl: 'https://ttemachim.vercel.app', load, send, now: () => t });
+  await push.subscribe('u1', browserSub().sub, 'iPhone 앱');
+  sent.length = 0;
+  assert.equal((await push.tick()).evening, 0); // 기본은 꺼짐
+  await push.settings('u1', { evening: true, eveningHour: 20, morning: false });
+  assert.equal((await push.tick()).evening, 0); // 19시: 아직
+  t = Date.parse('2026-12-02T11:05:00Z'); // 20:05
+  assert.equal((await push.tick({ daily: true })).evening, 0); // 하루 한 번 크론으로는 안 보냄
+  assert.equal((await push.tick()).evening, 1);
+  assert.equal(sent.at(-1).title, '오늘 정리');
+  assert.match(sent.at(-1).body, /오늘 자리 2개를 마쳤어요\. 기록이 없는 자리가 1개 있어요\..*내일은 10:00 B사 미팅부터예요\./);
+  t += 10 * 60e3;
+  assert.equal((await push.tick()).evening, 0); // 하루 한 번
+  // 다음 날: 아직 끝나지 않은 일정이 있으면 보내지 않음, 제목 숨기기 반영
+  t = Date.parse('2026-12-03T11:05:00Z');
+  day = { events: [{ allDay: false, busy: true, status: 'upcoming', memo: 'none' }], tomorrowFirst: null };
+  assert.equal((await push.tick()).evening, 0);
+  t = Date.parse('2026-12-04T11:05:00Z');
+  await push.settings('u1', { hideTitles: true });
+  day = { events: [], tomorrowFirst: { time: '09:00', title: '비밀 미팅' } };
+  assert.equal((await push.tick()).evening, 1);
+  assert.doesNotMatch(sent.at(-1).body, /비밀/);
+  assert.match(sent.at(-1).body, /내일 첫 일정은 09:00이에요/);
 });

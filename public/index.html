@@ -50,6 +50,16 @@
         <ul class="events" id="events"></ul>
         <p class="small muted day-notes" id="day-notes" hidden></p>
       </div>
+      <div class="card evening-card" id="evening-card" hidden>
+        <p class="card-title">오늘 정리</p>
+        <p class="ec-h">오늘 마친 자리</p>
+        <ul class="events" id="ec-done"></ul>
+        <p class="ec-h">내일</p>
+        <ul class="events" id="ec-tomorrow"></ul>
+        <p class="small" id="ec-outfit" hidden></p>
+        <p class="small muted" id="ec-weather" hidden></p>
+        <button type="button" class="btn sm" id="ec-add" hidden>내일 일정 넣기</button>
+      </div>
       <div class="block" id="after-ask" hidden>
         <div class="block-head"><h2>방금 끝난 미팅</h2></div>
         <ul class="events" id="after-list"></ul>
@@ -137,6 +147,7 @@
         <div class="adv-row" id="mt-att-row"><span class="adv-label">대화</span><div class="adv-body"><p id="mt-attitude"></p><p class="reason" id="mt-attitude-why" hidden></p></div></div>
         <div class="adv-row" id="mt-person-row" hidden><span class="adv-label">상대</span><p class="adv-body" id="mt-person-line"></p></div>
         <div class="adv-row" id="mt-biz-row" hidden><span class="adv-label">상대 팁</span><div class="adv-body"><ul class="biz-tips" id="mt-biz"></ul><p class="reason">내가 적은 상대 정보로 골랐어요. 사주 근거는 아니에요.</p></div></div>
+        <div class="adv-row" id="mt-last-row" hidden><span class="adv-label">지난 만남</span><div class="adv-body"><p class="last-meet" id="mt-last"></p><p class="reason" id="mt-last-when"></p></div></div>
         <div class="adv-row"><span class="adv-label">준비</span><p class="adv-body" id="mt-prep"></p></div>
         <div class="adv-row" id="mt-weather-row" hidden><span class="adv-label">날씨</span><div class="adv-body"><p id="mt-weather"></p><p class="reason" id="mt-weather-src"></p></div></div>
         <div class="adv-row" id="mt-time-row" hidden><span class="adv-label">시간</span><div class="adv-body"><p id="mt-timing"></p><p class="reason" id="mt-timing-why" hidden></p></div></div>
@@ -149,6 +160,11 @@
           <div class="row"><button type="submit" class="btn primary sm">저장</button><button type="button" class="btn sm" id="mt-after-skip">기록 안 함</button></div>
           <p class="status" id="mt-after-status" role="status"></p>
         </form>
+        <div class="next-meet" id="mt-next-box" hidden>
+          <p class="small" id="mt-next-lead"></p>
+          <button type="button" class="btn primary sm" id="mt-next">다음 만남 잡기</button>
+          <p class="status" id="mt-next-status" role="status"></p>
+        </div>
       </section>
       <section class="mt-box" id="mt-todo-box">
         <div class="mt-box-head"><h3>준비할 것 <span class="muted" id="mt-todo-count"></span></h3><button type="button" class="link-btn" id="mt-todo-suggest">마침이 추천 넣기</button></div>

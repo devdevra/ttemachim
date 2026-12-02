@@ -165,7 +165,37 @@ let nextTimer = null;
 let story = null;
 async function renderStory() {
   try { story = await api('/api/story'); } catch { story = null; }
-  renderNext();
+  renderNext(); renderEvening();
+}
+// 저녁 정리 카드: 오늘 일정이 모두 끝난 저녁에 오늘 마친 자리와 내일을 한 장으로 보여 줘요.
+async function renderEvening() {
+  const card = $('#evening-card');
+  const on = story?.meta?.scene === 'evening';
+  card.hidden = !on; $('#after-ask').hidden = on || $('#after-ask').hidden;
+  if (!on) return;
+  const done = story.day.events.filter(x => !x.allDay && x.busy && x.status === 'ended');
+  const row = (time, title, tip, id, cls = '') => el('li', { class: `ev ${cls}` }, el('button', { type: 'button', class: 'ev-btn', onclick: () => id && openMeeting(id) },
+    el('span', { class: 'ev-time' }, time), el('span', { class: 'ev-main' }, el('span', { class: 'ev-title' }, title), el('span', { class: 'ev-tip' }, tip)), el('span', { class: 'ev-end' }, chev())));
+  $('#ec-done').replaceChildren(...done.map(x => {
+    const full = evById(x.id);
+    const tip = x.memo === 'saved' ? (full?.after ?? '').split('\n')[0] || '기록했어요' : x.memo === 'skipped' ? '기록 안 함' : '어땠나요? 한 줄 남기기';
+    return row(x.time, x.title, tip, x.id, x.memo === 'none' ? 'ec-open' : '');
+  }));
+  const tomorrow = addDays(story.meta.date, 1);
+  let b = null;
+  try { b = await api(`/api/briefing?date=${tomorrow}`); } catch { b = null; }
+  if (story?.meta?.scene !== 'evening') return;
+  const cards = (b?.cards ?? []).slice(0, 3);
+  $('#ec-tomorrow').replaceChildren(...(cards.length ? cards.map(c => {
+    const full = evById(c.eventId), todos = full?.todos ?? [];
+    const left = todos.filter(t => !t.done).length;
+    return row(c.time, c.title, todos.length ? (left ? `준비할 것 ${left}개 남음` : '준비 끝') : '준비 보기', c.eventId);
+  }) : [el('li', { class: 'ev-empty' }, '내일은 아직 비어 있어요.')]));
+  $('#ec-add').hidden = cards.length > 0; $('#ec-add').onclick = () => openNewEvent(tomorrow);
+  const ol = b?.outfit?.line ?? null;
+  $('#ec-outfit').hidden = !ol; $('#ec-outfit').textContent = ol ? `내일 옷: ${ol}` : '';
+  const wl = b?.weather?.line ?? null;
+  $('#ec-weather').hidden = !wl; $('#ec-weather').textContent = wl ?? '';
 }
 function renderStoryCard(line) {
   $('#story-card').hidden = !line;
@@ -686,6 +716,8 @@ async function renderPush() {
   const hour = el('select', { id: 'push-hour', 'aria-label': '아침 브리핑 시각', onchange: () => save({ morningHour: Number(hour.value) }) }, ...[7, 8, 9].map(h => opt(h, `${h}시`, s.morningHour)));
   const before = el('select', { id: 'push-before', onchange: () => save({ before: Number(before.value) }) }, opt(0, '보내지 않기', s.before), opt(10, '10분 전', s.before), opt(30, '30분 전', s.before), opt(60, '1시간 전', s.before));
   const hide = el('input', { type: 'checkbox', id: 'push-hide', onchange: () => save({ hideTitles: hide.checked }) }); hide.checked = s.hideTitles;
+  const eveHour = el('select', { id: 'push-eve-hour', 'aria-label': '저녁 정리 시각', onchange: () => save({ eveningHour: Number(eveHour.value) }) }, ...[19, 20, 21].map(h => opt(h, `${h}시`, s.eveningHour ?? 20)));
+  const eve = el('input', { type: 'checkbox', id: 'push-evening', onchange: () => { eveHour.disabled = !eve.checked; save({ evening: eve.checked }); } }); eve.checked = !!s.evening; eveHour.disabled = !eve.checked;
   const test = el('button', { type: 'button', class: 'btn sm', onclick: async () => {
     test.disabled = true;
     try { await api('/api/push/test', {}); pushSay('시험 알림을 보냈어요. 몇 초 안에 와요.', 'good'); } catch (e) { pushSay(e.message, 'bad'); }
@@ -701,6 +733,9 @@ async function renderPush() {
     r.precise ? el('div', { class: 'field inline' }, el('label', { for: 'push-hour' }, '보내는 시각'), hour) : el('p', { class: 'muted small' }, '아침 브리핑은 지금 매일 아침 7시대에 한 번 보내요.'),
     el('div', { class: 'field inline' }, el('label', { for: 'push-before' }, '미팅 전 알림'), before),
     r.precise ? null : el('p', { class: 'muted small' }, '미팅 전 알림은 서버 예약이 켜지면 시작돼요.'),
+    el('label', { class: 'check' }, eve, el('span', {}, '저녁 정리 받기')),
+    r.precise ? el('div', { class: 'field inline' }, el('label', { for: 'push-eve-hour' }, '저녁 정리 시각'), eveHour) : el('p', { class: 'muted small' }, '저녁 정리는 서버 예약이 켜지면 시작돼요.'),
+    el('p', { class: 'muted small' }, '오늘 마친 자리와 기록 안 한 자리, 내일 첫 일정을 한 번에 알려 드려요.'),
     el('label', { class: 'check' }, hide, el('span', {}, '잠금 화면에서 일정 제목 숨기기')),
     el('div', { class: 'row' }, test, off),
     el('p', { class: 'muted small' }, `알림을 받는 기기 ${r.devices.length}대`));
@@ -1240,7 +1275,39 @@ function fillNotes(id) {
   const ended = Date.parse(e.end) <= Date.now() && !e.allDay;
   ab.hidden = !ended;
   if (ended) { $('#mt-after').value = e.after ?? ''; $('#mt-after-skip').hidden = !!e.after || !!e.afterSkip; }
+  // 기록을 남긴 뒤: 같은 사람과 다음 만남 잡기
+  const who = e.personId ? (state.people ?? []).find(p => p.id === e.personId) : null;
+  const nb = $('#mt-next-box');
+  nb.hidden = !(ended && e.after);
+  $('#mt-next-status').textContent = '';
+  $('#mt-next-lead').textContent = who ? `${who.name} 님과 다음 만남을 잡아 둘까요?` : '다음 만남을 잡아 둘까요?';
 }
+$('#mt-next').addEventListener('click', async () => {
+  const e = evById(openId); if (!e) return;
+  const who = e.personId ? (state.people ?? []).find(p => p.id === e.personId) : null;
+  const st = $('#mt-next-status'), btn = $('#mt-next');
+  const dur = Math.max(15, Math.min(240, Math.round((Date.parse(e.end) - Date.parse(e.start)) / 60e3) || 60));
+  // 내 생일과 상대 사주가 있으면 잘 맞는 시간 3개를 승인 대기에 올리고, 아니면 같은 사람으로 새 일정을 열어요.
+  if (who?.hasBirth && state.profile) {
+    btn.disabled = true;
+    try {
+      const r = await api(`/api/people/${encodeURIComponent(who.id)}/times`, { propose: true, title: `${who.name} 후속 미팅`, durationMinutes: dur, ...(e.kind ? { kind: e.kind } : {}) });
+      if (r.proposal) {
+        await refresh();
+        st.className = 'status good'; st.replaceChildren(`${who.name} 님과 잘 맞는 시간 ${r.options.length}개를 골라 승인 대기에 올렸어요. `, el('button', { type: 'button', class: 'link-btn', onclick: () => { closeSheet($('#meeting')); go('chat'); } }, '골라서 넣기'));
+        return;
+      }
+    } catch { /* 아래에서 직접 넣기로 */ } finally { btn.disabled = false; }
+  }
+  closeSheet($('#meeting'));
+  setTimeout(() => {
+    openNewEvent(addDays(dateOf(e.start), 7), timeOf(e.start));
+    $('#ne-name').value = who ? `${who.name} 후속 미팅` : e.title;
+    if (who) $('#ne-person').value = who.id;
+    $('#ne-len').value = [30, 60, 90, 120, 180].includes(dur) ? String(dur) : '60';
+    neConflict();
+  }, 220);
+});
 $('#mt-after-form').addEventListener('submit', async ev => {
   ev.preventDefault(); const st = $('#mt-after-status');
   try { await saveNotes({ after: $('#mt-after').value }); fillNotes(openId); renderToday(); st.className = 'status good'; st.textContent = '저장했어요.'; } catch (err) { st.className = 'status bad'; st.textContent = err.message; }
@@ -1280,6 +1347,11 @@ function fillMeeting(c) {
   $('#mt-person-box').hidden = !people.length;
   $('#mt-person').replaceChildren(el('option', { value: '' }, '선택 안 함'), ...people.map(p => { const o = el('option', { value: p.id }, p.name); if (c.person?.id === p.id) o.selected = true; return o; }));
   $('#mt-person-row').hidden = !c.person?.line; $('#mt-person-line').textContent = c.person?.line ?? '';
+  // 지난 만남에 남긴 한 줄(나만 보는 기록)
+  const lm = c.lastMeet ?? null;
+  $('#mt-last-row').hidden = !lm;
+  $('#mt-last').textContent = lm?.after ?? '';
+  $('#mt-last-when').textContent = lm ? `${mdKo(lm.start)} ${lm.title}에서 남긴 기록이에요.` : '';
   const biz = c.person?.biz ?? [];
   $('#mt-biz-row').hidden = !biz.length; $('#mt-biz').replaceChildren(...biz.map(t => el('li', {}, t)));
   $('#mt-why-box').hidden = !c.why;
