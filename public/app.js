@@ -8,6 +8,13 @@ const api = async (path, body) => {
   if (!res.ok) throw Object.assign(new Error(data.error ?? '오류가 났어요.'), { data });
   return data;
 };
+// 사용 숫자: 정해 둔 이름만 보내요(내용 없음). 실패해도 화면엔 영향 없어요.
+const metric = name => { api('/api/metric', { name }).catch(() => {}); };
+// '왜 이렇게 나왔나요?'를 펼치면 한 번 세요(서버가 사람마다 하루 한 번만 셉니다).
+document.addEventListener('toggle', e => {
+  const d = e.target;
+  if (d instanceof HTMLDetailsElement && d.open && /^왜/.test(d.querySelector(':scope > summary')?.textContent ?? '')) metric('why_open');
+}, true);
 const KO = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'long', day: 'numeric', weekday: 'short' });
 const KO_T = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', hour: 'numeric', minute: '2-digit' });
 const when = iso => `${KO.format(new Date(iso))} ${KO_T.format(new Date(iso))}`;
@@ -1407,6 +1414,7 @@ function fillNotes(id) {
 }
 $('#mt-next').addEventListener('click', async () => {
   const e = evById(openId); if (!e) return;
+  metric('next_click');
   const who = e.personId ? (state.people ?? []).find(p => p.id === e.personId) : null;
   const st = $('#mt-next-status'), btn = $('#mt-next');
   const dur = Math.max(15, Math.min(240, Math.round((Date.parse(e.end) - Date.parse(e.start)) / 60e3) || 60));
