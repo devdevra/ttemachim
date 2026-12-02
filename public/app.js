@@ -86,6 +86,7 @@ function renderToday() {
   const t = state.today;
   $('#today-date').textContent = KO_LONG.format(new Date(`${t.date}T12:00:00+09:00`));
   $('#today-pillar').textContent = `일진 ${t.day}`;
+  restoreTarot(t.date);
   $('#today-element').textContent = `${t.hanja}\n오늘의 색 ${t.elementKo}(${COLOR_KO[t.element]})`;
   // 나만의 오늘의 결(생년월일이 있으면). 없으면 공통 일진만 보여 주고 생일 넣기 카드를 띄웁니다.
   const me = state.personal;
@@ -836,48 +837,99 @@ $('#mcp-copy').addEventListener('click', () => copy(state.mcp.url, $('#mcp-statu
 async function refresh() { state = await api('/api/state'); calCache.clear(); renderToday(); renderMcp(); renderBriefing(); renderStory(); if (current === 'cal') renderCal(false); }
 
 // 타로
-// 나전 타로 그림: 앞면 /assets/tarot/<id>.webp, 3D 모델 /assets/tarot/3d/<id>.glb. 그림을 누르면 크게(가능하면 3D로) 봐요.
-const tarotArt = c => el('button', { type: 'button', class: `tarot-art press${c.reversed ? ' rev' : ''}`, 'aria-label': `${c.ko} 카드 크게 보기`, onclick: () => openTarotView(c) },
-  el('img', { src: `/assets/tarot/${encodeURIComponent(c.id)}.webp`, alt: '', width: '600', height: '1028', loading: 'lazy', decoding: 'async' }));
+// 나전 타로 그림: 작은 그림 /assets/tarot/<id>.webp(300px), 큰 그림 /assets/tarot/lg/<id>.webp(640px),
+// 3D 모델 /assets/tarot/3d/<id>.glb. 오늘 탭은 뒷면 세 장 중 하나를 고르면 뽑기 화면에서 3D로 뽑혀요.
+const tarotSrc = (id, lg) => `/assets/tarot/${lg ? 'lg/' : ''}${encodeURIComponent(id)}.webp`;
+const tarotArt = (c, kicker) => el('button', { type: 'button', class: `tarot-art press${c.reversed ? ' rev' : ''}`, 'aria-label': `${c.ko} 카드 크게 보기`, onclick: () => openTarotView(c, { kicker }) },
+  el('img', { src: tarotSrc(c.id), alt: '', width: '300', height: '514', loading: 'lazy', decoding: 'async' }));
 const tarotFace = c => el('div', { class: `tarot-card face${c.reversed ? ' rev' : ''}` },
-  tarotArt(c),
+  tarotArt(c, '오늘의 타로'),
   el('div', { class: 'tarot-text' },
-    c.position ? el('span', { class: 'tarot-pos' }, c.position) : null,
-    el('b', { class: 'tarot-name' }, c.ko), el('span', { class: 'tarot-en muted small' }, c.en),
+    el('b', { class: 'tarot-name' }, c.ko),
     el('span', { class: 'tarot-kw' }, `${c.reversed ? '뒤집힌 카드 · ' : ''}${c.keyword}`),
     el('p', { class: 'tarot-line' }, c.line)));
-let tarotStage = null;
-async function openTarotView(c) {
-  const d = $('#tarot-view'), box = $('#tv-stage'), img = $('#tv-img');
-  $('#tv-title').textContent = `${c.ko}${c.reversed ? ' · 뒤집힌 카드' : ''}`;
-  img.src = `/assets/tarot/${encodeURIComponent(c.id)}.webp`; img.alt = `${c.ko} 카드`; img.classList.toggle('rev', !!c.reversed); img.hidden = false;
+// 미팅 전 세 장: 한 줄에 세 장, 그림 아래 자리·이름·키워드만. 누르면 뜻 전체를 크게
+const tarotMini = (c, i) => el('div', { class: `tarot-mini${c.reversed ? ' rev' : ''}`, style: `--i:${i}` },
+  tarotArt(c, `미팅 전 타로 · ${c.position}`),
+  el('span', { class: 'tarot-pos' }, c.position), el('b', { class: 'tarot-name' }, c.ko),
+  el('span', { class: 'tarot-kw' }, `${c.reversed ? '뒤집힘 · ' : ''}${c.keyword}`));
+
+const reduceMotion = () => !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+const wait = ms => new Promise(r => setTimeout(r, ms));
+let tarotStage = null, tarotRun = 0;
+/** 카드 크게 보기. draw면 뽑기 연출(떠오름, 빛, 금가루, 뒤집기), 아니면 바로 뒤집어 보여 줘요. 다 보이면 끝나요 */
+async function openTarotView(c, { draw = false, kicker = '타로 카드' } = {}) {
+  const d = $('#tarot-view'), box = $('#tv-stage'), card = $('#tv-card'), run = ++tarotRun;
+  $('#tv-kicker').textContent = kicker;
+  $('#tv-pos').hidden = !c.position; $('#tv-pos').textContent = c.position ?? '';
+  $('#tv-title').textContent = c.ko; $('#tv-en').textContent = c.en;
+  $('#tv-kw').textContent = `${c.reversed ? '뒤집힌 카드 · ' : ''}${c.keyword}`; $('#tv-kw').classList.toggle('rev', !!c.reversed);
+  $('#tv-line').textContent = c.line;
+  $('#tv-img').src = tarotSrc(c.id, true); $('#tv-img').alt = `${c.ko} 카드`;
+  card.querySelector('.tv-back').src = tarotSrc('back', true);
+  card.classList.toggle('rev', !!c.reversed);
   box.querySelector('canvas')?.remove(); tarotStage?.dispose(); tarotStage = null; delete box.dataset.lost;
-  d.showModal();
-  if (!can3D()) return;
+  d.classList.remove('shown', 'burst', 'is3d', 'flipped', 'rising'); d.classList.toggle('drawing', draw);
+  card.hidden = false;
+  if (!d.open) d.showModal();
+  const reduced = reduceMotion();
+  const reveal = () => { if (run === tarotRun) d.classList.add('shown'); };
+  // 2D 연출(3D를 못 쓰거나 실패했을 때): CSS로 떠오르고 빛나며 뒤집기
+  const css2d = async () => {
+    if (run !== tarotRun) return;
+    card.hidden = false; d.classList.remove('is3d');
+    if (reduced) { d.classList.add('flipped'); return reveal(); }
+    if (draw) { d.classList.add('rising'); await wait(650); if (run !== tarotRun) return; d.classList.add('burst'); }
+    d.classList.add('flipped'); await wait(draw ? 900 : 500); reveal();
+  };
+  if (!can3D()) return css2d();
   try {
     const mod = await import('/vendor/tarot-3d.js');
-    if (!d.open) return;
-    const reducedMotion = !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    const stage = mod.showCard(box, `/assets/tarot/3d/${encodeURIComponent(c.id)}.glb`, { reversed: !!c.reversed, reducedMotion });
+    if (!d.open || run !== tarotRun) return;
+    const stage = mod.showCard(box, `/assets/tarot/3d/${encodeURIComponent(c.id)}.glb`, { reversed: !!c.reversed, reducedMotion: reduced, mode: draw ? 'draw' : 'view' });
     tarotStage = stage;
-    if (await stage.ready && tarotStage === stage) img.hidden = true; // 3D가 뜨면 그림은 숨김, 실패하면 그림 그대로
-  } catch { tarotStage?.dispose(); tarotStage = null; img.hidden = false; }
+    if (!(await stage.ready) || tarotStage !== stage) return;
+    card.hidden = true; d.classList.add('is3d'); // 3D가 뜨면 그림은 숨김
+    if (draw && !reduced) setTimeout(() => { if (run === tarotRun) d.classList.add('burst'); }, 1150);
+    await stage.done; reveal();
+  } catch { tarotStage?.dispose(); tarotStage = null; return css2d(); }
 }
-$('#tarot-view').addEventListener('close', () => { tarotStage?.dispose(); tarotStage = null; });
+$('#tarot-view').addEventListener('close', () => { tarotRun++; tarotStage?.dispose(); tarotStage = null; });
 $('#tv-close').addEventListener('click', () => $('#tarot-view').close());
-$('#tarot-view').addEventListener('click', e => { if (e.target === $('#tarot-view')) $('#tarot-view').close(); });
-$('#tarot-flip').addEventListener('click', async () => {
-  let t; try { t = await api('/api/tarot/today'); } catch (e) { $('#tarot-note').hidden = false; $('#tarot-note').textContent = e.message; return; }
-  $('#tarot-flip').classList.add('turning');
-  await new Promise(r => setTimeout(r, window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 0 : 200));
-  $('#tarot-flip').hidden = true;
-  $('#tarot-face').replaceChildren(tarotFace(t.card)); $('#tarot-face').hidden = false; $('#tarot-face').classList.add('turned');
+
+// 오늘의 타로: 뽑은 날은 기억해 두었다가 다시 열면 앞면을 바로 보여 줘요(카드는 날짜·사람으로 고정이라 같음)
+const TAROT_DAY = 'ttemachim:tarot-day';
+let tarotShownFor = null;
+const tarotBacks = () => [...document.querySelectorAll('#tarot-pick .tarot-back')];
+function showTarotFace(t) {
+  $('#tarot-pick').hidden = true; $('#tarot-hint').hidden = true;
+  $('#tarot-face').replaceChildren(tarotFace(t.card)); $('#tarot-face').hidden = false;
   $('#tarot-note').textContent = t.note; $('#tarot-note').hidden = false;
-  mascot.react('tarotFlip'); setTimeout(() => mascot.react(t.card.reversed ? 'tarotReversed' : 'tarotUp'), 1200);
-});
+}
+function resetTarotPick() {
+  $('#tarot-pick').hidden = false; $('#tarot-hint').hidden = false; $('#tarot-face').hidden = true; $('#tarot-note').hidden = true;
+  tarotBacks().forEach(b => { b.classList.remove('picked', 'away'); b.disabled = false; });
+}
+async function restoreTarot(date) {
+  if (tarotShownFor === date) return;
+  let drawn = null; try { drawn = localStorage.getItem(TAROT_DAY); } catch {}
+  if (drawn !== date) { if (tarotShownFor) resetTarotPick(); tarotShownFor = null; return; }
+  tarotShownFor = date;
+  try { showTarotFace(await api('/api/tarot/today')); } catch { tarotShownFor = null; }
+}
+tarotBacks().forEach(btn => btn.addEventListener('click', async () => {
+  tarotBacks().forEach(b => { b.disabled = true; b.classList.toggle('picked', b === btn); b.classList.toggle('away', b !== btn); });
+  let t; try { t = await api('/api/tarot/today'); } catch (e) { resetTarotPick(); $('#tarot-note').hidden = false; $('#tarot-note').textContent = e.message; return; }
+  mascot.react('tarotFlip');
+  await wait(reduceMotion() ? 0 : 260);
+  const shown = openTarotView(t.card, { draw: true, kicker: '오늘의 타로' });
+  try { localStorage.setItem(TAROT_DAY, t.date); } catch {}
+  tarotShownFor = t.date; showTarotFace(t);
+  await shown; mascot.react(t.card.reversed ? 'tarotReversed' : 'tarotUp');
+}));
 $('#mt-tarot-btn').addEventListener('click', async () => {
   let t; try { t = await api(`/api/events/${encodeURIComponent(openId)}/tarot`); } catch (e) { alertBubble(e.message); return; }
-  $('#mt-tarot').replaceChildren(...t.cards.map(tarotFace), el('p', { class: 'muted small' }, t.note));
+  $('#mt-tarot').replaceChildren(el('div', { class: 'tarot-row' }, ...t.cards.map(tarotMini)), el('p', { class: 'muted small' }, `카드를 누르면 뜻을 크게 볼 수 있어요. ${t.note}`));
   $('#mt-tarot').hidden = false; $('#mt-tarot-btn').hidden = true;
 });
 

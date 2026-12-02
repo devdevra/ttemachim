@@ -319,39 +319,81 @@ body.typing .composer { padding-bottom: calc(10px + var(--safe-b)) }
 .toast { position: fixed; left: 16px; right: 16px; bottom: calc(var(--tabs-h) + var(--safe-b) + 14px); z-index: 50; display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 13px 16px; border-radius: 16px; background: var(--fg); color: var(--bg); box-shadow: 0 6px 20px rgba(0, 0, 0, .2); max-width: 488px; margin: 0 auto; animation: rise var(--t-m) var(--e-out); font-size: 14.5px }
 .toast .link-btn { color: var(--bg); flex: none }
 
-/* 타로 */
-.flip { perspective: 800px }
-.tarot-card { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; text-align: center; width: 100%; min-height: 96px; padding: 16px; border-radius: 16px; border: 0 }
-.tarot-card.back { background: repeating-linear-gradient(45deg, var(--soft) 0 10px, transparent 10px 20px), var(--fill); color: var(--muted); font: inherit; font-weight: 500; cursor: pointer }
-.tarot-card.back.turning { animation: turn-out 210ms var(--e-in) forwards }
-.tarot-face.turned .tarot-card { animation: turn-in 210ms var(--e-out) }
-@keyframes turn-out { to { transform: rotateY(90deg) } }
-@keyframes turn-in { from { transform: rotateY(-90deg) } }
-.tarot-card.face { background: var(--gold-soft) }
-.tarot-card.rev .tarot-kw { color: var(--mark) }
-.tarot-name { font-family: var(--display); font-size: 22px; font-weight: 400 }
-.tarot-kw { font-weight: 700; font-size: 14.5px }
-.tarot-line { margin: 4px 0 0; font-size: 14.5px }
-.tarot-pos { font-size: 12px; color: var(--muted); font-weight: 700 }
-.tarot-three { display: grid; gap: 8px; margin-top: 8px }
-.tarot-three .tarot-card { min-height: 0 }
-/* 나전 타로 그림(70:120). 뒷면은 그림 위에 안내 글, 앞면은 그림 + 글 두 칸 */
-.tarot-card.back { position: relative; flex-direction: row; min-height: 0; padding: 12px; gap: 14px; justify-content: flex-start; background: #141B33; color: #F1EEE6 }
-.tarot-card.back img { width: 96px; height: auto; aspect-ratio: 7 / 12; border-radius: 8px; box-shadow: 0 4px 14px rgba(0, 0, 0, .35) }
-.tarot-card.face { flex-direction: row; align-items: center; justify-content: flex-start; text-align: left; gap: 14px; padding: 12px }
+/* 타로: 나전 카드(70:120). 오늘 탭은 뒷면 세 장 한 줄, 뽑은 뒤엔 작은 그림 + 글 한 줄짜리 카드 */
+.tarot-pick { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; padding: 6px 6px 2px; max-width: 330px; margin: 0 auto }
+.tarot-back { padding: 0; border: 0; background: none; border-radius: 9px; cursor: pointer; line-height: 0; transition: transform var(--t-l) var(--e-out), opacity var(--t-l) var(--e-out); animation: tarot-bob 3.6s ease-in-out infinite; animation-delay: calc(var(--d, 0) * -1.2s) }
+.tarot-back:nth-child(1) { --d: 0; transform: rotate(-5deg) translateY(4px) }
+.tarot-back:nth-child(2) { --d: 1 }
+.tarot-back:nth-child(3) { --d: 2; transform: rotate(5deg) translateY(4px) }
+.tarot-back img { width: 100%; height: auto; aspect-ratio: 7 / 12; border-radius: 9px; box-shadow: 0 6px 16px rgba(14, 21, 43, .28) }
+.tarot-back:hover img, .tarot-back:focus-visible img { box-shadow: 0 0 0 2px var(--gold), 0 8px 22px rgba(185, 138, 43, .35) }
+.tarot-back.picked { animation: none; transform: translateY(-14px) scale(1.06); z-index: 1 }
+.tarot-back.picked img { box-shadow: 0 0 0 2px var(--gold), 0 10px 28px rgba(185, 138, 43, .5) }
+.tarot-back.away { animation: none; opacity: .35; transform: scale(.94) }
+@keyframes tarot-bob { 50% { translate: 0 -3px } }
+.tarot-hint { text-align: center; margin: 8px 0 0 }
+.tarot-card { display: flex; flex-direction: row; align-items: center; gap: 14px; width: 100%; padding: 12px; border-radius: 16px; border: 0; background: var(--gold-soft); text-align: left }
+.tarot-face:not([hidden]) .tarot-card { animation: rise var(--t-l) var(--e-out) }
+.tarot-card.rev .tarot-kw, .tarot-mini.rev .tarot-kw { color: var(--mark) }
 .tarot-text { display: flex; flex-direction: column; gap: 2px; align-items: flex-start; min-width: 0 }
-.tarot-art { flex: none; width: 96px; padding: 0; border: 0; border-radius: 8px; background: none; cursor: zoom-in; line-height: 0 }
-.tarot-art img { width: 100%; height: auto; aspect-ratio: 7 / 12; border-radius: 8px; box-shadow: 0 4px 14px rgba(27, 31, 46, .22); transition: transform var(--t-m) var(--e-out) }
-.tarot-art.rev img, .tv-stage img.rev { transform: rotate(180deg) }
-.tarot-three .tarot-art { width: 72px }
-.tarot-view { width: min(420px, 100%); max-width: 100%; max-height: 100dvh; margin: auto; padding: 16px 16px calc(16px + var(--safe-b)); border: 0; border-radius: 24px; background: #0E152B; color: #F1EEE6; display: none; flex-direction: column; gap: 10px }
-.tarot-view[open] { display: flex }
-.tarot-view::backdrop { background: rgba(8, 11, 22, .78) }
+.tarot-name { font-family: var(--display); font-size: 20px; font-weight: 400 }
+.tarot-kw { font-weight: 700; font-size: 14px }
+.tarot-line { margin: 4px 0 0; font-size: 14px }
+.tarot-pos { font-size: 12px; color: var(--muted); font-weight: 700 }
+.tarot-art { flex: none; width: 72px; padding: 0; border: 0; border-radius: 7px; background: none; cursor: zoom-in; line-height: 0 }
+.tarot-art img { width: 100%; height: auto; aspect-ratio: 7 / 12; border-radius: 7px; box-shadow: 0 4px 14px rgba(27, 31, 46, .22) }
+.tarot-art.rev img { transform: rotate(180deg) }
+/* 미팅 전 세 장: 한 줄에 세 장 */
+.tarot-three { margin-top: 8px }
+.tarot-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 8px }
+.tarot-mini { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 1px; min-width: 0; animation: tarot-in 420ms var(--e-out) both; animation-delay: calc(var(--i) * 140ms) }
+.tarot-mini .tarot-art { width: 100%; max-width: 104px; margin-bottom: 6px }
+.tarot-mini .tarot-name { font-size: 15px; line-height: 1.25; word-break: keep-all }
+.tarot-mini .tarot-kw { font-size: 12.5px; font-weight: 500; color: var(--muted); word-break: keep-all }
+@keyframes tarot-in { from { opacity: 0; transform: translateY(10px) rotateY(-70deg) } }
+
+/* 뽑기 화면: 화면 전체, 남색 옻칠 바탕 */
+.tarot-view { width: 100%; height: 100dvh; max-width: 100%; max-height: 100dvh; margin: 0; padding: calc(10px + env(safe-area-inset-top, 0px)) 16px calc(18px + var(--safe-b)); border: 0; border-radius: 0; color: #F1EEE6; display: none; flex-direction: column; gap: 6px; overflow: hidden;
+  background: radial-gradient(120% 70% at 50% 38%, #24345F 0%, #141D3A 45%, #0A1024 100%) }
+.tarot-view[open] { display: flex; animation: tv-in 280ms var(--e-out) }
+@keyframes tv-in { from { opacity: 0 } }
+.tarot-view::backdrop { background: #0A1024 }
+.tv-head { display: flex; align-items: center; justify-content: space-between; max-width: 480px; width: 100%; margin: 0 auto }
+.tv-kicker { margin: 0; font: 400 15px var(--display); letter-spacing: 1px; color: #E8CD8A }
 .tarot-view .icon-btn { color: #F1EEE6; background: rgba(255, 255, 255, .12) }
-.tarot-view .muted { color: #B4B9C9; text-align: center; margin: 0 }
-.tv-stage { position: relative; height: min(64dvh, 560px); display: grid; place-items: center }
-.tv-stage img { height: 100%; width: auto; max-width: 100%; aspect-ratio: 7 / 12; border-radius: 12px; box-shadow: 0 10px 30px rgba(0, 0, 0, .5) }
+.tv-stage { position: relative; flex: 1 1 auto; min-height: 0; display: grid; place-items: center; perspective: 1200px }
+.tv-glow { position: absolute; left: 50%; top: 50%; width: min(150vw, 680px); aspect-ratio: 1; translate: -50% -50%; border-radius: 50%; pointer-events: none; opacity: 0;
+  background: radial-gradient(circle, rgba(255, 232, 170, .8) 0%, rgba(232, 190, 100, .35) 30%, rgba(214, 170, 80, .1) 50%, rgba(214, 170, 80, 0) 70%) }
+.tarot-view.drawing .tv-glow { animation: tv-breathe 2.4s ease-in-out infinite }
+.tarot-view.burst .tv-glow { animation: tv-burst 1.6s var(--e-out) forwards }
+.tarot-view.shown .tv-glow { animation: none; opacity: .5 }
+@keyframes tv-breathe { 50% { opacity: .45 } }
+@keyframes tv-burst { 0% { opacity: .5; transform: scale(.7) } 25% { opacity: 1; transform: scale(1.25) } 100% { opacity: .45; transform: scale(1) } }
+.tv-card { position: relative; height: min(100%, 560px); max-width: 100%; aspect-ratio: 7 / 12; transform-style: preserve-3d; transform: rotateY(180deg); transition: transform 900ms cubic-bezier(.6, 0, .3, 1) }
+.tv-card[hidden] { display: none }
+.tv-card img { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 4.5% / 2.6%; backface-visibility: hidden; box-shadow: 0 14px 40px rgba(0, 0, 0, .5) }
+.tv-card .tv-front { transform: rotateY(0) }
+.tv-card .tv-back { transform: rotateY(180deg) }
+.tv-card.rev .tv-front { transform: rotateZ(180deg) }
+.tarot-view.drawing .tv-card { transform: translateY(60%) rotateY(180deg) scale(.8); opacity: 0 }
+.tarot-view.drawing.rising .tv-card { transform: rotateY(180deg); opacity: 1; transition: transform 650ms var(--e-out), opacity 400ms var(--e-out) }
+.tarot-view.flipped .tv-card, .tarot-view.drawing.flipped .tv-card { transform: rotateY(0); opacity: 1; transition: transform 900ms cubic-bezier(.6, 0, .3, 1) }
 .tarot-3d-canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab }
+.tv-info { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 2px; max-width: 420px; width: 100%; margin: 0 auto; min-height: 132px; opacity: 0; transform: translateY(12px); transition: opacity 500ms var(--e-out), transform 500ms var(--e-out) }
+.tarot-view.shown .tv-info { opacity: 1; transform: none }
+.tv-info p { margin: 0 }
+.tv-pos { font-size: 12.5px; font-weight: 700; color: #E8CD8A }
+.tv-name { font: 400 26px/1.2 var(--display); color: #FFF8E6 }
+.tv-en { font: 400 11.5px var(--display); letter-spacing: 3px; text-transform: uppercase; color: #C9AE6A }
+.tv-kw { margin-top: 6px !important; font-weight: 700; font-size: 15px; color: #F3DFA8 }
+.tv-kw.rev { color: #F0A493 }
+.tv-line { font-size: 15px; line-height: 1.5; color: #E6E8F0 }
+.tv-hint { margin-top: 6px !important; font-size: 12px; color: #9AA1B8 }
+.tarot-view:not(.is3d) .tv-hint { display: none }
+@media (prefers-reduced-motion: reduce) {
+  .tarot-back, .tarot-mini, .tarot-view.drawing .tv-glow, .tarot-view.burst .tv-glow { animation: none }
+  .tv-card, .tv-info { transition: none }
+}
 
 /* 처음 쓰는 사람 안내 */
 .setup-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px }
