@@ -265,7 +265,7 @@ function approvalCard(p) {
   const A = { create: ['일정 추가 승인', '캘린더에 추가', '다른 시간'], move: ['일정 옮기기 승인', '이 시간으로 옮기기', '그대로 두기'], cancel: ['일정 취소 승인', '일정 취소하기', '그대로 두기'] }[p.action ?? 'create'];
   const add = el('button', { type: 'button', class: `btn ${p.action === 'cancel' ? 'danger-solid' : 'primary'}` }, A[1]);
   const other = el('button', { type: 'button', class: 'btn' }, A[2]);
-  const card = el('div', { class: 'card approval' },
+  const card = el('div', { class: 'card approval', 'data-prop': p.id },
     el('div', { class: 'card-head' }, el('p', { class: 'card-title' }, A[0]), el('span', { class: 'tag gold' }, '승인 대기')),
     el('p', { class: 'muted' }, p.action === 'cancel' ? `${p.title} · ${when(p.options[0].start)}${p.options[0].reason ? ` · ${p.options[0].reason}` : ''}` : p.action === 'move' ? [p.title, `${p.durationMinutes}분`, (x => x && `지금은 ${when(x.start)}`)(state.events.find(e => e.id === p.eventId))].filter(Boolean).join(' · ') : `${p.title} · ${p.durationMinutes}분`),
     p.action === 'cancel' ? null : opts, el('div', { class: 'row' }, add, other),
@@ -289,6 +289,112 @@ function approvalCard(p) {
   $('#log').append(card); scrollLog();
 }
 
+// ── 대화 답 정리(agent UI) ──
+// 마침이 답의 **굵게**·목록을 글자 그대로 보이지 않게 바꾸고(innerHTML 없이 DOM으로),
+// 서버가 도구 결과로 만든 카드(blocks)를 답 아래에 붙여요.
+const inline = s => { const out = []; const re = /\*\*(.+?)\*\*/g; let i = 0, m; while ((m = re.exec(s))) { if (m.index > i) out.push(s.slice(i, m.index)); out.push(el('b', {}, m[1])); i = re.lastIndex; } if (i < s.length) out.push(s.slice(i)); return out; };
+function rich(text) {
+  const frag = document.createDocumentFragment();
+  let list = null, para = [];
+  const flush = () => { if (para.length) { frag.append(el('p', {}, ...inline(para.join(' ')))); para = []; } };
+  for (const raw of String(text).replace(/\r/g, '').split('\n')) {
+    const line = raw.trim().replace(/^#{1,6}\s+/, '');
+    const li = /^(?:[-*•]|\d+[.)])\s+(.*)$/.exec(line);
+    if (li) { flush(); const ordered = /^\d/.test(line); if (!list || (list.tagName === 'OL') !== ordered) { list = el(ordered ? 'ol' : 'ul'); frag.append(list); } list.append(el('li', {}, ...inline(li[1]))); continue; }
+    list = null;
+    if (!line) flush(); else para.push(line);
+  }
+  flush();
+  return frag;
+}
+function botBubble(text) { const b = el('div', { class: 'bubble bot rich' }, rich(text)); $('#log').append(b); scrollLog(); return b; }
+
+const KO_D = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric' });
+const KO_W = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', weekday: 'short' });
+const dayOf = date => new Date(`${date}T12:00:00+09:00`);
+const dLabel = date => `${KO_D.format(dayOf(date)).replace(/\.\s?/g, '/').replace(/\/$/, '')} ${KO_W.format(dayOf(date))}`;
+const tLabel = iso => KO_T.format(new Date(iso));
+/** 오후 1:00 ~ 오후 2:00 → 오후 1:00~2:00 (오전·오후가 같으면 한 번만) */
+const timeSpan = (s, e) => { const a = tLabel(s); if (!e) return a; const b = tLabel(e); const [pa] = a.split(' '), [pb, ...rb] = b.split(' '); return pa === pb && rb.length ? `${a}~${rb.join(' ')}` : `${a}~${b}`; };
+const blockHead = (title, tag) => el('div', { class: 'card-head' }, el('p', { class: 'card-title' }, title), tag ? el('span', { class: 'tag' }, tag) : null);
+const sw = (hex, name) => { const i = el('i', { class: 'swatch sm', role: 'img', 'aria-label': name ?? '포인트 색' }); i.style.background = hex; return i; };
+function focusProposal(id) {
+  let c = document.querySelector(`.card.approval[data-prop="${id}"]`);
+  if (!c) { const p = state?.pending?.find(x => x.id === id); if (!p) return; approvalCard(p); c = document.querySelector(`.card.approval[data-prop="${id}"]`); }
+  c?.scrollIntoView({ behavior: 'smooth', block: 'center' }); c?.classList.remove('flash'); void c?.offsetWidth; c?.classList.add('flash');
+}
+
+const BLOCKS = {
+  events(b) {
+    const today = state?.today?.date;
+    const busy = b.days.filter(d => d.items.length), empty = b.days.filter(d => !d.items.length);
+    const range = b.from === b.to ? dLabel(b.from) : `${dLabel(b.from)} ~ ${dLabel(b.to)}`;
+    const rows = busy.map(d => el('li', { class: `ab-day${d.date === today ? ' is-today' : ''}` },
+      el('div', { class: 'ab-date' }, el('b', {}, dLabel(d.date).split(' ')[0]), el('span', {}, d.date === today ? '오늘' : dLabel(d.date).split(' ')[1])),
+      el('ul', { class: 'ab-items' }, ...d.items.map(e => {
+        const time = e.allDay ? '하루 종일' : timeSpan(e.start, e.end);
+        const body = [el('span', { class: 'ab-time' }, time), el('span', { class: 'ab-title' }, e.title),
+          e.pending ? el('span', { class: 'tag gold' }, '승인 대기') : e.counterpart ? el('span', { class: 'ab-sub' }, e.counterpart) : null];
+        return el('li', {}, e.pending ? el('button', { type: 'button', class: 'ab-ev', onclick: () => focusProposal(e.proposalId) }, ...body)
+          : e.id ? el('button', { type: 'button', class: 'ab-ev', onclick: () => openMeeting(e.id) }, ...body) : el('div', { class: 'ab-ev' }, ...body));
+      }))));
+    return el('div', { class: 'card ab' }, blockHead(range, `${b.count}건`),
+      busy.length ? el('ul', { class: 'ab-days' }, ...rows) : el('p', { class: 'muted' }, '이 기간에는 일정이 없어요.'),
+      empty.length && busy.length ? el('div', { class: 'ab-free' }, el('span', { class: 'small muted' }, '비어 있는 날'), el('div', { class: 'ab-chips' }, ...empty.map(d => el('span', { class: 'ab-chip' }, dLabel(d.date))))) : null,
+      b.more ? el('p', { class: 'small muted' }, '일정이 많아 앞부분만 보여 드려요. 일정 탭에서 전부 볼 수 있어요.') : null,
+      el('button', { type: 'button', class: 'link-btn small', 'data-go': 'cal' }, '일정 탭에서 보기'));
+  },
+  briefing(b) {
+    return el('div', { class: 'card ab' }, blockHead(`${dLabel(b.date)} 브리핑`, b.empty ? '일정 없음' : `${b.items.length}건`),
+      b.headline ? el('p', { class: 'ab-lead' }, b.headline) : null,
+      b.outfit ? el('div', { class: 'ab-row' }, b.outfit.hex ? sw(b.outfit.hex, b.outfit.name) : null, el('span', {}, b.outfit.line)) : null,
+      b.items.length ? el('ul', { class: 'ab-items' }, ...b.items.map(c => el('li', {}, el(c.id ? 'button' : 'div', { ...(c.id ? { type: 'button', onclick: () => openMeeting(c.id) } : {}), class: 'ab-ev' },
+        el('span', { class: 'ab-time' }, c.start ? timeSpan(c.start, c.end) : c.time), el('span', { class: 'ab-title' }, c.title), c.attitude ? el('span', { class: 'ab-sub wrap' }, c.attitude) : null)))) : null,
+      ...b.alerts.map(a => el('p', { class: 'ab-alert' }, a)),
+      b.free.length ? el('div', { class: 'ab-free' }, el('span', { class: 'small muted' }, `빈 시간${b.freeTip ? ` · ${b.freeTip}` : ''}`), el('div', { class: 'ab-chips' }, ...b.free.map(f => el('span', { class: 'ab-chip' }, `${f.from}~${f.to}`)))) : null);
+  },
+  advice(b) {
+    return el('div', { class: 'card ab' }, blockHead(b.title, b.kindKo),
+      el('p', { class: 'small muted' }, `${when(b.start)}${b.dressKo ? ` · ${b.dressKo}` : ''}`),
+      el('div', { class: 'ab-row' }, b.hex ? sw(b.hex, b.color) : null, el('span', {}, b.outfit)),
+      el('dl', { class: 'ab-dl' }, ...[['태도', b.attitude], ['준비', b.prep], ['시간', b.timing], ['상대', b.person]].filter(([, v]) => v).flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)])),
+      b.needsProfile ? el('p', { class: 'small muted' }, '생년월일을 넣으면 내 사주에 맞춘 색과 태도를 알려 드려요.') : null,
+      b.id ? el('button', { type: 'button', class: 'link-btn small', onclick: () => openMeeting(b.id) }, '미팅 카드 열기') : null);
+  },
+  times(b) {
+    const who = `${b.person.name.replace(/\s*님$/, '')}님`;
+    return el('div', { class: 'card ab' }, blockHead(`${who}과 맞는 시간`, `${b.options.length}개`),
+      el('div', { class: 'kinds' }, ...b.options.map((o, i) => el('button', { type: 'button', class: 'opt', onclick: e => { e.currentTarget.closest('.card').querySelectorAll('.opt').forEach(x => (x.disabled = true)); say(`${when(o.start)}에 ${who}과 미팅 잡아 줘`); } },
+        el('b', {}, `${when(o.start)}${i === 0 ? ' · 추천' : ''}`), el('span', {}, o.reason)))),
+      el('p', { class: 'muted small' }, '누르면 마침이가 승인 카드로 올려요.'));
+  },
+  tarot(b) {
+    return el('div', { class: 'card ab' }, blockHead(b.kind === 'daily' ? '오늘의 타로' : `${b.title} 타로`, '재미로 보는 참고'),
+      el('div', { class: `ab-tarot n${b.cards.length}` }, ...b.cards.map(tarotFace)));
+  },
+  fortune(b) {
+    return el('div', { class: 'card ab' }, blockHead(`${b.year}년 ${b.pillar}년`, '신년운세'),
+      el('p', { class: 'ab-lead' }, b.theme),
+      el('dl', { class: 'ab-dl' }, ...b.areas.flatMap(a => [el('dt', {}, a.ko), el('dd', {}, a.line)])),
+      b.goodMonths.length ? el('div', { class: 'ab-free' }, el('span', { class: 'small muted' }, '미팅 잡기 좋은 달'), el('div', { class: 'ab-chips' }, ...b.goodMonths.map(m => el('span', { class: 'ab-chip' }, m)))) : null,
+      el('button', { type: 'button', class: 'link-btn small', 'data-go': 'saju' }, '운세 탭에서 자세히'));
+  },
+  pending(b) {
+    const verb = { create: '고르기', move: '옮길 시간 고르기', cancel: '취소 확인' };
+    return el('div', { class: 'card ab ab-pending' }, blockHead('승인을 기다리는 일정', `${b.items.length}건`),
+      el('ul', { class: 'ab-items' }, ...b.items.map(p => el('li', {}, el('button', { type: 'button', class: 'ab-ev', onclick: () => focusProposal(p.id) },
+        el('span', { class: 'ab-time' }, p.action === 'cancel' ? '취소' : p.count > 1 ? `후보 ${p.count}개` : tLabel(p.start)),
+        el('span', { class: 'ab-title' }, p.title), el('span', { class: 'tag gold' }, `${verb[p.action] ?? '고르기'} ›`))))));
+  }
+};
+function renderBlocks(blocks = []) {
+  for (const b of blocks) {
+    let n; try { n = BLOCKS[b.type]?.(b); } catch (err) { console.warn('[chat] 카드를 그리지 못했어요', b.type, err); }
+    if (n) $('#log').append(n);
+  }
+  scrollLog();
+}
+
 function renderPendingInLog() { for (const p of state?.pending ?? []) if (!shown.has(p.id)) approvalCard(p); }
 
 async function say(text) {
@@ -300,8 +406,11 @@ async function say(text) {
   try {
     const r = await api('/api/chat', { text });
     wait.remove();
-    if (r.reply) bubble('bot', r.reply);
+    const head = r.reply ? botBubble(r.reply) : null;
+    renderBlocks(r.blocks);
     for (const p of r.proposals) approvalCard(p);
+    // 답이 길면 맨 아래 대신 답의 첫 줄이 보이게 멈춰요(카드를 위에서부터 읽도록).
+    if (head) { const l = $('#log'); const top = l.scrollTop + head.getBoundingClientRect().top - l.getBoundingClientRect().top - 8; if (top < l.scrollTop) l.scrollTop = top; }
     mascot.react(r.proposals.length ? 'chatProposal' : 'chatReply');
     await refresh();
   } catch (err) { wait.remove(); bubble('err', err.message); mascot.react(err.data?.code === 'daily_limit' ? 'limit' : 'error'); }
