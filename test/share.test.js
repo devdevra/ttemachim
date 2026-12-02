@@ -7,6 +7,7 @@ import { shareText, sharePage, pillarBox } from '../server/share.js';
 import { memoryStore } from '../server/store.js';
 import { bizTips, cleanPersonInfo, REL_TIPS, ROLE_TIPS, STYLE_TIPS, dayPillarIndex } from '../src/content/people.js';
 import { meetingAdvice } from '../src/content/meeting.js';
+import { meetingTaste } from '../src/content/guest.js';
 import { runTool } from '../src/assistant/agent.js';
 
 const D = '2026-12-02';
@@ -87,20 +88,38 @@ test('사람 API: 생일 없이 추가, 정보 고치기, 메모는 AI 도구에
   } finally { await s.close(); }
 });
 
-test('안내 문구: 생일을 물을 때만 암호화·보이지 않음 안내가 들어감', () => {
-  const rec = { to: '김 대표님', from: '제이크', start: '2026-12-03T05:00:00Z', title: null, info: null, location: null, askBirthday: false };
+test('안내 문구: 생일 이야기는 넣지 않고, 링크는 맨 끝. 받는 페이지는 명함 + 미팅사주 맛보기', () => {
+  const rec = { to: '김 대표님', from: '제이크', start: '2026-12-03T05:00:00Z', end: '2026-12-03T06:00:00Z', title: null, info: null, location: null, askBirthday: true, question: '꼭 다룰 주제가 있을까요?' };
   const a = shareText(rec, 'https://x/s/abc');
   assert.match(a, /12월 3일\(목\) 오후 2시/);
-  assert.doesNotMatch(a, /생일/);
-  const b = shareText({ ...rec, askBirthday: true }, 'https://x/s/abc');
-  assert.match(b, /생년월일은 저에게 보이지 않고, 암호화되어/);
-  assert.equal(b.trim().split('\n').at(-1), 'https://x/s/abc'); // 링크는 맨 끝 한 줄
+  assert.doesNotMatch(a, /생일|생년월일|암호/);
+  assert.equal(a.trim().split('\n').at(-1), 'https://x/s/abc'); // 링크는 맨 끝 한 줄
   assert.match(a, /^김 대표님, 안녕하세요\. 제이크입니다\./);
-  const page = sharePage({ ...rec, from: '제이크', askBirthday: true, expiresAt: '2026-12-16T00:00:00Z', answer: null, birthDone: false, declined: false }, 'a'.repeat(24));
-  assert.match(page, /제이크님에게 보이지 않아요/);
+  const page = sharePage({ ...rec, eventId: 'e1', expiresAt: '2026-12-16T00:00:00Z', answer: null, birthDone: false, declined: false }, 'a'.repeat(24), { base: 'https://x' });
+  assert.match(page, /12월 3일 목요일/);
+  assert.match(page, /오후 2:00 – 오후 3:00/);
+  assert.match(page, /미팅사주 맛보기/);
+  assert.match(page, /제이크님과의 미팅 궁합/);
+  assert.match(page, /암호화되어 제이크님에게 제공되지 않아요/);
+  assert.match(page, /제이크님도 이 미팅의 궁합 결과는 볼 수 있어요/);
   assert.match(page, /name="consent"/);
-  assert.match(page, /알려 주지 않을래요/);
+  assert.match(page, /답변 보내고 캘린더에 저장/);
+  assert.match(page, /\/s\/a{24}\/ics/);
   assert.doesNotMatch(page, /<script/);
+  const plain = sharePage({ ...rec, question: null, askBirthday: false, eventId: 'e1', expiresAt: '2026-12-16T00:00:00Z' }, 'a'.repeat(24), { base: 'https://x' });
+  assert.doesNotMatch(plain, /미팅사주|textarea/);
+  assert.match(plain, /calendar\.google\.com\/calendar\/render\?action=TEMPLATE/);
+});
+
+test('미팅사주 맛보기: 받은 사람 쪽 문장, 간지 이름 없음, 금지어 없음', () => {
+  for (let g = 0; g < 60; g += 7) {
+    const t = meetingTaste(g, me, '2026-12-03', '제이크');
+    assert.ok(t.day && t.pair.length >= 1);
+    for (const l of [t.day, ...t.pair]) { assert.doesNotMatch(l, FORBIDDEN); assert.doesNotMatch(l, /[甲-龥]|일간|일지|갑|을목|병화/); }
+  }
+  const solo = meetingTaste(3, null, '2026-12-03', '제이크');
+  assert.equal(solo.pair.length, 0);
+  assert.equal(solo.withOwner, false);
 });
 
 test('일주 상자: 열쇠가 다르면 못 열고, 0~59만 받음', () => {
@@ -119,7 +138,7 @@ test('미팅 안내 링크: 만들기, 답 한 번, 생일은 일주만 암호�
     assert.equal((await s.post(`/api/events/${eid}/share`, { to: '', from: '제이크' })).status, 400);
     const mk = await s.post(`/api/events/${eid}/share`, { to: '김 대표님', from: '제이크', info: '1층 로비', question: '꼭 다룰 주제가 있을까요?', askBirthday: true });
     assert.equal(mk.status, 200);
-    assert.match(mk.body.text, /암호화/);
+    assert.doesNotMatch(mk.body.text, /생일/);
     assert.ok(mk.body.personId, '만나는 사람이 없으면 받는 분 이름으로 하나 만들어 이어요');
     const path = new URL(mk.body.url).pathname;
     assert.match(path, /^\/s\/[A-Za-z0-9_-]{24}$/);
@@ -134,10 +153,23 @@ test('미팅 안내 링크: 만들기, 답 한 번, 생일은 일주만 암호�
     assert.match(page, /1층 로비/);
     assert.doesNotMatch(page, /단가 협상/); // 제목은 보여 주기로 한 때만
 
-    assert.equal((await s.form(path, { do: 'answer', answer: '납기 일정' })).status, 200);
+    const ans = await s.form(path, { do: 'answer', answer: '납기 일정' });
+    assert.equal(ans.status, 200);
+    assert.match(ans.text, /http-equiv="refresh" content="1;url=\/s\/[A-Za-z0-9_-]{24}\/ics"/); // 답변 직후 캘린더 파일
+    const ics = await fetch(s.base + path + '/ics');
+    assert.equal(ics.status, 200);
+    assert.match(ics.headers.get('content-type'), /text\/calendar/);
+    const icsBody = await ics.text();
+    assert.match(icsBody, /BEGIN:VEVENT/);
+    assert.match(icsBody, /SUMMARY:제이크님과 미팅/);
+    assert.match(icsBody, /DTSTART:20261202T050000Z/);
     assert.equal((await s.form(path, { do: 'answer', answer: '또' })).status, 409);
     assert.equal((await s.form(path, { do: 'birth', date: '1985-11-02' })).status, 400); // 동의 없음
-    assert.equal((await s.form(path, { do: 'birth', date: '1985-11-02', consent: 'yes' })).status, 200);
+    const bt = await s.form(path, { do: 'birth', date: '1985-11-02', consent: 'yes' });
+    assert.equal(bt.status, 200);
+    assert.match(bt.text, /이날의 결/);
+    assert.doesNotMatch(bt.text, /1985/);
+    assert.match(await (await fetch(s.base + path)).text(), /이날의 결/); // 다시 열어도 결과
 
     // 저장된 사람: 생년월일도 일주 번호도 그대로 남지 않고 암호 상자만
     const stored = await s.app.users.read('local', 'people');
@@ -182,12 +214,12 @@ test('미팅 안내 링크: 생일 거절, 새로 만들면 앞 링크는 닫힘
     const a = await s.post(`/api/events/${eid}/share`, { to: '박 팀장님', from: '제이크', askBirthday: true });
     const pa = new URL(a.body.url).pathname;
     assert.equal((await s.form(pa, { do: 'decline' })).status, 200);
-    assert.equal((await s.form(pa, { do: 'birth', date: '1985-11-02', consent: 'yes' })).status, 400);
-    assert.equal((await s.get(`/api/events/${eid}/share`)).declined, true);
+    assert.equal((await s.form(pa, { do: 'birth', date: '1985-11-02', consent: 'yes' })).status, 200); // 거절한 뒤에도 마음이 바뀌면 넣을 수 있어요
+    assert.equal((await s.get(`/api/events/${eid}/share`)).birthDone, true);
     const b = await s.post(`/api/events/${eid}/share`, { to: '박 팀장님', from: '제이크' });
     assert.equal((await fetch(s.base + pa)).status, 404);
     const pb = new URL(b.body.url).pathname;
-    assert.doesNotMatch(await (await fetch(s.base + pb)).text(), /생일 알려 주기/);
+    assert.doesNotMatch(await (await fetch(s.base + pb)).text(), /미팅사주 맛보기/);
     await s.post(`/api/events/${eid}/delete`, {});
     assert.equal((await fetch(s.base + pb)).status, 410);
     assert.equal((await fetch(s.base + '/s/short')).status, 404);

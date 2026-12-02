@@ -47,8 +47,7 @@ export function shareText(rec, url) {
   const lines = [`${rec.to}, 안녕하세요. ${rec.from}입니다.`, `${whenKo(rec.start)} ${what} 안내드려요.`, ''];
   const what2 = rec.info && rec.location ? '장소와 전달 사항은' : rec.location ? '장소는' : rec.info ? '전달 사항은' : null;
   lines.push(what2 ? `${what2} 아래 링크에 정리해 두었어요.` : '일정은 아래 링크에서 확인하실 수 있어요.');
-  lines.push(rec.question ? '미팅 전에 여쭤볼 것도 하나 남겨 두었어요.' : '궁금한 점이 있으면 링크에서 편하게 남겨 주세요.');
-  if (rec.askBirthday) lines.push('', '괜찮으시면 생일도 알려 주세요. 생년월일은 저에게 보이지 않고, 암호화되어 미팅 준비에만 쓰여요.');
+  lines.push(rec.question ? '미팅 전에 여쭤볼 것도 하나 남겨 두었어요. 답해 주시면서 일정도 캘린더에 저장해 두세요.' : '링크에서 일정을 바로 캘린더에 저장하실 수 있어요.');
   lines.push('', '▶ 미팅 안내 보기', url);
   return lines.join('\n');
 }
@@ -106,7 +105,7 @@ export function createShare({ store, secret, now = () => Date.now() }) {
       const rec = await store.get(keyOf(share.h));
       if (!rec) return { expired: true };
       let token = null; try { token = tok.open(share.box); } catch {}
-      return { token, expiresAt: rec.expiresAt, answer: rec.answer, birthDone: rec.birthDone, declined: rec.declined, askBirthday: rec.askBirthday, to: rec.to, text: url => shareText(rec, url) };
+      return { token, expiresAt: rec.expiresAt, answer: rec.answer, birthDone: rec.birthDone, declined: rec.declined, askBirthday: rec.askBirthday, question: !!rec.question, to: rec.to, text: url => shareText(rec, url) };
     },
     async close(share) { if (share?.h) await store.del(keyOf(share.h)); },
     /** 공개 페이지용 */
@@ -123,32 +122,86 @@ export function createShare({ store, secret, now = () => Date.now() }) {
   };
 }
 
-/** 상대가 여는 한 장(스크립트 없음, 폼만). */
-export function sharePage(rec, token, { notice = '', bad = false } = {}) {
+const hm = iso => { const d = new Date(Date.parse(iso) + 9 * 3600e3); const h = d.getUTCHours(), m = d.getUTCMinutes(); return `${h < 12 ? '오전' : '오후'} ${h % 12 || 12}:${String(m).padStart(2, '0')}`; };
+const longDay = iso => { const d = new Date(Date.parse(iso) + 9 * 3600e3); return `${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일 ${WD[d.getUTCDay()]}요일`; };
+const utc = ms => new Date(ms).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+const icsText = v => String(v ?? '').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').replace(/\\/g, '\\\\').replace(/;/g, '\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+function fold(line) { const out = []; let cur = '', size = 0; for (const ch of line) { const b = Buffer.byteLength(ch); if (size + b > (out.length ? 74 : 75)) { out.push(cur); cur = ''; size = 0; } cur += ch; size += b; } out.push(cur); return out.join('\r\n '); }
+const endOf = rec => Date.parse(rec.end ?? rec.start) > Date.parse(rec.start) ? Date.parse(rec.end) : Date.parse(rec.start) + 3600e3;
+const calTitle = rec => rec.title || `${rec.from}님과 미팅`;
+
+/** 받은 사람이 자기 캘린더에 넣는 일정 한 개(.ics). 미팅 안내 링크도 함께 적어요. */
+export function shareIcs(rec, url, now = Date.now()) {
+  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//ttemachim//ko', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'BEGIN:VEVENT',
+    `UID:share-${rec.eventId}@ttemachim.vercel.app`, `DTSTAMP:${utc(now)}`, `DTSTART:${utc(Date.parse(rec.start))}`, `DTEND:${utc(endOf(rec))}`, `SUMMARY:${icsText(calTitle(rec))}`];
+  if (rec.location) lines.push(`LOCATION:${icsText(rec.location)}`);
+  lines.push(`DESCRIPTION:${icsText([rec.info, `미팅 안내: ${url}`].filter(Boolean).join('\n\n'))}`, 'END:VEVENT', 'END:VCALENDAR');
+  return lines.map(fold).join('\r\n') + '\r\n';
+}
+
+/** 구글 캘린더 '일정 추가' 화면 주소 */
+export function gcalUrl(rec, url) {
+  const q = new URLSearchParams({ action: 'TEMPLATE', text: calTitle(rec), dates: `${utc(Date.parse(rec.start))}/${utc(endOf(rec))}`, details: [rec.info, `미팅 안내: ${url}`].filter(Boolean).join('\n\n'), ctz: 'Asia/Seoul' });
+  if (rec.location) q.set('location', rec.location);
+  return `https://calendar.google.com/calendar/render?${q}`;
+}
+
+/**
+ * 받은 사람이 여는 한 장(스크립트 없음, 폼만). 명함처럼 일정만 또렷이 보이고,
+ * 아래에 '질문에 답하고 일정 저장'과 '미팅사주 맛보기'가 이어집니다.
+ * @param {object} o
+ * @param {string} o.base 바깥 주소(https://…)
+ * @param {{day:string, pair:string[], withOwner:boolean}|null} [o.taste] 미팅사주 맛보기 결과
+ * @param {boolean} [o.saveNow] 답변 직후: 캘린더 파일을 바로 내려받게 해요
+ */
+export function sharePage(rec, token, { notice = '', bad = false, base = '', taste = null, saveNow = false } = {}) {
   const e = escapeHtml;
-  const act = `/s/${token}`;
+  const act = `/s/${token}`, ics = `${act}/ics`, link = `${base}${act}`;
   const rows = [
-    ['언제', `${whenKo(rec.start)}${rec.end ? `부터 ${Math.max(5, Math.round((Date.parse(rec.end) - Date.parse(rec.start)) / 60000))}분` : ''}`],
-    rec.title ? ['무엇', rec.title] : null,
-    rec.location ? ['어디', rec.location] : null,
-    rec.info ? ['알려 드려요', rec.info] : null
-  ].filter(Boolean);
-  const q = rec.question ? e(rec.question) : '미팅 전에 궁금한 점이나 나누고 싶은 이야기가 있으면 남겨 주세요.';
-  const answer = rec.answer
-    ? `<p class="muted small">남겨 주신 답: ${e(rec.answer)}</p>`
-    : `<form method="post" action="${act}" class="form"><input type="hidden" name="do" value="answer"><label for="a">${q}</label><textarea id="a" name="answer" rows="3" maxlength="300" required></textarea><button class="btn primary" type="submit">보내기</button></form>`;
-  let birth = '';
-  if (rec.askBirthday && !rec.birthDone && !rec.declined) {
-    birth = `<section class="share-birth"><h2>생일 알려 주기 (선택)</h2>
-<p class="small">${e(rec.from)}님이 미팅 준비에 참고하려고 생일을 물어요. 생년월일은 <b>${e(rec.from)}님에게 보이지 않아요.</b> 저장하지 않고, 궁합 참고용 계산값만 암호화해 보관해요.</p>
-<form method="post" action="${act}" class="form"><input type="hidden" name="do" value="birth"><label for="b">생년월일(양력)</label><input id="b" name="date" type="date" min="1900-02-05" required>
-<label class="check"><input type="checkbox" name="consent" value="yes" required> 위 내용을 읽었고, 미팅 준비 참고용으로 알려 주는 데 동의해요.</label>
-<button class="btn primary" type="submit">알려 주기</button></form>
-<form method="post" action="${act}"><input type="hidden" name="do" value="decline"><button class="link-btn" type="submit">알려 주지 않을래요</button></form></section>`;
-  } else if (rec.askBirthday && rec.birthDone) birth = '<p class="small">생일을 알려 주셔서 고마워요. 보낸 분에게는 생일이 보이지 않아요.</p>';
-  const table = rows.map(([k, v]) => `<dt>${e(k)}</dt><dd>${e(v)}</dd>`).join('');
-  return `<h1>${e(rec.to)}, 미팅 안내예요</h1><p class="muted small">${e(rec.from)}님이 보냈어요.</p>
-${notice ? `<p class="status ${bad ? 'bad' : 'good'}" role="status">${e(notice)}</p>` : ''}
-<dl class="share-info">${table}</dl>${answer}${birth}
-<p class="muted small">이 링크는 ${monthDay(rec.expiresAt)}까지 열려요. 때마침은 사주를 참고하는 일정 비서예요.</p>`;
+    rec.title ? ['미팅', rec.title] : null,
+    rec.location ? ['장소', rec.location] : null,
+    rec.info ? ['전달', rec.info] : null
+  ].filter(Boolean).map(([k, v]) => `<div class="sc-row"><dt>${e(k)}</dt><dd>${e(v)}</dd></div>`).join('');
+  const card = `<article class="sc-card" aria-label="미팅 안내">
+<div class="sc-top"><span class="sc-k">MEETING</span><span class="sc-logo">때마침</span></div>
+<p class="sc-to">${e(rec.to)}께</p>
+<h1 class="sc-date">${e(longDay(rec.start))}</h1>
+<p class="sc-time">${e(hm(rec.start))}${rec.end ? ` – ${e(hm(rec.end))}` : ''}</p>
+${rows ? `<dl class="sc-rows">${rows}</dl>` : ''}
+<div class="sc-foot"><span class="sc-fk">보낸 분</span><span class="sc-from">${e(rec.from)}</span></div>
+</article>`;
+  const calBtns = `<div class="sc-cal"><a class="btn primary" href="${e(ics)}">캘린더에 저장</a><a class="btn" href="${e(gcalUrl(rec, link))}" rel="noopener noreferrer">구글 캘린더에 저장</a></div>
+<p class="sc-note">아이폰·갤럭시·아웃룩은 '캘린더에 저장'을, 구글 캘린더는 아래 버튼을 눌러 주세요.</p>`;
+  let save;
+  if (rec.question && !rec.answer) {
+    save = `<section class="sc-sec"><h2 class="sc-h">미팅 전에 여쭤봐요</h2>
+<form method="post" action="${e(act)}" class="form"><input type="hidden" name="do" value="answer"><label for="a" class="sc-q">${e(rec.question)}</label><textarea id="a" name="answer" rows="3" maxlength="300" required placeholder="편하게 적어 주세요"></textarea><button class="btn primary" type="submit">답변 보내고 캘린더에 저장</button></form>
+<a class="sc-skip" href="${e(ics)}">답변 없이 일정만 저장</a></section>`;
+  } else {
+    save = `<section class="sc-sec"><h2 class="sc-h">일정 저장</h2>${rec.answer ? `<p class="sc-answered"><span>보내 주신 답변</span>${e(rec.answer)}</p>` : ''}${calBtns}</section>`;
+  }
+  let mini = '';
+  if (rec.askBirthday) {
+    const head = `<div class="sc-mini-head"><img src="/assets/machimi.webp" alt="" width="52" height="52"><div><p class="sc-eyebrow">미팅사주 맛보기</p><h2 class="sc-h">${e(rec.from)}님과의 미팅 궁합</h2></div></div>`;
+    let body;
+    if (taste) {
+      body = `<div class="sc-taste"><p class="sc-day"><span>이날의 결</span>${e(taste.day)}</p>${taste.pair.length ? `<ul>${taste.pair.map(l => `<li>${e(l)}</li>`).join('')}</ul>` : ''}</div>
+<p class="sc-note">일간과 일지만 본 가벼운 참고예요. 생년월일은 저장하지 않았고, 계산값은 암호화되어 ${e(rec.from)}님에게 제공되지 않아요.</p>`;
+    } else if (rec.birthDone) {
+      body = '<p class="sc-note">참여해 주셔서 고마워요.</p>';
+    } else {
+      body = `<p class="sc-lead">생년월일만 넣으면 이날 두 분의 미팅 흐름을 가볍게 볼 수 있어요.</p>
+<form method="post" action="${e(act)}" class="form"><input type="hidden" name="do" value="birth"><label for="b">생년월일 (양력)</label><input id="b" name="date" type="date" min="1900-02-05" required>
+<label class="check"><input type="checkbox" name="consent" value="yes" required> 아래 안내를 읽었어요.</label>
+<button class="btn primary" type="submit">미팅 궁합 보기</button></form>
+<p class="sc-privacy">입력한 정보는 암호화되어 ${e(rec.from)}님에게 제공되지 않아요. 생년월일은 저장하지 않아요. 다만 ${e(rec.from)}님도 이 미팅의 궁합 결과는 볼 수 있어요.</p>`;
+    }
+    mini = `<section class="sc-mini">${head}${body}</section>`;
+  }
+  const refresh = saveNow ? `<meta http-equiv="refresh" content="1;url=${e(ics)}">` : '';
+  return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${e(rec.to)}, 미팅 안내 · 때마침</title>${shareMeta(rec, base)}${refresh}<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap"><link rel="stylesheet" href="/style.css"></head>
+<body class="sc-body"><main class="sc">${card}
+${notice ? `<p class="status sc-status ${bad ? 'bad' : 'good'}" role="status">${e(notice)}</p>` : ''}
+${save}${mini}
+<p class="sc-legal">이 링크는 ${monthDay(rec.expiresAt)}까지 열려요 · 때마침</p></main></body></html>`;
 }

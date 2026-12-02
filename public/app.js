@@ -1122,14 +1122,14 @@ async function fillShare(id) {
   const person = (state?.people ?? []).find(p => p.id === e.personId);
   const who = (e.counterpart || person?.name || '').replace(/\s*님$/, '');
   $('#sh-to').value = who ? `${who}님` : ''; $('#sh-from').value = lsGet('ttm-share-from') || state?.account?.name || '';
-  $('#sh-info').value = ''; $('#sh-q').value = ''; $('#sh-title').checked = false; $('#sh-birth').checked = false; $('#sh-birth-note').hidden = true;
+  $('#sh-info').value = ''; $('#sh-q').value = ''; $('#sh-title').checked = false; $('#sh-birth').checked = true; $('#sh-birth-note').hidden = false;
   $('#mt-share-form').hidden = false;
   let st; try { st = await api(shareUrl(id)); } catch { return; }
   if (openId !== id || st.none) return;
   if (st.expired) { $('#mt-share-state').replaceChildren(el('p', { class: 'small muted' }, '앞서 보낸 링크는 기한이 지났어요. 새로 만들 수 있어요.')); return; }
   const lines = [el('p', { class: 'small' }, `${st.to}에게 보낸 링크가 ${mdKo(st.expiresAt)}까지 열려 있어요.`)];
-  lines.push(el('p', { class: 'small' }, st.answer ? `답: ${st.answer}` : '아직 답이 없어요.'));
-  if (st.askBirthday) lines.push(el('p', { class: 'small muted' }, st.birthDone ? '생일을 알려 줬어요. 생년월일은 보이지 않고, 이 사람 궁합에만 써요.' : st.declined ? '생일은 알려 주지 않기로 했어요.' : '생일은 아직 알려 주지 않았어요.'));
+  if (st.question !== false) lines.push(el('p', { class: 'small' }, st.answer ? `답변: ${st.answer}` : '아직 답변이 없어요.'));
+  if (st.askBirthday) lines.push(el('p', { class: 'small muted' }, st.birthDone ? '미팅사주 맛보기에 참여했어요. 궁합 결과는 사람 탭에서 볼 수 있어요(생년월일은 보이지 않아요).' : '미팅사주 맛보기는 아직이에요.'));
   const again = el('button', { type: 'button', class: 'link-btn', onclick: () => { if (st.text) showShareText(st.text); } }, '문구 다시 보기');
   const remake = el('button', { type: 'button', class: 'link-btn', onclick: () => { $('#mt-share-form').hidden = false; remake.hidden = true; } }, '새로 만들기');
   const close = el('button', { type: 'button', class: 'link-btn danger', onclick: async () => {

@@ -617,3 +617,45 @@ body.typing #view-chat#view-chat .mascot.lg { width: 56px; height: 56px }
 .share-birth h2 { margin: 0; font: 700 16px/1.3 var(--display) }
 .share-birth p { margin: 0; line-height: 1.5 }
 .mt-box input:not([type=checkbox]):not([type=radio]), .share-birth input[type=date] { background: var(--surface) }
+
+/* 받은 사람이 여는 미팅 안내: 명함처럼 */
+.sc-body { min-height: 100vh; background: var(--bg); color: var(--fg); margin: 0 }
+.sc { max-width: 420px; margin: 0 auto; padding: 28px 16px 40px; display: flex; flex-direction: column; gap: 16px }
+.sc-card { position: relative; background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 22px 22px 18px; box-shadow: 0 10px 30px rgba(27, 31, 46, .08); overflow: hidden }
+.sc-card::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 4px; background: var(--accent) }
+.sc-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px }
+.sc-k { font-size: 11px; letter-spacing: .22em; color: var(--muted); font-weight: 700 }
+.sc-logo { font: 700 13px/1 var(--display); color: var(--accent) }
+.sc-to { margin: 0; color: var(--muted); font-size: 14px }
+.sc-date { margin: 4px 0 2px; font: 700 26px/1.25 var(--display); letter-spacing: -.01em; text-align: left }
+.sc-time { margin: 0; font-size: 17px; font-weight: 500 }
+.sc-rows { margin: 18px 0 0; padding-top: 14px; border-top: 1px solid var(--line-soft); display: flex; flex-direction: column; gap: 8px }
+.sc-row { display: grid; grid-template-columns: 44px 1fr; gap: 10px; font-size: 14px; line-height: 1.5 }
+.sc-row dt { color: var(--muted) }
+.sc-row dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere }
+.sc-foot { display: flex; justify-content: flex-end; align-items: baseline; gap: 8px; margin-top: 18px }
+.sc-fk { font-size: 12px; color: var(--muted) }
+.sc-from { font-weight: 700; font-size: 16px }
+.sc-status { margin: 0 }
+.sc-sec, .sc-mini { background: var(--surface); border-radius: 18px; padding: 18px; display: flex; flex-direction: column; gap: 10px }
+.sc-h { margin: 0; font: 700 17px/1.35 var(--display) }
+.sc-q { font-weight: 500; font-size: 15px; line-height: 1.5 }
+.sc .form { display: flex; flex-direction: column; gap: 10px }
+.sc textarea, .sc input[type=date] { width: 100%; box-sizing: border-box; font: inherit; padding: 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); color: var(--fg) }
+.sc .btn { text-align: center; text-decoration: none }
+.sc-skip { font-size: 14px; color: var(--muted); text-align: center }
+.sc-cal { display: flex; flex-direction: column; gap: 8px }
+.sc-note, .sc-privacy, .sc-lead { margin: 0; font-size: 13px; line-height: 1.55; color: var(--muted) }
+.sc-lead { font-size: 14px; color: var(--fg) }
+.sc-privacy { padding: 10px 12px; border-radius: 12px; background: var(--fill) }
+.sc-answered { margin: 0; padding: 10px 12px; border-radius: 12px; background: var(--fill); font-size: 14px; white-space: pre-wrap }
+.sc-answered span { display: block; font-size: 12px; color: var(--muted); margin-bottom: 2px }
+.sc-mini { background: var(--soft) }
+.sc-mini-head { display: flex; gap: 12px; align-items: center }
+.sc-mini-head img { flex: none; border-radius: 50%; background: var(--surface) }
+.sc-eyebrow { margin: 0 0 2px; font-size: 12px; font-weight: 700; color: var(--accent); letter-spacing: .04em }
+.sc-taste { background: var(--surface); border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 8px }
+.sc-day { margin: 0; font-weight: 500; line-height: 1.5 }
+.sc-day span { display: block; font-size: 12px; color: var(--muted); font-weight: 700 }
+.sc-taste ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; line-height: 1.5 }
+.sc-legal { margin: 4px 0 0; text-align: center; font-size: 12px; color: var(--faint) }
