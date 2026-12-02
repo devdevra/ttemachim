@@ -365,6 +365,16 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
           }
         }
         const r = await chatTurn({ provider, schedule: ctx.schedule, history: ctx.history, userText: text, today: today(), birth: birthOf(ctx.profile), people: ctx.people, uid: ctx.uid });
+        // 검증기 통과·폴백 개수만 날짜별로 셉니다(사용자 말과 답은 남기지 않아요). 모델을 바꿀 때 비교용.
+        try {
+          const day = today(), ttl = 40 * 86400;
+          await store.incr(`metrics:chat:${day}:total`, ttl);
+          if (r.check?.fallback) {
+            await store.incr(`metrics:chat:${day}:fallback`, ttl);
+            for (const rule of new Set(r.check.issues)) await store.incr(`metrics:chat:${day}:rule:${rule}`, ttl);
+            console.info('[chat] 검증기 폴백', JSON.stringify({ issues: r.check.issues }));
+          }
+        } catch { /* 숫자 세기가 실패해도 답은 보냅니다. */ }
         // 다음 턴에 쓸 기록. 사용자 말 경계에서 잘라 도구 호출과 결과가 짝을 잃지 않게 합니다.
         const starts = r.messages.map((m, i) => (m.role === 'user' ? i : -1)).filter(i => i >= 0);
         ctx.history = r.messages.slice(starts.length > 6 ? starts[starts.length - 6] : 0);

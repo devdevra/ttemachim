@@ -89,7 +89,7 @@ export function createDemoProvider({ slots = ['10:00', '14:00', '16:00'] } = {})
         const p = results.find((r, i) => calls[i]?.name === 'get_day_pillars')?.output;
         const b = results.find((r, i) => calls[i]?.name === 'get_daily_briefing')?.output;
         const n = b?.cards?.length ?? 0;
-        return out(`오늘 일진은 **${p?.day ?? '-'}**이에요. ${n ? `오늘 일정 ${n}개에 맞춘 브리핑을 아래에 정리했어요.` : '오늘은 등록된 일정이 없어요.'}`);
+        return out(`${n ? `오늘 일정 ${n}개에 맞춘 브리핑을 아래에 정리했어요.` : '오늘은 등록된 일정이 없어요.'} 참고로 오늘 일진은 **${p?.day ?? '-'}**이에요.`);
       }
 
       return out('체험 모드에서는 "다음 주에 김 대표님이랑 미팅 잡아 줘"나 "오늘 브리핑"처럼 말해 볼 수 있어요. 설정에서 내 AI를 연결하면 자유롭게 대화할 수 있습니다.');
