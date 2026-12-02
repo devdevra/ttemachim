@@ -31,7 +31,7 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column }
 .view { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 16px; padding: calc(14px + env(safe-area-inset-top, 0px)) 20px 28px }
 .view[hidden] { display: none }
 .view.enter { animation: view-in var(--t-s) var(--e-std) }
-@keyframes view-in { from { opacity: 0; transform: translateY(6px) } }
+@keyframes view-in { from { opacity: 0; transform: translateX(var(--dx, 0px)) translateY(var(--dy, 6px)) } }
 .top { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; min-height: 52px }
 .top:has(> .icon-btn) { align-items: center; justify-content: flex-start }
 .top-acts { display: flex; align-items: center; gap: 8px }
@@ -957,3 +957,66 @@ button.ab-ev:active { transform: scale(.98) }
   .card.gold.fx-pulse { animation: none; box-shadow: var(--shadow), inset 0 0 0 1.5px var(--gold), 0 0 0 4px var(--pulse-gold) }
   .composer.listening::after { animation: none }
 }
+
+/* ── A. 오늘 타임라인·요일 줄·하단 바 (2026-12-02, 제이크가 준 타임라인 시안을 우리 색으로) ── */
+/* 이번 주 요일 줄 */
+.wkstrip { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; margin: -6px -6px 0 }
+.wkstrip .wd { border: 0; background: none; padding: 7px 0 11px; border-radius: 14px; display: flex; flex-direction: column; align-items: center; gap: 1px; font-size: 12px; color: var(--faint); cursor: pointer; position: relative; transition: transform var(--t-press) var(--e-std), background-color var(--t-s) var(--e-std) }
+.wkstrip .wd b { font-size: 17px; font-weight: 700; color: var(--fg); font-variant-numeric: tabular-nums; line-height: 1.3 }
+.wkstrip .wd:active { transform: scale(.94) }
+.wkstrip .wd.on { background: var(--accent); color: color-mix(in srgb, var(--on-accent) 78%, transparent) }
+.wkstrip .wd.on b { color: var(--on-accent) }
+.wkstrip .wd.has::after { content: ""; position: absolute; bottom: 5px; left: 50%; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: var(--accent) }
+.wkstrip .wd.on.has::after { background: var(--on-accent) }
+
+/* 타임라인: 앞으로 할 일정은 빈 동그라미, 지난 일정은 채운 동그라미와 흐린 글자, 선은 지금까지 딥 틸 */
+#events .ev { --dotc: var(--accent) }
+#events .ev.k-internal { --dotc: var(--info, var(--accent)) }
+#events .ev.k-meal, #events .ev-prop { --dotc: var(--gold) }
+#events .ev .ev-btn::after, #events .ev .ev-plain::after { content: ""; position: absolute; left: 63px; top: 19px; width: 11px; height: 11px; border-radius: 50%; background: var(--bg); box-shadow: inset 0 0 0 2px var(--dotc), 0 0 0 3px var(--bg) }
+#events .ev-past .ev-btn::after, #events .ev-past .ev-plain::after { background: var(--dotc) }
+#events .ev-past .ev-btn::before { background: var(--accent) }
+#events .ev-past .ev-time, #events .ev-past .ev-main, #events .ev-past .ev-end { opacity: .5 }
+#events .ev-prop .ev-btn::after { background: var(--bg); box-shadow: inset 0 0 0 2px var(--gold), 0 0 0 3px var(--bg) }
+#events .ev-prop .ev-main { margin: 0 0 10px 14px; padding: 10px 12px; border: 1.5px dashed var(--gold); border-radius: 14px; background: var(--gold-soft) }
+#events .ev-prop .ev-end { margin-top: 0 }
+/* 지금 시각 한 줄 */
+#events .ev-nowmark { position: relative; display: grid; grid-template-columns: 52px 1fr; gap: 0 12px; align-items: center; height: 24px; padding: 0 2px; font-size: 11.5px; font-weight: 700; color: var(--mark); font-variant-numeric: tabular-nums }
+#events .ev-nowmark::before { content: ""; position: absolute; left: 68px; top: 0; bottom: 0; width: 1.5px; background: linear-gradient(var(--accent) 50%, var(--line) 50%) }
+#events .ev-nowmark span { grid-column: 1; white-space: nowrap; font-size: 11px; letter-spacing: -.2px }
+#events .ev-nowmark::after { content: ""; grid-column: 2; height: 0; margin-left: 4px; border-top: 1.5px dashed color-mix(in srgb, var(--mark) 55%, transparent) }
+#events .ev-nowmark:first-child::before { top: 50% }
+#events .ev-nowmark:last-child::before { bottom: 50% }
+/* 다음 미팅: 타임라인 안의 채운 카드 */
+#events .ev-nowrow { position: relative; display: grid; grid-template-columns: 52px 1fr; gap: 0 12px; align-items: start; padding: 10px 2px 12px }
+#events .ev-nowrow::before { content: ""; position: absolute; left: 68px; top: 0; bottom: 0; width: 1.5px; background: var(--line) }
+#events li:first-child .ev-nowrow::before { top: 26px }
+#events li:last-child .ev-nowrow::before { display: none }
+#events .ev-nowrow::after { content: ""; position: absolute; left: 60px; top: 19px; width: 17px; height: 17px; border-radius: 50%; background: var(--bg); box-shadow: inset 0 0 0 4.5px var(--accent), 0 0 0 5px color-mix(in srgb, var(--accent) 18%, var(--bg)) }
+#events .ev-nowrow .ev-time { padding-top: 8px }
+#events .ev-now .next { margin-left: 20px; width: auto; min-width: 0;
+  --fg: var(--on-next); --muted: color-mix(in srgb, var(--on-next) 80%, transparent); --sage-line: color-mix(in srgb, var(--on-next) 26%, transparent); --accent: var(--on-next); --surface: var(--next-bg); --mark: #FFC4B8;
+  background: var(--next-bg); color: var(--on-next); border-color: transparent; border-radius: 20px; padding: 14px 16px 12px; box-shadow: 0 10px 24px color-mix(in srgb, var(--next-bg) 30%, transparent) }
+#events .ev-now .next-clock, #events .ev-now .next-time { display: none }
+#events .ev-now .next-k, #events .ev-now .next-t { padding-right: 0 }
+#events .ev-now .next-k { flex-wrap: wrap; row-gap: 2px }
+#events .ev-now .next-t { font-size: 19px; margin-top: 4px }
+#events .ev-now .next-dot { background: var(--on-next) }
+#events .ev-now .next-go i { background: color-mix(in srgb, var(--on-next) 16%, transparent) }
+#events .ev-now .next-foot { margin-top: 10px; padding-top: 10px }
+
+/* 하단 바: 가운데 마침이 자리만 오목하게 파이고, 마침이는 동그란 버튼 위에 떠 있어요 */
+.tabs { background: none; border-top: 0; backdrop-filter: none; -webkit-backdrop-filter: none; overflow: visible }
+.tabs::before { content: ""; position: absolute; inset: 0; z-index: -1; background: color-mix(in srgb, var(--surface) 94%, transparent); border-top: 1px solid var(--line-soft); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  -webkit-mask: radial-gradient(circle 38px at 50% 8px, transparent 37px, #000 38px); mask: radial-gradient(circle 38px at 50% 8px, transparent 37px, #000 38px) }
+.tabs button { z-index: 1 }
+.tabs .tab-fab { justify-content: flex-end; padding-bottom: 7px; color: var(--accent); font-weight: 700 }
+.fab-ring { position: absolute; top: -21px; left: 50%; width: 58px; height: 58px; margin-left: -29px; border-radius: 50%; background: var(--accent); display: grid; place-items: center;
+  box-shadow: 0 8px 18px color-mix(in srgb, var(--accent) 34%, transparent); transition: transform var(--t-press) var(--e-std), box-shadow var(--t-s) var(--e-std) }
+.fab-ring img { width: 46px; height: 46px; object-fit: contain; pointer-events: none }
+.tab-fab:active .fab-ring { transform: scale(.9) }
+.tab-fab[aria-current="page"] .fab-ring { box-shadow: 0 0 0 4px var(--tab-on), 0 8px 18px color-mix(in srgb, var(--accent) 34%, transparent) }
+.tab-fab .badge { top: -24px; left: calc(50% + 14px); z-index: 2 }
+/* 미끄러지는 알약 */
+.tab-ind { position: absolute; left: 0; top: 0; width: 44px; height: 28px; border-radius: 9px; background: var(--tab-on); opacity: 0; pointer-events: none; transition: opacity var(--t-s) var(--e-std); will-change: transform, width }
+.tabs.ind-on button[aria-current="page"] .tab-pill { background: none }
