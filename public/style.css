@@ -335,6 +335,23 @@ body.typing .composer { padding-bottom: calc(10px + var(--safe-b)) }
 .tarot-pos { font-size: 12px; color: var(--muted); font-weight: 700 }
 .tarot-three { display: grid; gap: 8px; margin-top: 8px }
 .tarot-three .tarot-card { min-height: 0 }
+/* 나전 타로 그림(70:120). 뒷면은 그림 위에 안내 글, 앞면은 그림 + 글 두 칸 */
+.tarot-card.back { position: relative; flex-direction: row; min-height: 0; padding: 12px; gap: 14px; justify-content: flex-start; background: #141B33; color: #F1EEE6 }
+.tarot-card.back img { width: 96px; height: auto; aspect-ratio: 7 / 12; border-radius: 8px; box-shadow: 0 4px 14px rgba(0, 0, 0, .35) }
+.tarot-card.face { flex-direction: row; align-items: center; justify-content: flex-start; text-align: left; gap: 14px; padding: 12px }
+.tarot-text { display: flex; flex-direction: column; gap: 2px; align-items: flex-start; min-width: 0 }
+.tarot-art { flex: none; width: 96px; padding: 0; border: 0; border-radius: 8px; background: none; cursor: zoom-in; line-height: 0 }
+.tarot-art img { width: 100%; height: auto; aspect-ratio: 7 / 12; border-radius: 8px; box-shadow: 0 4px 14px rgba(27, 31, 46, .22); transition: transform var(--t-m) var(--e-out) }
+.tarot-art.rev img, .tv-stage img.rev { transform: rotate(180deg) }
+.tarot-three .tarot-art { width: 72px }
+.tarot-view { width: min(420px, 100%); max-width: 100%; max-height: 100dvh; margin: auto; padding: 16px 16px calc(16px + var(--safe-b)); border: 0; border-radius: 24px; background: #0E152B; color: #F1EEE6; display: none; flex-direction: column; gap: 10px }
+.tarot-view[open] { display: flex }
+.tarot-view::backdrop { background: rgba(8, 11, 22, .78) }
+.tarot-view .icon-btn { color: #F1EEE6; background: rgba(255, 255, 255, .12) }
+.tarot-view .muted { color: #B4B9C9; text-align: center; margin: 0 }
+.tv-stage { position: relative; height: min(64dvh, 560px); display: grid; place-items: center }
+.tv-stage img { height: 100%; width: auto; max-width: 100%; aspect-ratio: 7 / 12; border-radius: 12px; box-shadow: 0 10px 30px rgba(0, 0, 0, .5) }
+.tarot-3d-canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab }
 
 /* 처음 쓰는 사람 안내 */
 .setup-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px }

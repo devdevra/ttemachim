@@ -81,7 +81,7 @@
       <div class="card tarot" id="tarot-today">
         <p class="card-title">오늘의 타로 한 장</p>
         <div class="flip" id="tarot-box">
-          <button type="button" class="tarot-card back press" id="tarot-flip" aria-label="카드 뒤집기"><span>눌러서 뒤집기</span></button>
+          <button type="button" class="tarot-card back press" id="tarot-flip" aria-label="카드 뒤집기"><img src="/assets/tarot/back.webp" alt="" width="600" height="1028"><span>눌러서 뒤집기</span></button>
           <div class="tarot-face" id="tarot-face" hidden></div>
         </div>
         <p class="muted small" id="tarot-note" hidden></p>
@@ -233,6 +233,12 @@
         <p class="status" id="ne-status" role="status"></p>
         <button type="submit" class="btn primary">일정 넣기</button>
       </form>
+    </dialog>
+
+    <dialog class="tarot-view" id="tarot-view" aria-labelledby="tv-title">
+      <div class="sheet-head"><h2 id="tv-title">타로 카드</h2><button type="button" class="icon-btn" id="tv-close" aria-label="닫기">✕</button></div>
+      <div class="tv-stage" id="tv-stage"><img id="tv-img" alt="" width="600" height="1028"></div>
+      <p class="muted small">끌어서 기울여 볼 수 있어요.</p>
     </dialog>
 
     <dialog class="sheet" id="search" aria-labelledby="sr-title">

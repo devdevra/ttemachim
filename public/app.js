@@ -1,5 +1,5 @@
 // 때마침 화면. 서버 API만 부르고, 키나 캘린더 쓰기 권한은 화면에 두지 않습니다.
-import { createMascot } from '/mascot.js';
+import { createMascot, can3D } from '/mascot.js';
 const $ = s => document.querySelector(s);
 const api = async (path, body) => {
   const res = await fetch(path, body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json', 'x-ttemachim': '1' }, body: JSON.stringify(body) });
@@ -836,11 +836,36 @@ $('#mcp-copy').addEventListener('click', () => copy(state.mcp.url, $('#mcp-statu
 async function refresh() { state = await api('/api/state'); calCache.clear(); renderToday(); renderMcp(); renderBriefing(); renderStory(); if (current === 'cal') renderCal(false); }
 
 // 타로
+// 나전 타로 그림: 앞면 /assets/tarot/<id>.webp, 3D 모델 /assets/tarot/3d/<id>.glb. 그림을 누르면 크게(가능하면 3D로) 봐요.
+const tarotArt = c => el('button', { type: 'button', class: `tarot-art press${c.reversed ? ' rev' : ''}`, 'aria-label': `${c.ko} 카드 크게 보기`, onclick: () => openTarotView(c) },
+  el('img', { src: `/assets/tarot/${encodeURIComponent(c.id)}.webp`, alt: '', width: '600', height: '1028', loading: 'lazy', decoding: 'async' }));
 const tarotFace = c => el('div', { class: `tarot-card face${c.reversed ? ' rev' : ''}` },
-  c.position ? el('span', { class: 'tarot-pos' }, c.position) : null,
-  el('b', { class: 'tarot-name' }, c.ko), el('span', { class: 'tarot-en muted small' }, c.en),
-  el('span', { class: 'tarot-kw' }, `${c.reversed ? '뒤집힌 카드 · ' : ''}${c.keyword}`),
-  el('p', { class: 'tarot-line' }, c.line));
+  tarotArt(c),
+  el('div', { class: 'tarot-text' },
+    c.position ? el('span', { class: 'tarot-pos' }, c.position) : null,
+    el('b', { class: 'tarot-name' }, c.ko), el('span', { class: 'tarot-en muted small' }, c.en),
+    el('span', { class: 'tarot-kw' }, `${c.reversed ? '뒤집힌 카드 · ' : ''}${c.keyword}`),
+    el('p', { class: 'tarot-line' }, c.line)));
+let tarotStage = null;
+async function openTarotView(c) {
+  const d = $('#tarot-view'), box = $('#tv-stage'), img = $('#tv-img');
+  $('#tv-title').textContent = `${c.ko}${c.reversed ? ' · 뒤집힌 카드' : ''}`;
+  img.src = `/assets/tarot/${encodeURIComponent(c.id)}.webp`; img.alt = `${c.ko} 카드`; img.classList.toggle('rev', !!c.reversed); img.hidden = false;
+  box.querySelector('canvas')?.remove(); tarotStage?.dispose(); tarotStage = null; delete box.dataset.lost;
+  d.showModal();
+  if (!can3D()) return;
+  try {
+    const mod = await import('/vendor/tarot-3d.js');
+    if (!d.open) return;
+    const reducedMotion = !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const stage = mod.showCard(box, `/assets/tarot/3d/${encodeURIComponent(c.id)}.glb`, { reversed: !!c.reversed, reducedMotion });
+    tarotStage = stage;
+    if (await stage.ready && tarotStage === stage) img.hidden = true; // 3D가 뜨면 그림은 숨김, 실패하면 그림 그대로
+  } catch { tarotStage?.dispose(); tarotStage = null; img.hidden = false; }
+}
+$('#tarot-view').addEventListener('close', () => { tarotStage?.dispose(); tarotStage = null; });
+$('#tv-close').addEventListener('click', () => $('#tarot-view').close());
+$('#tarot-view').addEventListener('click', e => { if (e.target === $('#tarot-view')) $('#tarot-view').close(); });
 $('#tarot-flip').addEventListener('click', async () => {
   let t; try { t = await api('/api/tarot/today'); } catch (e) { $('#tarot-note').hidden = false; $('#tarot-note').textContent = e.message; return; }
   $('#tarot-flip').classList.add('turning');
