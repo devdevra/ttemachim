@@ -36,9 +36,9 @@ const SHEETS = ['#meeting', '#new-event', '#search'];
 /** 시트를 닫을 때는 아래로 내려가는 움직임을 먼저 보여 줘요(열 때보다 짧게) */
 function closeSheet(d) {
   if (!d.open || d.classList.contains('closing')) return;
-  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) { d.close(); return; }
   d.classList.add('closing');
-  setTimeout(() => { d.classList.remove('closing'); if (d.open) d.close(); }, 190);
+  const ms = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 140 : 190;
+  setTimeout(() => { d.classList.remove('closing'); if (d.open) d.close(); }, ms);
 }
 let current = 'today';
 let pendingGo = null;
@@ -69,9 +69,9 @@ function show(view) {
   current = view;
   for (const v of VIEWS) $(`#view-${v}`).hidden = v !== view;
   if (changed) {
-    // 탭 순서대로 오른쪽 탭이면 오른쪽에서, 왼쪽 탭이면 왼쪽에서 들어와요.
+    // 탭 전환은 하루에 수십 번이라 옆 이동 없이 짧은 투명도만(Emil 기준).
     const i = VIEWS.indexOf(view), sec = $(`#view-${view}`);
-    sec.style.setProperty('--dx', `${i >= lastIdx ? 14 : -14}px`); sec.style.setProperty('--dy', '0px'); lastIdx = i;
+    lastIdx = i;
     sec.classList.remove('enter'); void sec.offsetWidth; sec.classList.add('enter');
   }
   document.querySelectorAll('.tabs button').forEach(b => { if (b.dataset.go === view) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
@@ -183,6 +183,7 @@ function renderToday() {
   $('#after-list').replaceChildren(...ended.map(e => el('li', { class: 'ev' }, el('button', { type: 'button', class: 'ev-btn', onclick: () => openMeeting(e.id) },
     el('span', { class: 'ev-time' }, timeOf(e.start)), el('span', { class: 'ev-main' }, el('span', { class: 'ev-title' }, e.title), el('span', { class: 'ev-tip' }, '어땠나요? 한 줄 남기기')), el('span', { class: 'ev-end' }, chev())))));
   renderNext(); renderQuick();
+  if (daySel && daySel !== t.date) showDay(daySel, 0); else { daySel = null; dayLabel(null); }
   const n = state.pending.length;
   $('#pending-today').hidden = !n; $('#pending-count').textContent = `${n}건`;
   $('#badge').hidden = !n; $('#badge').textContent = String(n);
@@ -369,16 +370,66 @@ function placeNext(card, e) {
 }
 // 이번 주 요일 줄: 오늘은 채운 칸, 일정 있는 날은 점. 다른 날을 누르면 일정 탭에서 그날을 보여요.
 function renderWeekStrip(today) {
-  const w0 = addDays(today, -dowOf(today));
+  const sel = daySel ?? today;
+  const w0 = addDays(sel, -dowOf(sel));
   const has = new Set(state.events.map(e => dateOf(e.start)));
   for (const p of state.pending) if (p.options?.[0]) has.add(dateOf(p.options[0].start));
   $('#wkstrip').replaceChildren(...Array.from({ length: 7 }, (_, i) => {
-    const d = addDays(w0, i), on = d === today, dot = has.has(d);
-    return el('button', { type: 'button', class: `wd${on ? ' on' : ''}${dot ? ' has' : ''}${i === 0 ? ' sun' : ''}`, ...(on ? { 'aria-current': 'date' } : {}),
-      'aria-label': `${Number(d.slice(5, 7))}월 ${Number(d.slice(8))}일 ${WD[i]}요일${on ? ', 오늘' : ''}${dot ? ', 일정 있음' : ''}`,
-      onclick: () => { if (on) { $('#events').scrollIntoView({ behavior: 'smooth', block: 'center' }); return; } cal.sel = d; go('cal'); } },
+    const d = addDays(w0, i), on = d === sel, dot = has.has(d), isToday = d === today;
+    return el('button', { type: 'button', class: `wd${on ? ' on' : ''}${isToday ? ' is-today' : ''}${dot ? ' has' : ''}${i === 0 ? ' sun' : ''}`, 'aria-pressed': String(on), ...(isToday ? { 'aria-current': 'date' } : {}),
+      'aria-label': `${Number(d.slice(5, 7))}월 ${Number(d.slice(8))}일 ${WD[i]}요일${isToday ? ', 오늘' : ''}${dot ? ', 일정 있음' : ''}`,
+      onclick: () => pickDay(d) },
       el('span', {}, WD[i]), el('b', {}, String(Number(d.slice(8)))));
   }));
+}
+// 오늘 화면에서 다른 날 보기: 요일 줄을 누르거나 일정 목록을 옆으로 밀면, 화면을 떠나지 않고 그날 일정으로 넘어가요.
+let daySel = null, daySeq = 0;
+function dayLabel(d) {
+  const today = state.today.date;
+  $('#tl-label').textContent = !d || d === today ? '오늘 일정' : `${Number(d.slice(5, 7))}월 ${Number(d.slice(8))}일 ${WD[dowOf(d)]}요일 일정`;
+  $('#tl-back').hidden = !d || d === today;
+  document.body.classList.toggle('day-other', !!d && d !== today);
+}
+function pickDay(d) {
+  const today = state.today.date, from = daySel ?? today;
+  if (d === from) { $('#events').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); return; }
+  const dir = d > from ? 1 : -1;
+  daySel = d === today ? null : d;
+  renderWeekStrip(today);
+  if (!daySel) { renderToday(); slideIn(dir); } else showDay(d, dir);
+}
+async function showDay(d, dir) {
+  const seq = ++daySeq, today = state.today.date;
+  dayLabel(d);
+  const w0 = addDays(d, -dowOf(d)), key = `${w0}:7`;
+  if (!calCache.has(key)) calCache.set(key, api(`/api/calendar?from=${w0}&days=7`).catch(e => { calCache.delete(key); throw e; }));
+  let data; try { data = await calCache.get(key); } catch (e) { if (seq === daySeq) $('#events').replaceChildren(el('li', { class: 'ev-empty' }, e.message)); return; }
+  if (seq !== daySeq || daySel !== d) return;
+  const evs = eventsOn(data, d), pend = pendingOn(data, d), past = d < today;
+  const rows = [...evs.map(e => ({ at: e.allDay ? 0 : Date.parse(e.start), li: evRow(e) })), ...pend.map(p => ({ at: Date.parse(p.options[0].start), li: propRow(p) }))].sort((a, b) => a.at - b.at).map(x => x.li);
+  if (past) for (const li of rows) li.classList.add('ev-past');
+  $('#today-count').textContent = rows.length ? String(rows.length) : '';
+  $('#events').replaceChildren(...(rows.length ? rows : [el('li', { class: 'ev-empty' }, past ? '이날은 일정이 없었어요.' : '이날은 아직 일정이 없어요. ', past ? null : el('button', { type: 'button', class: 'link-btn', onclick: () => openNewEvent(d) }, '일정 넣기'))]));
+  $('#day-notes').hidden = true;
+  if (dir) slideIn(dir);
+}
+function slideIn(dir) {
+  const list = $('#events');
+  if (!list.animate || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+  list.animate([{ transform: `translateX(${dir * 28}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 240, easing: 'cubic-bezier(.23, 1, .32, 1)' });
+}
+$('#tl-back').addEventListener('click', () => pickDay(state.today.date));
+// 일정 목록을 옆으로 밀면 하루씩: 손을 뗄 때 거리 56px 넘거나 빠르게 튕기면(0.11px/ms 이상) 넘어가요. 세로 스크롤은 그대로.
+{
+  const list = $('#events'); let sx = 0, sy = 0, st = 0, on = false;
+  list.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse') return; on = true; sx = e.clientX; sy = e.clientY; st = e.timeStamp; });
+  list.addEventListener('pointercancel', () => { on = false; });
+  list.addEventListener('pointerup', e => {
+    if (!on) return; on = false;
+    const dx = e.clientX - sx, dy = e.clientY - sy, v = Math.abs(dx) / Math.max(1, e.timeStamp - st);
+    if (Math.abs(dx) < Math.abs(dy) * 1.5 || (Math.abs(dx) < 56 && v < 0.11) || Math.abs(dx) < 24) return;
+    pickDay(addDays(daySel ?? state.today.date, dx < 0 ? 1 : -1));
+  });
 }
 // 다음 미팅 카드의 시계: 시작 시각을 가리켜요(지금 시각이 아니라 약속 시각).
 function paintClock(hhmm) {

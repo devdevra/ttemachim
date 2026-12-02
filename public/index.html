@@ -86,7 +86,7 @@
         </div>
       </details>
       <div class="block today-list">
-        <div class="block-head"><h2>오늘 일정 <span class="count" id="today-count"></span></h2><button type="button" class="link-btn small more" data-go="cal">전체 일정 <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button></div>
+        <div class="block-head"><h2><span id="tl-label">오늘 일정</span> <span class="count" id="today-count"></span></h2><button type="button" class="chip sm tl-back" id="tl-back" hidden>오늘로</button><button type="button" class="link-btn small more" data-go="cal">전체 일정 <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button></div>
         <ul class="events tl" id="events"></ul>
         <p class="small muted day-notes" id="day-notes" hidden></p>
       </div>
@@ -326,7 +326,7 @@
       <p class="small muted mic-note" id="mic-note" role="status" hidden></p>
       <form class="composer" id="composer">
         <label for="input" class="sr">마침이에게 보낼 말</label>
-        <input id="input" type="text" autocomplete="off" placeholder="마침이에게 말하기" maxlength="2000" enterkeyhint="send">
+        <span class="in-wrap"><input id="input" type="text" autocomplete="off" placeholder="마침이에게 말하기" maxlength="2000" enterkeyhint="send"></span>
         <button type="button" class="mic press" id="mic" aria-label="말로 입력하기" aria-pressed="false" hidden><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg></button>
         <button type="submit" class="send press" aria-label="보내기"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
       </form>
