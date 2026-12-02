@@ -1839,7 +1839,9 @@ async function runSearch() {
     list.replaceChildren(...rows);
   } catch (err) { if (seq === srSeq) note.textContent = err.message; }
 }
-$('#cal-search-btn').addEventListener('click', () => { $('#sr-q').value = ''; runSearch(); $('#search').showModal(); history.pushState({ view: current, sheet: true }, '', location.href); $('#sr-q').focus(); });
+const openSearch = () => { $('#sr-q').value = ''; runSearch(); $('#search').showModal(); history.pushState({ view: current, sheet: true }, '', location.href); $('#sr-q').focus(); };
+$('#cal-search-btn').addEventListener('click', openSearch);
+document.querySelectorAll('[data-search]').forEach(b => b.addEventListener('click', openSearch));
 $('#sr-q').addEventListener('input', () => { clearTimeout(srTimer); srTimer = setTimeout(runSearch, 250); });
 $('#sr-close').addEventListener('click', () => closeSheet($('#search')));
 $('#search').addEventListener('close', () => { if (history.state?.sheet) history.back(); });

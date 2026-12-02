@@ -217,7 +217,7 @@ ${rows ? `<dl class="sc-rows">${rows}</dl>` : ''}
     mini = `<section class="sc-mini">${head}${body}</section>`;
   }
   const refresh = saveNow ? `<meta http-equiv="refresh" content="1;url=${e(ics)}">` : '';
-  return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${e(rec.to)}, 미팅 안내 · 때마침</title>${shareMeta(rec, base)}${refresh}<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap"><link rel="stylesheet" href="/style.css"></head>
+  return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${e(rec.to)}, 미팅 안내 · 때마침</title>${shareMeta(rec, base)}${refresh}<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap"><link rel="stylesheet" href="/pretendard.css"><link rel="stylesheet" href="/style.css"></head>
 <body class="sc-body"><main class="sc">${card}
 ${notice ? `<p class="status sc-status ${bad ? 'bad' : 'good'}" role="status">${e(notice)}</p>` : ''}
 ${save}${mini}

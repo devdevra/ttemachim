@@ -4,12 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>때마침</title>
-<meta name="theme-color" content="#FAF8F4" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#14171F" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#F7F8F4" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0F1916" media="(prefers-color-scheme: dark)">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
 <meta name="apple-mobile-web-app-title" content="때마침">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;800&display=swap">
+<link rel="stylesheet" href="/pretendard.css">
 <link rel="stylesheet" href="/style.css">
 <script type="module" src="/app.js"></script>
 </head>
@@ -18,9 +19,10 @@
   <main>
     <!-- 오늘 -->
     <section id="view-today" class="view" aria-labelledby="today-title">
+      <div class="appbar"><span class="ab-brand"><img src="/assets/brand-mark.svg" alt="" width="27" height="27">때마침</span><span class="ab-acts"><button type="button" class="ab-btn" data-search aria-label="일정 찾기"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.4" cy="10.4" r="6.5"/><path d="m15.1 15.1 5.3 5.3"/></svg></button><button type="button" class="ab-btn" data-go="settings" aria-label="설정"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.6 3.2.6-1h3.6l.6 1 .5 1.5 1.4.8 1.5-.4 1.2.1 1.8 3.2-.5 1.1-1.1 1.1v1.7l1.1 1.1.5 1.1-1.8 3.2-1.2.1-1.5-.4-1.4.8-.5 1.5-.6 1h-3.6l-.6-1-.5-1.5-1.4-.8-1.5.4-1.2-.1-1.8-3.2.5-1.1 1.1-1.1v-1.7L3.8 9.5l-.5-1.1 1.8-3.2 1.2-.1 1.5.4 1.4-.8.4-1.5z"/><circle cx="12" cy="11.5" r="3.1"/></svg></button></span></div>
       <header class="top">
         <div><p class="over" id="today-date"></p><h1 id="today-title">오늘</h1></div>
-        <button type="button" class="me-btn" data-go="settings" aria-label="설정"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/></svg></button>
+        
       </header>
       <div class="hero">
         <button type="button" class="mascot hero-char" id="mascot-hero" aria-label="마침이"><img src="/assets/machimi.webp" alt="" width="72" height="72"></button>
@@ -104,6 +106,7 @@
 
     <!-- 일정 -->
     <section id="view-cal" class="view" aria-labelledby="cal-title" hidden>
+      <div class="appbar"><span class="ab-brand"><img src="/assets/brand-mark.svg" alt="" width="27" height="27">때마침</span><span class="ab-acts"><button type="button" class="ab-btn" data-go="settings" aria-label="설정"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.6 3.2.6-1h3.6l.6 1 .5 1.5 1.4.8 1.5-.4 1.2.1 1.8 3.2-.5 1.1-1.1 1.1v1.7l1.1 1.1.5 1.1-1.8 3.2-1.2.1-1.5-.4-1.4.8-.5 1.5-.6 1h-3.6l-.6-1-.5-1.5-1.4-.8-1.5.4-1.2-.1-1.8-3.2.5-1.1 1.1-1.1v-1.7L3.8 9.5l-.5-1.1 1.8-3.2 1.2-.1 1.5.4 1.4-.8.4-1.5z"/><circle cx="12" cy="11.5" r="3.1"/></svg></button></span></div>
       <header class="top">
         <div><p class="over" id="cal-year"></p><h1 id="cal-title">일정</h1></div>
         <div class="top-acts">
@@ -282,8 +285,9 @@
     <!-- 마침이 -->
     <section id="view-chat" class="view" aria-labelledby="chat-title" hidden>
       <header class="top chat-top">
+        <div class="appbar"><span class="ab-brand"><img src="/assets/brand-mark.svg" alt="" width="27" height="27">때마침</span><span class="ab-acts"><button type="button" class="ab-btn" data-go="settings" aria-label="설정"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.6 3.2.6-1h3.6l.6 1 .5 1.5 1.4.8 1.5-.4 1.2.1 1.8 3.2-.5 1.1-1.1 1.1v1.7l1.1 1.1.5 1.1-1.8 3.2-1.2.1-1.5-.4-1.4.8-.5 1.5-.6 1h-3.6l-.6-1-.5-1.5-1.4-.8-1.5.4-1.2-.1-1.8-3.2.5-1.1 1.1-1.1v-1.7L3.8 9.5l-.5-1.1 1.8-3.2 1.2-.1 1.5.4 1.4-.8.4-1.5z"/><circle cx="12" cy="11.5" r="3.1"/></svg></button></span></div>
         <span class="tag" id="provider-chip" hidden></span>
-        <button type="button" class="me-btn" data-go="settings" aria-label="설정"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/></svg></button>
+        
         <button type="button" class="mascot lg" id="mascot-chat" aria-label="마침이"><img src="/assets/machimi.webp" alt="" width="112" height="112"></button>
         <h1 id="chat-title" class="name">마침이</h1>
         <p class="muted small chat-sub">내 일정 비서</p>
@@ -301,7 +305,8 @@
 
     <!-- 사람 -->
     <section id="view-people" class="view" aria-labelledby="people-title" hidden>
-      <header class="top"><div><h1 id="people-title">사람</h1><p class="muted small">자주 만나는 사람과 잘 맞는 때를 찾아요</p></div><button type="button" class="me-btn" data-go="settings" aria-label="설정"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/></svg></button></header>
+            <div class="appbar"><span class="ab-brand"><img src="/assets/brand-mark.svg" alt="" width="27" height="27">때마침</span><span class="ab-acts"><button type="button" class="ab-btn" data-go="settings" aria-label="설정"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.6 3.2.6-1h3.6l.6 1 .5 1.5 1.4.8 1.5-.4 1.2.1 1.8 3.2-.5 1.1-1.1 1.1v1.7l1.1 1.1.5 1.1-1.8 3.2-1.2.1-1.5-.4-1.4.8-.5 1.5-.6 1h-3.6l-.6-1-.5-1.5-1.4-.8-1.5.4-1.2-.1-1.8-3.2.5-1.1 1.1-1.1v-1.7L3.8 9.5l-.5-1.1 1.8-3.2 1.2-.1 1.5.4 1.4-.8.4-1.5z"/><circle cx="12" cy="11.5" r="3.1"/></svg></button></span></div>
+      <header class="top"><div><h1 id="people-title">사람</h1><p class="muted small">자주 만나는 사람과 잘 맞는 때를 찾아요</p></div></header>
       <div class="note" id="people-need" hidden>내 생년월일을 넣으면 사람마다 궁합과 함께 만날 시간을 볼 수 있어요. <button type="button" class="link-btn" data-go="saju">생일 넣기</button></div>
       <div id="people-box">
         <div class="card" id="people-card">
@@ -331,7 +336,8 @@
 
     <!-- 운세 -->
     <section id="view-saju" class="view" aria-labelledby="saju-title" hidden>
-      <header class="top"><div><h1 id="saju-title">운세</h1><p class="muted small" id="saju-sub">생년월일로 계산한 내 명식이에요</p></div><button type="button" class="me-btn" data-go="settings" aria-label="설정"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/></svg></button></header>
+      <div class="appbar"><span class="ab-brand"><img src="/assets/brand-mark.svg" alt="" width="27" height="27">때마침</span><span class="ab-acts"><button type="button" class="ab-btn" data-go="settings" aria-label="설정"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.6 3.2.6-1h3.6l.6 1 .5 1.5 1.4.8 1.5-.4 1.2.1 1.8 3.2-.5 1.1-1.1 1.1v1.7l1.1 1.1.5 1.1-1.8 3.2-1.2.1-1.5-.4-1.4.8-.5 1.5-.6 1h-3.6l-.6-1-.5-1.5-1.4-.8-1.5.4-1.2-.1-1.8-3.2.5-1.1 1.1-1.1v-1.7L3.8 9.5l-.5-1.1 1.8-3.2 1.2-.1 1.5.4 1.4-.8.4-1.5z"/><circle cx="12" cy="11.5" r="3.1"/></svg></button></span></div>
+      <header class="top"><div><h1 id="saju-title">운세</h1><p class="muted small" id="saju-sub">생년월일로 계산한 내 명식이에요</p></div></header>
 
       <form class="card profile-form" id="profile-form" hidden novalidate>
         <p class="card-title" id="profile-form-title">생년월일 넣기</p>
@@ -517,11 +523,11 @@
   </main>
 
   <nav class="tabs" aria-label="화면">
-    <button type="button" data-go="today" aria-current="page"><svg class="tab-ic" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.6 4.6l1.4 1.4M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4L6 18M18 6l1.4-1.4"/></svg><span>오늘</span></button>
-    <button type="button" data-go="cal"><svg class="tab-ic" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="3.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg><span>일정</span></button>
-    <button type="button" data-go="chat" class="tab-mc"><span class="tab-face"><img src="/assets/machimi.webp" alt="" width="34" height="34"></span><span>마침이</span><span class="badge" id="badge" hidden></span></button>
-    <button type="button" data-go="people"><svg class="tab-ic" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8.5" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 5a3.5 3.5 0 0 1 0 7M18 14.5a6 6 0 0 1 3.5 5.5"/></svg><span>사람</span></button>
-    <button type="button" data-go="saju"><svg class="tab-ic" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.4 5.6L20 9.3l-4.3 3.9 1.3 6L12 16.2 7 19.2l1.3-6L4 9.3l5.6-.7z"/></svg><span>운세</span></button>
+    <button type="button" data-go="today" aria-current="page"><span class="tab-pill"><svg class="tab-ic" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.8 10.1 12 3l9.2 7.1m-2.6-1.3v11H5.4v-11M9.5 19.9v-6.7h5v6.7"/></svg></span><span>오늘</span></button>
+    <button type="button" data-go="cal"><span class="tab-pill"><svg class="tab-ic" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.25" y="5.25" width="17.5" height="15.5" rx="2.75"/><path d="M7.5 3v4.2M16.5 3v4.2M3.5 10.5h17M7.7 14.4h1.5M12.8 14.4h1.5"/></svg></span><span>일정</span></button>
+    <button type="button" data-go="chat"><span class="tab-pill"><svg class="tab-ic" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.3h16v11.4H9.2L4 20.4zM7.7 9.3h8.6m-8.6 3.7h5.7"/></svg></span><span>마침이</span><span class="badge" id="badge" hidden></span></button>
+    <button type="button" data-go="people"><span class="tab-pill"><svg class="tab-ic" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.1"/><path d="M2.8 20v-1.4c0-3.7 2.4-5.8 6.2-5.8 3.7 0 6.2 2.1 6.2 5.8V20m.1-15.1a3.1 3.1 0 0 1 0 6m2.1 2.4c2.4.6 3.8 2.2 3.8 4.9v1.1"/></svg></span><span>사람</span></button>
+    <button type="button" data-go="saju"><span class="tab-pill"><svg class="tab-ic" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5c.9 5.1 3.3 7.7 8 8.9-4.9 1.1-7.1 4-8 9.2-1.1-5.2-3.5-8.1-8.3-9.2 4.9-1.2 7.3-3.7 8.3-8.9zM19.5 2.2v3.4m-1.7-1.7h3.4"/></svg></span><span>운세</span></button>
   </nav>
 </div>
 </body>
