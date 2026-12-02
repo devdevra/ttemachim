@@ -1075,3 +1075,19 @@ button, .chip, .tab, .tabs a, .wkstrip .wd, .seg-opt, [role="button"] { -webkit-
 .next-t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; word-break: keep-all; overflow-wrap: anywhere }
 .next-foot { min-width: 0 }
 .next-m { flex: 1 1 auto }
+
+/* 일정 탭 줄 밀기: 줄 뒤에 '옮기기'·'지우기'가 숨어 있다가 밀면 드러나요 */
+#cal-list li.sw { position: relative; overflow: hidden; touch-action: pan-y }
+#cal-list li.sw .ev-btn { position: relative; z-index: 1; background: var(--bg); will-change: transform }
+.sw-acts { position: absolute; top: 0; right: 0; bottom: 0; width: 148px; display: flex; visibility: hidden }
+#cal-list li.sw-open .sw-acts, #cal-list li.sw-moving .sw-acts { visibility: visible }
+.sw-acts button { flex: 1; border: 0; font: 700 14px/1 var(--body); color: #fff; cursor: pointer; -webkit-user-select: none; user-select: none }
+.sw-acts .sw-move { background: var(--accent) }
+.sw-acts .sw-del { background: var(--mark) }
+.sw-acts button:active { filter: brightness(.92) }
+
+/* 승인 순간: 체크가 그려지기 전에 동그라미가 톡 커져요 */
+.okline svg { border-radius: 50%; padding: 3px; box-sizing: content-box; background: color-mix(in srgb, var(--ok) 14%, transparent); animation: draw 320ms 120ms var(--e-out) forwards, ok-pop 260ms var(--e-out) }
+@keyframes ok-pop { from { transform: scale(.5); opacity: 0 } }
+.card.done { animation: done-glow 600ms var(--e-out) }
+@keyframes done-glow { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--ok) 35%, transparent) } 100% { box-shadow: 0 0 0 10px transparent } }

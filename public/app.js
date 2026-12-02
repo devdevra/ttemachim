@@ -498,7 +498,7 @@ function approvalCard(p) {
   };
   add.addEventListener('click', async () => {
     add.disabled = other.disabled = true;
-    try { const { event } = await api(`/api/proposals/${p.id}/approve`, { option: pick }); done(p.action === 'cancel' ? '일정을 취소했어요.' : p.action === 'move' ? `옮겼어요. 이제 ${when(event.start)} 시작이에요.` : `${when(event.start)}에 넣었어요.`, true); mascot.react('approved'); await refresh(); }
+    try { const { event } = await api(`/api/proposals/${p.id}/approve`, { option: pick }); done(p.action === 'cancel' ? '일정을 취소했어요.' : p.action === 'move' ? `옮겼어요. 이제 ${when(event.start)} 시작이에요.` : `${when(event.start)}에 넣었어요.`, true); mascot.react('approved'); navigator.vibrate?.(12); await refresh(); }
     catch (err) { status.textContent = err.message; status.className = 'status bad'; add.disabled = other.disabled = false; }
   });
   other.addEventListener('click', async () => {
@@ -1812,7 +1812,7 @@ async function renderCal(fresh) {
   const nOn = eventsOn(data, cal.sel).length + pendingOn(data, cal.sel).length;
   $('#cal-dayline').replaceChildren(...(cal.sel === today ? [el('span', { class: 'tag ok' }, '오늘')] : []), el('b', {}, `${Number(cal.sel.slice(8))}일 ${WD[dowOf(cal.sel)]}요일`), ...(d?.holiday ? [el('span', { class: 'tag warn' }, d.holiday)] : []), el('span', { class: 'muted dl-n' }, nOn ? `일정 ${nOn}개` : ''));
   $('#cal-dayfoot').replaceChildren(el('span', {}, [d?.pillar && `일진 ${d.pillar}`, d?.theme && `${d.theme}의 날`, d?.mark && MARK_KO[d.mark]].filter(Boolean).join(' · ')), el('span', {}, d?.lunar ? lunarKo(d.lunar) : ''));
-  const rows = [...eventsOn(data, cal.sel).map(e => evRow(e)), ...pendingOn(data, cal.sel).map(propRow)];
+  const rows = [...eventsOn(data, cal.sel).map(e => { const li = evRow(e); if (li.querySelector('.ev-btn')) { li.classList.add('sw'); li.append(swipeActs(e)); } return li; }), ...pendingOn(data, cal.sel).map(propRow)];
   const list = $('#cal-list');
   list.hidden = cal.mode === 'day'; $('#cal-tt').hidden = cal.mode !== 'day';
   if (cal.mode === 'day') { renderTimetable(data, fresh); return; }
@@ -2065,3 +2065,104 @@ refresh().then(async () => {
   try { if (localStorage.getItem('ttemachim:greeted') !== state.today.date) { localStorage.setItem('ttemachim:greeted', state.today.date); setTimeout(() => mascot.react('greet'), 600); } } catch {}
 })
   .catch(() => { reveal(); $('#today-pillar').textContent = '서버에 연결하지 못했어요.'; });
+
+// 놓는 순간의 속도: 마지막 100ms 사이 움직인 거리(px/ms). 이벤트가 몰려 와도 흔들리지 않게.
+const flickV = (pts, now) => { const r = pts.filter(p => now - p.t <= 100); if (r.length < 2) return 0; const a = r[0], z = r[r.length - 1]; return (z.v - a.v) / Math.max(16, z.t - a.t); };
+// 시트 끌어 닫기: 맨 위까지 올라가 있을 때 아래로 끌면 손가락을 따라 내려오고, 4분의 1을 넘기거나 살짝 튕기면(0.11px/ms) 닫혀요.
+// 위로 끌면 조금만 따라오게 저항을 줘요. 입력칸 위에서는 시작하지 않아요.
+for (const q of SHEETS) {
+  const d = $(q); let g = null;
+  const reset = () => { d.style.transition = ''; d.style.transform = ''; };
+  d.addEventListener('touchstart', e => {
+    if (!d.open || d.classList.contains('closing') || e.touches.length !== 1) { g = null; return; }
+    if (e.target.closest('input, textarea, select, [contenteditable], .no-drag')) { g = null; return; }
+    const t = e.touches[0];
+    g = { y: t.clientY, x: t.clientX, top: d.scrollTop <= 0, on: false, dy: 0, pts: [{ v: t.clientY, t: performance.now() }] };
+  }, { passive: true });
+  d.addEventListener('touchmove', e => {
+    if (!g) return;
+    const t = e.touches[0], dy = t.clientY - g.y, dx = t.clientX - g.x;
+    if (!g.on) {
+      if (Math.abs(dy) < 6 && Math.abs(dx) < 6) return;
+      // 맨 위에서 아래로 끄는 세로 움직임일 때만 시트를 잡아요. 나머지는 원래대로 스크롤.
+      if (!g.top || dy <= 0 || Math.abs(dx) > Math.abs(dy)) { g = null; return; }
+      g.on = true; g.y = t.clientY; d.style.transition = 'none';
+    }
+    e.preventDefault();
+    const y = t.clientY - g.y;
+    g.dy = y > 0 ? y : y * 0.15;
+    g.pts.push({ v: t.clientY, t: performance.now() }); if (g.pts.length > 12) g.pts.shift();
+    d.style.transform = `translateY(${g.dy}px)`;
+  }, { passive: false });
+  const end = () => {
+    if (!g?.on) { g = null; return; }
+    const dy = g.dy, v = flickV(g.pts, performance.now()); g = null;
+    if (dy > d.offsetHeight / 4 || (v > 0.11 && dy > 12)) { d.style.transition = ''; closeSheet(d); setTimeout(reset, 260); return; }
+    d.style.transition = 'transform 300ms cubic-bezier(.32, .72, 0, 1)'; d.style.transform = '';
+    setTimeout(() => { d.style.transition = ''; }, 320);
+  };
+  d.addEventListener('touchend', end);
+  d.addEventListener('touchcancel', end);
+}
+
+// 일정 탭 목록: 줄을 왼쪽으로 밀면 '옮기기'와 '지우기'가 나와요. 끝까지 밀면 저항이 걸리고, 놓으면 열린 자리나 닫힌 자리로 붙어요.
+// (오늘 화면 목록의 옆 밀기는 다른 날로 넘기기라서 여기서만 써요.)
+const SWIPE_W = 148;
+let swOpen = null, swAt = 0;
+function closeSwipe(li, now) {
+  const b = li?.querySelector('.ev-btn'); if (!b) return;
+  b.style.transition = now ? 'none' : 'transform 260ms cubic-bezier(.23, 1, .32, 1)'; b.style.transform = '';
+  li.classList.remove('sw-open'); if (swOpen === li) swOpen = null;
+}
+{
+  const list = $('#cal-list'); let g = null;
+  list.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'mouse') return;
+    const li = e.target.closest('li.ev[data-id]'); if (!li || !li.querySelector('.ev-btn') || e.target.closest('.sw-acts')) return;
+    if (swOpen && swOpen !== li) closeSwipe(swOpen);
+    g = { li, b: li.querySelector('.ev-btn'), x: e.clientX, y: e.clientY, base: li.classList.contains('sw-open') ? -SWIPE_W : 0, on: false, dx: 0, pts: [{ v: e.clientX, t: performance.now() }] };
+  });
+  list.addEventListener('pointermove', e => {
+    if (!g) return;
+    const dx = e.clientX - g.x, dy = e.clientY - g.y;
+    if (!g.on) {
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      if (Math.abs(dy) > Math.abs(dx)) { g = null; return; }
+      g.on = true; g.b.style.transition = 'none'; g.li.classList.add('sw-moving');
+      try { list.setPointerCapture(e.pointerId); } catch {}
+    }
+    let x = g.base + dx;
+    if (x > 0) x = x * 0.15; else if (x < -SWIPE_W) x = -SWIPE_W + (x + SWIPE_W) * 0.25;
+    g.dx = x;
+    g.pts.push({ v: e.clientX, t: performance.now() }); if (g.pts.length > 12) g.pts.shift();
+    g.b.style.transform = `translateX(${x}px)`;
+  });
+  const up = () => {
+    if (!g) return; const s = g; g = null;
+    s.li.classList.remove('sw-moving');
+    if (!s.on) return;
+    // 밀고 난 직후의 눌림은 일정 열기로 이어지지 않게
+    swAt = Date.now();
+    const v = flickV(s.pts, performance.now()), open = v < -0.11 || (v <= 0.11 && s.dx < -SWIPE_W / 2);
+    s.b.style.transition = 'transform 260ms cubic-bezier(.23, 1, .32, 1)';
+    if (open) { s.b.style.transform = `translateX(${-SWIPE_W}px)`; s.li.classList.add('sw-open'); swOpen = s.li; }
+    else closeSwipe(s.li);
+  };
+  list.addEventListener('pointerup', up);
+  list.addEventListener('pointercancel', up);
+  list.addEventListener('click', ev => { if (Date.now() - swAt < 400) { ev.stopPropagation(); ev.preventDefault(); } }, true);
+  document.addEventListener('pointerdown', e => { if (swOpen && !swOpen.contains(e.target)) closeSwipe(swOpen); }, true);
+}
+function swipeActs(e) {
+  const move = el('button', { type: 'button', class: 'sw-move', tabindex: '-1', onclick: async () => { closeSwipe(swOpen, true); await openMeeting(e.id); const ed = $('#mt-edit'); if (ed) { ed.open = true; ed.scrollIntoView({ block: 'start' }); } } }, '옮기기');
+  const del = el('button', { type: 'button', class: 'sw-del', tabindex: '-1', onclick: async () => {
+    const li = del.closest('li');
+    try {
+      const { event, count } = await api(`/api/events/${encodeURIComponent(e.id)}/delete`, { scope: 'one' });
+      if (li && li.animate && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) await li.animate([{ opacity: 1 }, { opacity: 0, transform: 'translateX(-24px)' }], { duration: 180, easing: 'cubic-bezier(.23, 1, .32, 1)' }).finished.catch(() => {});
+      swOpen = null; await refresh(); if (current === 'cal') renderCal(true);
+      toast(count > 1 ? `'${event.title}' 일정 ${count}개를 지웠어요.` : `'${event.title}' 일정을 지웠어요.`, async () => { await api('/api/events/restore', { id: e.id }); await refresh(); if (current === 'cal') renderCal(true); toast('일정을 되살렸어요.'); });
+    } catch (err) { alertBubble(err.message); }
+  } }, '지우기');
+  return el('span', { class: 'sw-acts', 'aria-hidden': 'true' }, move, del);
+}
