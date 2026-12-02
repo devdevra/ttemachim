@@ -1008,15 +1008,33 @@ button.ab-ev:active { transform: scale(.98) }
 /* 하단 바: 가운데 마침이 자리만 오목하게 파이고, 마침이는 동그란 버튼 위에 떠 있어요 */
 .tabs { background: none; border-top: 0; backdrop-filter: none; -webkit-backdrop-filter: none; overflow: visible }
 .tabs::before { content: ""; position: absolute; inset: 0; z-index: -1; background: color-mix(in srgb, var(--surface) 94%, transparent); border-top: 1px solid var(--line-soft); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
-  -webkit-mask: radial-gradient(circle 38px at 50% 8px, transparent 37px, #000 38px); mask: radial-gradient(circle 38px at 50% 8px, transparent 37px, #000 38px) }
+  -webkit-mask: radial-gradient(circle 34px at 50% 4px, transparent 33px, #000 34px); mask: radial-gradient(circle 34px at 50% 4px, transparent 33px, #000 34px) }
 .tabs button { z-index: 1 }
 .tabs .tab-fab { justify-content: flex-end; padding-bottom: 7px; color: var(--accent); font-weight: 700 }
-.fab-ring { position: absolute; top: -21px; left: 50%; width: 58px; height: 58px; margin-left: -29px; border-radius: 50%; background: var(--accent); display: grid; place-items: center;
+.fab-ring { position: absolute; top: -25px; left: 50%; width: 58px; height: 58px; margin-left: -29px; border-radius: 50%; background: var(--accent); display: grid; place-items: center;
   box-shadow: 0 8px 18px color-mix(in srgb, var(--accent) 34%, transparent); transition: transform var(--t-press) var(--e-std), box-shadow var(--t-s) var(--e-std) }
 .fab-ring img { width: 46px; height: 46px; object-fit: contain; pointer-events: none }
 .tab-fab:active .fab-ring { transform: scale(.9) }
 .tab-fab[aria-current="page"] .fab-ring { box-shadow: 0 0 0 4px var(--tab-on), 0 8px 18px color-mix(in srgb, var(--accent) 34%, transparent) }
-.tab-fab .badge { top: -24px; left: calc(50% + 14px); z-index: 2 }
+.tab-fab .badge { top: -28px; left: calc(50% + 14px); z-index: 2 }
 /* 미끄러지는 알약 */
-.tab-ind { position: absolute; left: 0; top: 0; width: 44px; height: 28px; border-radius: 9px; background: var(--tab-on); opacity: 0; pointer-events: none; transition: opacity var(--t-s) var(--e-std); will-change: transform, width }
+.tab-ind { position: absolute; left: 0; top: 0; width: 44px; height: 28px; border-radius: 9px; transform-origin: 0 50%; background: var(--tab-on); opacity: 0; pointer-events: none; transition: opacity var(--t-s) var(--e-std); will-change: transform, width }
 .tabs.ind-on button[aria-current="page"] .tab-pill { background: none }
+
+/* 점검 1단계(2026-12-03): 첫 화면은 자료가 다 오면 한 번에, 그 전엔 같은 자리에 뼈대 */
+.boot-skel { display: none }
+body.booting #view-today > :not(.appbar):not(.today-top):not(.boot-skel) { display: none !important }
+body.booting .boot-skel { display: flex; flex-direction: column; gap: 14px }
+.boot-skel i { display: block; border-radius: 16px; background: linear-gradient(90deg, var(--fill) 30%, color-mix(in srgb, var(--fill) 40%, var(--surface)) 50%, var(--fill) 70%) 0 0 / 300% 100%; animation: sk-sheen 1.4s linear infinite }
+.boot-skel .sk-wk { height: 56px }
+.boot-skel .sk-card { height: 190px; border-radius: 22px }
+.boot-skel .sk-row { height: 52px }
+@keyframes sk-sheen { from { background-position: 100% 0 } to { background-position: 0 0 } }
+/* 지난 일정 접기 줄 */
+#events .ev-fold { position: relative; display: grid; grid-template-columns: 52px 1fr; gap: 0 12px; padding: 0 2px }
+#events .ev-fold::before { content: ""; position: absolute; left: 68px; top: 0; bottom: 0; width: 1.5px; background: var(--accent) }
+#events .ev-fold:first-child::before { top: 50% }
+.ev-fold-btn { grid-column: 2; justify-self: start; margin: 8px 0 8px 14px; display: inline-flex; align-items: center; gap: 4px; padding: 6px 12px; border: 0; border-radius: 999px; background: var(--fill); color: var(--muted); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; transition: transform var(--t-press) var(--e-std) }
+.ev-fold-btn:active { transform: scale(.97) }
+.ev-fold-btn .chev { width: 14px; height: 14px; transform: rotate(90deg); transition: transform var(--t-s) var(--e-out) }
+.ev-fold-btn[aria-expanded="true"] .chev { transform: rotate(-90deg) }

@@ -45,10 +45,11 @@ function moveTabInd(view, still) {
   if (!ind || !pill || !nav.offsetParent) { if (ind) { ind.style.opacity = '0'; ind._vis = false; } return; }
   const nr = nav.getBoundingClientRect(), r = pill.getBoundingClientRect();
   const to = { x: r.left - nr.left, y: r.top - nr.top, w: r.width }, from = ind._at;
-  Object.assign(ind.style, { opacity: '1', top: `${to.y}px`, width: `${to.w}px`, transform: `translateX(${to.x}px)` });
+  // 폭(width)은 건드리지 않고 transform만 움직여요(레이아웃을 다시 계산하지 않게). 늘어나는 건 scaleX.
+  Object.assign(ind.style, { opacity: '1', top: `${to.y}px`, transform: `translateX(${to.x}px)` });
   if (!still && ind._vis && from && from.x !== to.x && ind.animate && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
     const x0 = Math.min(from.x, to.x), x1 = Math.max(from.x + from.w, to.x + to.w);
-    ind.animate([{ transform: `translateX(${from.x}px)`, width: `${from.w}px` }, { transform: `translateX(${x0}px)`, width: `${x1 - x0}px`, offset: 0.45 }, { transform: `translateX(${to.x}px)`, width: `${to.w}px` }], { duration: 320, easing: 'cubic-bezier(.4, 0, .2, 1)' });
+    ind.animate([{ transform: `translateX(${from.x}px) scaleX(1)` }, { transform: `translateX(${x0}px) scaleX(${(x1 - x0) / to.w})`, offset: 0.45 }, { transform: `translateX(${to.x}px) scaleX(1)` }], { duration: 320, easing: 'cubic-bezier(.4, 0, .2, 1)' });
   }
   ind._at = to; ind._vis = true; nav.classList.add('ind-on');
 }
@@ -105,6 +106,7 @@ window.addEventListener('popstate', e => {
   if (pendingGo) { const v = pendingGo; pendingGo = null; go(v); }
 });
 
+let pastOpen = false;
 function renderToday() {
   const t = state.today;
   const tday = new Date(`${t.date}T12:00:00+09:00`);
@@ -153,6 +155,14 @@ function renderToday() {
     ...pend.map(p => ({ at: Date.parse(p.options[0].start), end: Date.parse(p.options[0].start) + p.durationMinutes * 60000, timed: true, li: propRow(p) }))].sort((a, b) => a.at - b.at);
   for (const x of items) if (x.timed && x.end <= nowMs) x.li.classList.add('ev-past');
   const rowsT = items.map(x => x.li);
+  // 지난 일정이 2개 이상이면 한 줄로 접어 다음 미팅이 첫 화면에 보이게 해요.
+  const past = items.filter(x => x.li.classList.contains('ev-past')).map(x => x.li);
+  if (past.length >= 2) {
+    for (const li of past) li.hidden = !pastOpen;
+    const btn = el('button', { type: 'button', class: 'ev-fold-btn', 'aria-expanded': String(pastOpen), onclick: () => { pastOpen = !pastOpen; btn.setAttribute('aria-expanded', String(pastOpen)); for (const li of past) li.hidden = !pastOpen; btn.firstChild.textContent = pastOpen ? '지난 일정 접기' : `지난 일정 ${past.length}개`; } },
+      pastOpen ? '지난 일정 접기' : `지난 일정 ${past.length}개`, chev());
+    rowsT.splice(rowsT.indexOf(past[0]), 0, el('li', { class: 'ev-fold' }, btn));
+  }
   if (items.some(x => x.timed) && dateOf(new Date(nowMs).toISOString()) === t.date) {
     const at = items.findIndex(x => x.timed && x.end > nowMs);
     rowsT.splice(at < 0 ? rowsT.length : at, 0, el('li', { class: 'ev-nowmark', 'aria-hidden': 'true' }, el('span', {}, `지금 ${timeOf(new Date(nowMs).toISOString())}`)));
@@ -1101,7 +1111,9 @@ $('#compat-form').addEventListener('submit', async e => {
 });
 
 $('#mcp-copy').addEventListener('click', () => copy(state.mcp.url, $('#mcp-status'), '주소를 복사했어요.'));
-async function refresh() { state = await api('/api/state'); calCache.clear(); renderToday(); renderMcp(); renderBriefing(); renderStory(); if (current === 'cal') renderCal(false); }
+// 스토리 한 문장은 조금 늦게 와요. 처음 열 때는 최대 0.8초 기다렸다가 한 번에 보여 줘서 화면이 밀리지 않게 해요.
+async function refresh() { state = await api('/api/state'); calCache.clear(); renderToday(); renderMcp(); renderBriefing(); const sp = renderStory(); if (current === 'cal') renderCal(false); return Promise.race([sp, new Promise(r => setTimeout(r, 800))]); }
+const reveal = () => document.body.classList.remove('booting');
 
 // 타로
 // 나전 타로 그림: 작은 그림 /assets/tarot/<id>.webp(300px), 큰 그림 /assets/tarot/lg/<id>.webp(840px),
@@ -1976,6 +1988,7 @@ $('#composer').addEventListener('submit', e => { e.preventDefault(); say($('#inp
 // 앱으로 돌아오면 장면(미팅 전·후·저녁)이 바뀌었을 수 있어 한 문장만 다시 받아요.
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && state) renderStory(); });
 refresh().then(async () => {
+  reveal();
   later(() => mascot.upgrade());
   // 연결한 캘린더가 1시간 넘게 지났으면 뒤에서 다시 가져와요.
   later(() => renderPush());
@@ -1992,4 +2005,4 @@ refresh().then(async () => {
   // 그날 처음 볼 때 한 번 손 인사
   try { if (localStorage.getItem('ttemachim:greeted') !== state.today.date) { localStorage.setItem('ttemachim:greeted', state.today.date); setTimeout(() => mascot.react('greet'), 600); } } catch {}
 })
-  .catch(() => { $('#today-pillar').textContent = '서버에 연결하지 못했어요.'; });
+  .catch(() => { reveal(); $('#today-pillar').textContent = '서버에 연결하지 못했어요.'; });
