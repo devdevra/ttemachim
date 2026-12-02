@@ -43,7 +43,7 @@ const monthDay = iso => { const d = new Date(Date.parse(iso) + 9 * 3600e3); retu
  * 생일을 물을 때는 보이지 않고 암호화된다는 점을 꼭 알립니다.
  */
 export function shareText(rec, url) {
-  const what = rec.title ? `'${rec.title}' 미팅` : '미팅';
+  const what = rec.title ? `'${rec.title}'` : '미팅';
   const lines = [`${rec.to}, 안녕하세요. ${rec.from}입니다.`, `${whenKo(rec.start)} ${what} 안내드려요.`, ''];
   const what2 = rec.info && rec.location ? '장소와 전달 사항은' : rec.location ? '장소는' : rec.info ? '전달 사항은' : null;
   lines.push(what2 ? `${what2} 아래 링크에 정리해 두었어요.` : '일정은 아래 링크에서 확인하실 수 있어요.');
