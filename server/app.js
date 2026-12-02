@@ -363,7 +363,7 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
         const starts = r.messages.map((m, i) => (m.role === 'user' ? i : -1)).filter(i => i >= 0);
         ctx.history = r.messages.slice(starts.length > 6 ? starts[starts.length - 6] : 0);
         await ctx.persist();
-        return [200, { reply: r.reply, proposals: r.proposals, stop: r.stop }];
+        return [200, { reply: r.reply, proposals: r.proposals, blocks: r.blocks, stop: r.stop }];
       } catch (err) {
         // 원인을 운영 로그에서 볼 수 있게 남깁니다. 사용자 말과 키는 남기지 않습니다.
         console.error('[chat] AI 호출 실패', JSON.stringify({ code: err.code ?? 'unknown', status: err.status ?? null, requestId: err.requestId ?? null, message: String(err.message ?? err).slice(0, 500) }));

@@ -617,3 +617,41 @@ body.typing #view-chat#view-chat .mascot.lg { width: 56px; height: 56px }
 .share-birth h2 { margin: 0; font: 700 16px/1.3 var(--display) }
 .share-birth p { margin: 0; line-height: 1.5 }
 .mt-box input:not([type=checkbox]):not([type=radio]), .share-birth input[type=date] { background: var(--surface) }
+
+/* 대화 답 정리(agent UI) */
+.bubble.rich { white-space: normal; display: flex; flex-direction: column; gap: 8px }
+.bubble.rich p, .bubble.rich ul, .bubble.rich ol { margin: 0 }
+.bubble.rich ul, .bubble.rich ol { padding-left: 20px; display: flex; flex-direction: column; gap: 3px }
+.bubble.rich b { font-weight: 700 }
+.card.ab { align-self: stretch; gap: 12px; padding: 16px; animation: rise var(--t-l) var(--e-out) }
+.card.ab .card-title { font-family: var(--display); font-weight: 400; font-size: 17px }
+.card.ab .link-btn { align-self: flex-start }
+.ab-days { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column }
+.ab-day { display: grid; grid-template-columns: 48px 1fr; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line-soft) }
+.ab-day:first-child { border-top: 0; padding-top: 2px }
+.ab-date { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; padding-top: 6px; line-height: 1.2 }
+.ab-date b { font-size: 15px }
+.ab-date span { font-size: 12px; color: var(--muted) }
+.ab-day.is-today .ab-date b, .ab-day.is-today .ab-date span { color: var(--accent); font-weight: 700 }
+.ab-items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px }
+.ab-ev { width: 100%; min-height: 48px; padding: 9px 12px; border: 0; border-radius: 12px; background: var(--fill); color: inherit; font: inherit; text-align: left; display: grid; grid-template-columns: 1fr auto; column-gap: 10px; row-gap: 1px; align-items: center }
+button.ab-ev { cursor: pointer; transition: transform var(--t-press) var(--e-std), background-color var(--t-s) var(--e-std) }
+button.ab-ev:active { transform: scale(.98) }
+.ab-time { font-size: 13px; font-weight: 700; color: var(--accent); white-space: nowrap }
+.ab-title { grid-column: 1 / -1; grid-row: 2; font-weight: 700; font-size: 15px; line-height: 1.35; min-width: 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden }
+.ab-sub { font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 12em }
+.ab-sub.wrap { grid-column: 1 / -1; grid-row: 3; white-space: normal; max-width: none }
+.ab-ev .tag { align-self: center }
+.ab-free { display: flex; flex-direction: column; gap: 6px }
+.ab-chips { display: flex; flex-wrap: wrap; gap: 6px }
+.ab-chip { padding: 5px 10px; border-radius: 999px; background: var(--soft); font-size: 13px; font-weight: 500 }
+.ab-lead { font-weight: 500; font-size: 15px }
+.ab-row { display: flex; gap: 10px; align-items: flex-start; font-size: 14.5px }
+.ab-alert { padding: 9px 12px; border-radius: 12px; background: var(--mark-soft); font-size: 14px }
+.ab-dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; font-size: 14.5px }
+.ab-dl dt { font-weight: 700; color: var(--muted); font-size: 13px; padding-top: 2px }
+.ab-dl dd { margin: 0 }
+.ab-tarot { display: grid; gap: 8px; grid-template-columns: 1fr }
+.ab-tarot .tarot-card { min-width: 0 }
+.card.ab-pending { box-shadow: var(--shadow), inset 0 0 0 1.5px var(--gold) }
+.ab-pending .ab-time { color: var(--gold-ink) }
