@@ -1067,6 +1067,7 @@ async function renderSaju() {
     const fill = el('span', { class: 'bar-fill' }); fill.style.width = `${(c.elements[e] / max) * 100}%`; fill.style.background = EL_HEX[e];
     return el('li', {}, el('span', { class: 'bar-label' }, EL_KO[e]), el('span', { class: 'bar' }, fill), el('span', { class: 'bar-n' }, `${c.elements[e]}`));
   }));
+  $('#radar').replaceChildren(radarSvg(c.elements));
   renderMonth();
   renderFortune();
   const d = c.daeun;
@@ -1282,7 +1283,7 @@ async function renderMonth() {
   $('#mo-title').textContent = f.ym === base ? `이번 달 흐름 · ${m}월` : `${y}년 ${m}월 흐름`;
   $('#mo-prev').disabled = f.ym <= ymAdd(base, -1); $('#mo-next').disabled = f.ym >= ymAdd(base, 3);
   const dm = d => `${Number(d.slice(8))}일`;
-  $('#mo-terms').replaceChildren(...f.terms.map(t => el('p', { class: 'mo-term' }, el('b', {}, t.changes ? `${dm(t.from)}부터는 ${t.word}의 달` : `${t.word}의 달`), el('span', { class: 'reason' }, t.line))));
+  $('#mo-terms').replaceChildren(el('small', {}, `${y}년 ${m}월의 흐름`), ...f.terms.map((t, i) => el('p', { class: `mo-term${i ? ' later' : ''}` }, el('b', {}, t.changes ? `${dm(t.from)}부터는 ${t.word}의 달` : `${t.word}의 달`), el('span', {}, t.line))));
   const wd = d => WD[dowOf(d)];
   const chips = (box, days, onTap) => box.replaceChildren(...(days.length ? days.map(d => { const b = el('button', { type: 'button', class: `chip${d < f.today ? ' past' : ''}`, 'aria-label': `${m}월 ${dm(d)} ${wd(d)}요일` }, `${dm(d)}(${wd(d)})`); b.addEventListener('click', () => onTap(d)); return b; }) : [el('p', { class: 'muted small' }, '이 달에는 없어요.')]));
   const toCal = d => { cal.sel = d; go('cal'); };
@@ -1291,6 +1292,20 @@ async function renderMonth() {
   $('#mo-watch').replaceChildren(...f.watch.map(e => { const b = el('button', { type: 'button', class: 'ev-btn' }, el('span', { class: 'ev-time' }, `${dm(e.date)}`, el('small', {}, `${wd(e.date)}요일`)), el('span', { class: 'ev-main' }, el('span', { class: 'ev-title' }, e.title)), el('span', { class: 'ev-end' }, '›')); b.addEventListener('click', () => openMeeting(e.id)); return el('li', {}, b); }));
   $('#mo-open-box').hidden = !f.open.length;
   if (f.open.length) chips($('#mo-open'), f.open, d => openNewEvent(d));
+  // 요약 두 칸과 한 달 달력: 참고 날짜(색 동그라미)와 실제 내 일정(점)을 나눠 보여요.
+  const short = days => days.length ? days.slice(0, 3).map(d => `${dm(d)} ${wd(d)}`).join(' · ') + (days.length > 3 ? ` 외 ${days.length - 3}일` : '') : '없어요';
+  $('#mo-good-t').textContent = short(f.good); $('#mo-caution-t').textContent = short(f.caution);
+  for (const b of ['#mo-good-box', '#mo-caution-box']) $(b).hidden = true;
+  const good = new Set(f.good), caution = new Set(f.caution), evDays = new Set([...state.events.map(e => dateOf(e.start)), ...f.watch.map(e => e.date)]);
+  const first = `${f.ym}-01`, n = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const cells = [...Array(dowOf(first)).fill(null), ...Array.from({ length: n }, (_, i) => `${f.ym}-${String(i + 1).padStart(2, '0')}`)];
+  $('#mo-grid').replaceChildren(...cells.map(d => {
+    if (!d) return el('span', { class: 'mo-d empty' });
+    const tag = good.has(d) ? 'good' : caution.has(d) ? 'caution' : '';
+    const label = `${m}월 ${dm(d)} ${wd(d)}요일${d === f.today ? ', 오늘' : ''}${tag ? `, ${MARK_KO[tag]}` : ''}${evDays.has(d) ? ', 일정 있음' : ''}`;
+    return el('button', { type: 'button', class: `mo-d${tag ? ` ${tag}` : ''}${d === f.today ? ' today' : ''}${d < f.today ? ' past' : ''}${dowOf(d) === 0 ? ' sun' : ''}`, 'aria-label': label, onclick: () => toCal(d) },
+      el('span', {}, String(Number(d.slice(8)))), evDays.has(d) ? el('i', { 'aria-hidden': 'true' }) : null);
+  }));
 }
 $('#mo-prev').addEventListener('click', () => { moYm = ymAdd(moYm, -1); renderMonth(); });
 $('#mo-next').addEventListener('click', () => { moYm = ymAdd(moYm, 1); renderMonth(); });
@@ -1342,6 +1357,7 @@ async function renderFortune() {
   const good = new Set(f.goodMonths.map(g => g.name));
   $('#fy-months').replaceChildren(...f.months.map(m => el('li', { class: m.caution ? 'caution' : good.has(m.name) ? 'good' : '' },
     el('span', { class: 'fm-when' }, `${md(m.start)}~`), el('b', {}, m.hanja), el('span', {}, m.word), m.caution ? el('span', { class: 'fm-tag' }, '충 주의') : good.has(m.name) ? el('span', { class: 'fm-tag good' }, '미팅 좋음') : '')));
+  $('#fy-ribbon').replaceChildren(...f.months.map(m => el('span', { class: m.caution ? 'caution' : good.has(m.name) ? 'good' : '', ...(state.today.date >= m.start && state.today.date <= (m.end ?? m.start) ? { 'data-now': '1' } : {}) }, el('b', {}, `${Number(m.start.slice(5, 7))}`))));
   $('#fy-good').textContent = f.goodMonths.length ? `미팅 잡기 좋은 달: ${f.goodMonths.map(g => `${md(g.start)}~${md(g.end)}`).join(', ')}` : '';
   $('#fy-why').textContent = `${f.why} ${f.note}`;
 }
@@ -2267,3 +2283,33 @@ $('#meeting .pg-tabs').addEventListener('keydown', e => {
 $('#mt-edit-btn').addEventListener('click', () => { mtTab('info'); const ed = $('#mt-edit'); if (!ed.hidden) { ed.open = true; requestAnimationFrame(() => ed.scrollIntoView({ block: 'start', behavior: 'smooth' })); } });
 // 공유할 수 없는 일정이면 '공유' 칸은 빈 안내만
 new MutationObserver(() => { $('#mt-share-none').hidden = !$('#mt-share-box').hidden; }).observe($('#mt-share-box'), { attributes: true, attributeFilter: ['hidden'] });
+
+// 오행 레이더: 다섯 기운을 오각형으로. 숫자는 옆 막대 목록에도 그대로 있어요(화면 판독기는 목록을 읽어요).
+function radarSvg(els) {
+  const K = ['wood', 'fire', 'earth', 'metal', 'water'], NS = 'http://www.w3.org/2000/svg';
+  const W = 260, H = 236, cx = 130, cy = 122, R = 84, max = Math.max(4, ...K.map(k => els[k]));
+  const pt = (i, r) => { const a = -Math.PI / 2 + i * 2 * Math.PI / 5; return [cx + r * Math.cos(a), cy + r * Math.sin(a)]; };
+  const mk = (t, a) => { const n = document.createElementNS(NS, t); for (const [k, v] of Object.entries(a)) n.setAttribute(k, v); return n; };
+  const g = mk('svg', { viewBox: `0 0 ${W} ${H}`, 'aria-hidden': 'true', class: 'radar-svg' });
+  for (const f of [0.25, 0.5, 0.75, 1]) g.append(mk('polygon', { points: K.map((_, i) => pt(i, R * f).join(',')).join(' '), class: 'rg' }));
+  K.forEach((_, i) => { const [x, y] = pt(i, R); g.append(mk('line', { x1: cx, y1: cy, x2: x, y2: y, class: 'rg' })); });
+  const shape = mk('polygon', { points: K.map((k, i) => pt(i, R * els[k] / max).join(',')).join(' '), class: 'rs' });
+  g.append(shape);
+  K.forEach((k, i) => {
+    const [x, y] = pt(i, R * els[k] / max); g.append(mk('circle', { cx: x, cy: y, r: 4.5, fill: EL_HEX[k], class: 'rd' }));
+    const [lx, ly] = pt(i, R + 22), t = mk('text', { x: lx, y: ly + 4, 'text-anchor': 'middle', class: 'rl' });
+    t.textContent = `${EL_KO[k]} ${els[k]}`; g.append(t);
+  });
+  return g;
+}
+// 운세 탭 세 칸: 이번 달 흐름 · 신년운세 · 내 명식
+function fxTab(name) {
+  for (const b of document.querySelectorAll('.fx-seg [role=tab]')) b.setAttribute('aria-selected', String(b.dataset.fx === name));
+  for (const p of document.querySelectorAll('.fx-pane')) {
+    const on = p.dataset.pane === name; if (p.hidden === !on) continue; p.hidden = !on;
+    if (on && p.animate && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) p.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 140, easing: 'cubic-bezier(.23, 1, .32, 1)' });
+  }
+}
+for (const b of document.querySelectorAll('.fx-seg [role=tab]')) b.addEventListener('click', () => fxTab(b.dataset.fx));
+$('#fx-me').addEventListener('click', () => $('#profile-edit').click());
+new MutationObserver(() => { $('#fx-me').hidden = $('#chart-box').hidden; }).observe($('#chart-box'), { attributes: true, attributeFilter: ['hidden'] });

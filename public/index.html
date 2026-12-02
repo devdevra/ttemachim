@@ -395,7 +395,7 @@
     <!-- 운세 -->
     <section id="view-saju" class="view" aria-labelledby="saju-title" hidden>
       <div class="appbar"><span class="ab-brand"><img src="/assets/brand-mark.svg" alt="" width="27" height="27">때마침</span><span class="ab-acts"><button type="button" class="ab-btn" data-go="settings" aria-label="설정"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.6 3.2.6-1h3.6l.6 1 .5 1.5 1.4.8 1.5-.4 1.2.1 1.8 3.2-.5 1.1-1.1 1.1v1.7l1.1 1.1.5 1.1-1.8 3.2-1.2.1-1.5-.4-1.4.8-.5 1.5-.6 1h-3.6l-.6-1-.5-1.5-1.4-.8-1.5.4-1.2-.1-1.8-3.2.5-1.1 1.1-1.1v-1.7L3.8 9.5l-.5-1.1 1.8-3.2 1.2-.1 1.5.4 1.4-.8.4-1.5z"/><circle cx="12" cy="11.5" r="3.1"/></svg></button></span></div>
-      <header class="top"><div><h1 id="saju-title">운세</h1><p class="muted small" id="saju-sub">생년월일로 계산한 내 명식이에요</p></div></header>
+      <header class="top pp-top"><div><h1 id="saju-title">운세</h1><p class="muted small sr" id="saju-sub">생년월일로 계산한 내 명식이에요</p></div><button type="button" class="pg-act" id="fx-me" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1"/></svg>내 정보</button></header>
 
       <form class="card profile-form" id="profile-form" hidden novalidate>
         <p class="card-title" id="profile-form-title">생년월일 넣기</p>
@@ -419,35 +419,50 @@
       </form>
 
       <div id="chart-box" hidden>
+        <div class="fx-seg" role="tablist" aria-label="운세 보기">
+          <button type="button" role="tab" data-fx="month" aria-selected="true">이번 달 흐름</button>
+          <button type="button" role="tab" data-fx="year" aria-selected="false">신년운세</button>
+          <button type="button" role="tab" data-fx="chart" aria-selected="false">내 명식</button>
+        </div>
+        <div class="fx-pane" data-pane="month" role="tabpanel">
         <div class="card month" id="month-card" hidden>
           <div class="card-head"><p class="eyebrow" id="mo-title"></p>
             <div class="mo-nav"><button type="button" class="icon-btn" id="mo-prev" aria-label="이전 달"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button><button type="button" class="icon-btn" id="mo-next" aria-label="다음 달"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button></div>
           </div>
-          <div id="mo-terms"></div>
+          <div class="mo-hero" id="mo-terms"></div>
+          <div class="mo-tiles"><div class="mo-tile good"><small>잘 맞물리는 날</small><b id="mo-good-t"></b></div><div class="mo-tile caution"><small>변동에 주의할 날</small><b id="mo-caution-t"></b></div></div>
+          <div class="mo-cal" id="mo-cal"><div class="mo-wk" aria-hidden="true"><span>일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span>토</span></div><div class="mo-grid" id="mo-grid"></div>
+            <p class="mo-legend small muted"><span><i class="lg good"></i>잘 맞물리는 날</span><span><i class="lg caution"></i>주의할 날</span><span><i class="lg ev"></i>내 일정</span></p></div>
           <div class="mo-sec" id="mo-good-box"><p class="mo-h"><i class="lg good"></i>사람과 잘 맞물리는 날</p><div class="mo-days" id="mo-good"></div></div>
           <div class="mo-sec" id="mo-caution-box"><p class="mo-h"><i class="lg caution"></i>일정이 바뀌기 쉬운 날</p><div class="mo-days" id="mo-caution"></div></div>
           <div class="mo-sec" id="mo-watch-box" hidden><p class="mo-h">챙길 일정</p><ul class="events" id="mo-watch"></ul><p class="reason">바뀌기 쉬운 날에 잡힌 일정이에요. 전날 한 번 더 확인하세요.</p></div>
           <div class="mo-sec" id="mo-open-box" hidden><p class="mo-h">비어 있는 좋은 날</p><div class="mo-days" id="mo-open"></div><p class="reason">누르면 그 날짜로 새 일정을 넣을 수 있어요.</p></div>
           <p class="muted small">일진과 내 태어난 날을 맞대 본 참고 정보예요.</p>
         </div>
-        <div class="card"><p class="card-title" id="chart-summary"></p><p class="muted small" id="chart-birth"></p></div>
-        <div class="pillars" id="pillars" role="table" aria-label="네 기둥"></div>
+        </div>
+        <div class="fx-pane" data-pane="year" role="tabpanel" hidden>
         <div class="card fortune" id="fortune-card" hidden>
           <p class="eyebrow" id="fy-eyebrow"></p>
           <p class="card-title" id="fy-theme"></p>
           <p class="small" id="fy-relation" hidden></p>
           <dl class="fy-areas" id="fy-areas"></dl>
           <p class="small muted">절기 기준 12달</p>
+          <div class="fy-ribbon" id="fy-ribbon" aria-hidden="true"></div>
           <ol class="fy-months" id="fy-months"></ol>
           <p class="small" id="fy-good"></p>
           <details class="why"><summary>왜 이렇게 나왔나요?</summary><p class="small" id="fy-why"></p></details>
         </div>
-        <div class="card"><h2>오행 분포</h2>
+        </div>
+        <div class="fx-pane" data-pane="chart" role="tabpanel" hidden>
+        <div class="card"><p class="card-title" id="chart-summary"></p><p class="muted small" id="chart-birth"></p></div>
+        <div class="pillars" id="pillars" role="table" aria-label="네 기둥"></div>
+        <div class="card"><h2>오행 분포</h2><p class="muted small">여덟 글자에 담긴 다섯 가지 기운</p><div class="radar" id="radar"></div>
         <ul class="bars" id="bars"></ul></div>
         <div class="block"><h2 id="daeun-title">대운</h2>
         <p class="muted small" id="daeun-note"></p>
         <ol class="daeun" id="daeun"></ol></div>
         <button type="button" class="btn ghost" id="profile-edit">내 정보 고치기</button>
+        </div>
       </div>
     </section>
 
