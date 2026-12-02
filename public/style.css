@@ -334,7 +334,8 @@ body.typing .composer { padding-bottom: calc(10px + var(--safe-b)) }
 .tarot-back:nth-child(2) { --d: 1 }
 .tarot-back:nth-child(3) { --d: 2; transform: rotate(5deg) translateY(4px) }
 .tarot-back img { width: 100%; height: auto; aspect-ratio: 7 / 12; border-radius: 9px; box-shadow: 0 6px 16px rgba(14, 21, 43, .28) }
-.tarot-back:hover img, .tarot-back:focus-visible img { box-shadow: 0 0 0 2px var(--gold), 0 8px 22px rgba(185, 138, 43, .35) }
+.tarot-back:focus-visible img { box-shadow: 0 0 0 2px var(--gold), 0 8px 22px rgba(185, 138, 43, .35) }
+@media (hover: hover) and (pointer: fine) { .tarot-back:hover img { box-shadow: 0 0 0 2px var(--gold), 0 8px 22px rgba(185, 138, 43, .35) } }
 .tarot-back.picked { animation: none; transform: translateY(-14px) scale(1.06); z-index: 1 }
 .tarot-back.picked img { box-shadow: 0 0 0 2px var(--gold), 0 10px 28px rgba(185, 138, 43, .5) }
 .tarot-back.away { animation: none; opacity: .35; transform: scale(.94) }
@@ -1067,3 +1068,10 @@ body.booting .boot-skel { display: flex; flex-direction: column; gap: 14px }
 .tl-back { margin-left: auto; margin-right: 8px }
 body.day-other #next-card, body.day-other #after-ask { display: none !important }
 #events { touch-action: pan-y }
+
+/* 점검 3단계: 버튼 글자는 길게 눌러도 선택되지 않게, 폰에서 입력창이 확대되지 않게 16px, 긴 제목은 두 줄까지 */
+button, .chip, .tab, .tabs a, .wkstrip .wd, .seg-opt, [role="button"] { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none }
+.sh-ready textarea, .auth-card textarea, .sc textarea { font-size: 16px }
+.next-t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; word-break: keep-all; overflow-wrap: anywhere }
+.next-foot { min-width: 0 }
+.next-m { flex: 1 1 auto }

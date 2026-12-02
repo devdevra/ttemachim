@@ -368,7 +368,7 @@ function placeNext(card, e) {
   } else if (!li && (!card.isConnected || card.closest('#events'))) $('#next-home').after(card);
   document.body.classList.toggle('next-inline', !!li);
 }
-// 이번 주 요일 줄: 오늘은 채운 칸, 일정 있는 날은 점. 다른 날을 누르면 일정 탭에서 그날을 보여요.
+// 이번 주 요일 줄: 고른 날은 채운 칸, 오늘은 테두리, 일정 있는 날은 점. 다른 날을 누르면 오늘 화면에서 그날을 보여요.
 function renderWeekStrip(today) {
   const sel = daySel ?? today;
   const w0 = addDays(sel, -dowOf(sel));
