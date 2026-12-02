@@ -9,7 +9,7 @@
   --accent: #095D49; --on-accent: #FFFFFF; --mark: #A63C3C; --mark-soft: #FAE9E7; --ok: #286341; --ok-soft: #E6F2E6; --gold: #A9781F; --gold-soft: #FBF1DB; --gold-ink: #815214;
   --sage: #E3EDCD; --sage-line: #C9D9B6; --tab-on: #DEECDA; --next-bg: #095D49; --on-next: #FFFFFF;
   --shadow: 0 1px 2px rgba(24, 51, 43, .04), 0 4px 16px rgba(24, 51, 43, .05);
-  --display: 'Pretendard Variable', 'Noto Sans KR', sans-serif; --body: 'Pretendard Variable', 'Noto Sans KR', system-ui, sans-serif;
+  --display: 'Wanted Sans Variable', 'Pretendard Variable', 'Noto Sans KR', sans-serif; --body: 'Pretendard Variable', 'Noto Sans KR', system-ui, sans-serif;
   --e-std: cubic-bezier(.4, 0, .2, 1); --e-out: cubic-bezier(0, 0, .2, 1); --e-in: cubic-bezier(.4, 0, 1, 1);
   --t-press: 100ms; --t-s: 200ms; --t-m: 250ms; --t-l: 300ms;
   --tabs-h: 62px; --safe-b: env(safe-area-inset-bottom, 0px);
