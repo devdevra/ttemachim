@@ -31,6 +31,7 @@ import { createBilling, billingMode } from './billing.js';
 import { createCalendars } from './calendars.js';
 import { createPush, PushError } from './push.js';
 import { createExport, ExportError } from './export.js';
+import { createMetrics, CLIENT_METRICS, metricsPage } from './metrics.js';
 import { createKakaoCal, KakaoCalError } from './kakaocal.js';
 import { createSocialLogin } from './social.js';
 import { createOAuthServer, SCOPE } from './oauth.js';
@@ -71,10 +72,14 @@ export function todayInfo(date) {
  * @param {typeof fetch} [opts.fetch] 소셜 로그인 서버 호출(테스트용).
  * @param {Function} [opts.pushSend] 알림 보내기(테스트용 web-push sendNotification 대체).
  */
-export async function createApp({ dataFile, today = () => kstToday(), ai = { kind: 'demo' }, providerFactory = createProvider, publicUrl, mcpToken, store = memoryStore(), ownerPassword, social: socialConfig = {}, secret, aiDailyLimit, aiLimits = AI_LIMITS, billing: billingConfig = {}, cronSecret, trustProxy = false, fetch: fetchImpl, pushSend, kmaKey, kmaEndpoint, clock = () => Date.now() } = {}) {
+export async function createApp({ dataFile, today = () => kstToday(), ai = { kind: 'demo' }, providerFactory = createProvider, publicUrl, mcpToken, store = memoryStore(), ownerPassword, social: socialConfig = {}, secret, aiDailyLimit, aiLimits = AI_LIMITS, billing: billingConfig = {}, cronSecret, trustProxy = false, fetch: fetchImpl, pushSend, kmaKey, kmaEndpoint, clock = () => Date.now(), adminUids = [] } = {}) {
   const remote = !!store.persistent;
   const socialOn = Object.values(socialConfig).some(c => c?.clientId);
   const loginOn = !!ownerPassword || socialOn;
+  // 사용 숫자(개수만). 운영자(비밀번호 로그인 'owner')와 adminUids만 볼 수 있어요.
+  const metrics = createMetrics({ store, today: () => kstParts(new Date(clock()).toISOString()).date });
+  const admins = new Set(['owner', 'local', ...adminUids]);
+  const count = async fn => { try { await fn(); } catch { /* 숫자 세기가 실패해도 화면은 그대로 */ } };
   if (remote && !loginOn) throw new Error('배포 저장소를 쓸 때는 로그인 방식이 꼭 필요합니다: TTEMACHIM_OWNER_PASSWORD 또는 GOOGLE_CLIENT_ID·KAKAO_REST_API_KEY.');
   if (loginOn && !publicUrl) throw new Error('로그인을 켜려면 TTEMACHIM_PUBLIC_URL이 필요합니다.');
   const secure = !!publicUrl?.startsWith('https://');
@@ -366,15 +371,14 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
         }
         const r = await chatTurn({ provider, schedule: ctx.schedule, history: ctx.history, userText: text, today: today(), birth: birthOf(ctx.profile), people: ctx.people, uid: ctx.uid });
         // 검증기 통과·폴백 개수만 날짜별로 셉니다(사용자 말과 답은 남기지 않아요). 모델을 바꿀 때 비교용.
-        try {
-          const day = today(), ttl = 40 * 86400;
-          await store.incr(`metrics:chat:${day}:total`, ttl);
+        await count(async () => {
+          await metrics.bump('chat_total');
           if (r.check?.fallback) {
-            await store.incr(`metrics:chat:${day}:fallback`, ttl);
-            for (const rule of new Set(r.check.issues)) await store.incr(`metrics:chat:${day}:rule:${rule}`, ttl);
+            await metrics.bump('chat_fallback');
+            for (const rule of new Set(r.check.issues)) await store.incr(`metrics:chat:${today()}:rule:${rule}`, 40 * 86400);
             console.info('[chat] 검증기 폴백', JSON.stringify({ issues: r.check.issues }));
           }
-        } catch { /* 숫자 세기가 실패해도 답은 보냅니다. */ }
+        });
         // 다음 턴에 쓸 기록. 사용자 말 경계에서 잘라 도구 호출과 결과가 짝을 잃지 않게 합니다.
         const starts = r.messages.map((m, i) => (m.role === 'user' ? i : -1)).filter(i => i >= 0);
         ctx.history = r.messages.slice(starts.length > 6 ? starts[starts.length - 6] : 0);
@@ -421,6 +425,7 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
       const from = `${date}T00:00:00+09:00`;
       const events = ctx.schedule.listEvents(from, new Date(Date.parse(from) + 2 * 864e5).toISOString());
       const setup = await setupOf(ctx);
+      await count(() => metrics.visit(ctx.uid));
       const prefs = (await users.read(ctx.uid, 'prefs')) ?? {};
       const acts = (await users.read(ctx.uid, 'acts')) ?? {};
       // 일요일엔 지난 7일 일정으로 '이번 주 이야기'를 세요(개수만).
@@ -433,11 +438,13 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
         weather: await safeWeather(() => weather.day(ctx.uid, date)), weatherEnabled: weather.enabled,
         setup, now
       });
+      if (snap.meta.scene === 'post_meeting' && snap.meta.sceneEventId) await count(() => metrics.once(ctx.uid, 'after_ask', snap.meta.sceneEventId));
       // 오늘 한 가지는 그날 처음 권한 것 하나만 남겨요(행동 문장과 일정 id만, 메모는 아님). 14일 지나면 지워요.
       if (!acts[date] && snap.line?.act && ACT_SCENES.has(snap.meta.scene)) {
         const keep = Object.fromEntries(Object.entries(acts).filter(([d]) => Date.parse(from) - Date.parse(`${d}T00:00:00+09:00`) < 14 * 864e5));
         keep[date] = { text: snap.line.act, eventId: snap.line.eventId ?? null, answer: null };
         await users.write(ctx.uid, 'acts', keep);
+        await count(() => metrics.bump('act_shown'));
         snap.acts.today = { ...keep[date] };
         if (weekEvents) snap.week = weekStory(weekEvents, keep, now);
       }
@@ -451,9 +458,23 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
       if (!['done', 'skip'].includes(body?.answer)) return [400, { error: '답은 했어요 또는 못 했어요예요.' }];
       const acts = (await users.read(ctx.uid, 'acts')) ?? {};
       if (!acts[body.date]) return [404, { error: '그날 권한 한 가지가 없어요.' }];
+      const before = acts[body.date].answer;
       acts[body.date] = { ...acts[body.date], answer: body.answer };
+      await count(async () => { if (!before) await metrics.bump('act_answer'); if (body.answer === 'done' && before !== 'done') await metrics.bump('act_done'); });
       await users.write(ctx.uid, 'acts', acts);
       return [200, { date: body.date, answer: body.answer }];
+    },
+    // 화면에서 세는 숫자(정해 둔 이름만, 내용 없이). '왜?' 펼침은 사람마다 하루 한 번.
+    'POST /api/metric': async (ctx, body) => {
+      const name = body?.name;
+      if (!CLIENT_METRICS.has(name)) return [400, { error: '모르는 이름이에요.' }];
+      await count(() => (name === 'why_open' ? metrics.once(ctx.uid, name) : metrics.bump(name)));
+      return [200, { ok: true }];
+    },
+    'GET /api/admin/metrics': async (ctx, body, res, url) => {
+      if (!admins.has(ctx.uid)) return [404, { error: '없는 주소예요.' }];
+      const days = Math.min(90, Math.max(1, Number(url.searchParams.get('days')) || 14));
+      return [200, await metrics.table(days)];
     },
     // 화면 설정(서버에 저장하는 것): 사주 말투. 알림 문구에도 쓰여서 기기가 아니라 계정에 둬요.
     'GET /api/prefs': async ctx => [200, { sajuVoice: (await users.read(ctx.uid, 'prefs'))?.sajuVoice ?? 'some' }],
@@ -522,6 +543,7 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
       await billing.forget(ctx.uid);
       await push.forget(ctx.uid);
       await exporter.remove(ctx.uid);
+      await count(() => metrics.forget(ctx.uid));
       const u = await users.remove(ctx.uid);
       if (u?.provider === 'kakao') await social.unlink('kakao', u.sub);
       res.setHeader('set-cookie', auth.clearCookie());
@@ -672,6 +694,15 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
       if (url.pathname === '/logout' && req.method === 'POST') {
         if (!auth) return redirect('/');
         return redirect('/login', { 'set-cookie': auth.clearCookie() });
+      }
+      // 운영자 사용 숫자 화면(개수만). 로그인 안 했으면 로그인으로, 운영자가 아니면 없는 주소처럼.
+      if (url.pathname === '/admin/metrics' && req.method === 'GET') {
+        const uid = auth ? await currentUser(req) : 'local';
+        if (!uid) return redirect('/login?next=/admin/metrics');
+        if (!admins.has(uid)) { res.writeHead(404, PAGE_HEADERS); return res.end(page('없는 주소', '<h1>없는 주소예요</h1>')); }
+        const days = Math.min(90, Math.max(1, Number(url.searchParams.get('days')) || 14));
+        res.writeHead(200, PAGE_HEADERS);
+        return res.end(metricsPage(await metrics.table(days), days));
       }
       if (url.pathname === '/mcp') return mcp(req, res);
       // 구독 캘린더(구글·애플·아웃룩이 로그인 없이 가져감). 주소의 토큰이 곧 열쇠라 기록에 주소를 남기지 않습니다.
@@ -834,7 +865,10 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
           if (ev[2] === 'notes' && req.method === 'POST') {
             try {
               const pick = {}; for (const k of ['memo', 'todos', 'after', 'afterSkip', 'remind']) if (k in body) pick[k] = body[k];
-              const e = ctx.schedule.setNotes(ev[1], { ...pick, scope: body.scope === 'following' ? 'following' : 'one' }); await ctx.persist(); return send(200, { event: e });
+              const had = !!ctx.schedule.get(ev[1])?.after;
+              const e = ctx.schedule.setNotes(ev[1], { ...pick, scope: body.scope === 'following' ? 'following' : 'one' }); await ctx.persist();
+              if (!had && e?.after) await count(() => metrics.bump('after_saved'));
+              return send(200, { event: e });
             } catch (err) { return send(400, { error: err instanceof TypeError ? err.message : '저장하지 못했어요.' }); }
           }
           if (ev[2] === 'memo' && req.method === 'POST') {

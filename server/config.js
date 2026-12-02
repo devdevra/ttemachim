@@ -13,6 +13,8 @@ export function configFromEnv(env = process.env, { defaultUrl, vercel = false } 
     publicUrl,
     dataFile: store.persistent ? undefined : (env.TTEMACHIM_DATA ?? join(dirname(fileURLToPath(import.meta.url)), '..', '.data', 'state.json')),
     ownerPassword: env.TTEMACHIM_OWNER_PASSWORD || undefined,
+    // 사용 숫자 화면을 볼 수 있는 계정 번호(쉼표로). 비밀번호 로그인 운영자는 늘 볼 수 있어요.
+    adminUids: (env.TTEMACHIM_ADMIN_UIDS ?? '').split(',').map(s => s.trim()).filter(Boolean),
     secret: env.TTEMACHIM_SECRET,
     mcpToken: env.TTEMACHIM_MCP_TOKEN || undefined,
     // 소셜 로그인. 구글: Google Cloud 콘솔 OAuth 클라이언트(웹 애플리케이션), 카카오: 카카오디벨로퍼스 REST API 키.
