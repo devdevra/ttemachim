@@ -3,7 +3,7 @@
 import { fourPillars, BRANCHES } from '../engine/pillars.js';
 import { tenGod, natalChart, ELEMENTS, ELEMENT_KO, STEM_ELEMENT, TEN_GODS } from '../engine/chart.js';
 import { THEMES, OUTFIT, TIE_HEX, branchRelation, supportElement, personalToday } from './today.js';
-import { compatCard, pillarOf } from './people.js';
+import { compatCard, pillarOf, bizTips, RELS } from './people.js';
 import { attitudeReason, relationReason, colorReason as colorWhy } from './reason.js';
 
 /** 저장된 프로필에서 계산용 입력값만 꺼냅니다(계산 결과는 저장하지 않음). */
@@ -105,6 +105,8 @@ export function kstParts(iso) {
   return { date: d.slice(0, 10), time: d.slice(11, 16) };
 }
 const dayNumber = date => Math.floor(Date.parse(`${date}T00:00:00Z`) / 864e5);
+/** 받침이 있으면 '과', 없으면 '와'(한글이 아니면 '와') */
+const gwa = w => { const c = String(w).charCodeAt(String(w).length - 1) - 0xAC00; return c >= 0 && c < 11172 && c % 28 ? '과' : '와'; };
 const groupOf = god => GROUPS[Math.floor(TEN_GODS.indexOf(god) / 2)];
 
 /**
@@ -121,7 +123,9 @@ export function meetingAdvice(birth, event, person = null) {
     ...meta, kindKo: KIND_KO[meta.kind], dressKo: DRESS_KO[meta.dress],
     outfit: { base: b.base, accent: null, line: `${DRESS_KO[meta.dress]} 자리예요. ${b.base}.` },
     attitude: null, prep: PREP[meta.kind], timing: null, mood: 'calm', reasons: null, why: null,
-    needsProfile: !birth, person: person ? { id: person.id, name: person.name, line: null } : null
+    needsProfile: !birth,
+    // 상대: 궁합(사주, 생일을 알 때만)과 상대 정보로 고른 팁(비즈니스)을 따로 담아요.
+    person: person ? { id: person.id, name: person.name, line: null, biz: bizTips(person, meta.kind), rel: person.rel ? RELS[person.rel] : null, hasBirth: person.pillar != null, fromThem: !!person.sealed } : null
   };
   if (!birth) return card;
 
@@ -151,7 +155,7 @@ export function meetingAdvice(birth, event, person = null) {
   card.attitude = lines[dayNumber(date) % lines.length];
   card.timing = rel ? TIMING[rel] : null;
   card.mood = rel === 'chung' || group === '관성' || god === '겁재' || god === '상관' ? 'caution' : group === '인성' ? 'thinking' : THEMES[god].mood;
-  if (person) {
+  if (person && person.pillar != null) {
     const pc = compatCard(birth, person);
     card.person.line = pc.lines.slice(0, 2).join(' ');
     if (branchRelation(p.day.branch, pillarOf(person.pillar).branch) === 'chung') {
@@ -179,7 +183,7 @@ export function dailyBriefing(birth, events, date, personFor = () => null) {
   const list = events.filter(e => e.busy !== false && kstParts(e.start).date === date).sort((a, b) => a.start.localeCompare(b.start));
   const personal = birth ? personalToday(birth, date) : null;
   if (!list.length) return { date, empty: true, personal, cards: [], outfit: null, alerts: [], free: [] };
-  const cards = list.map(e => meetingAdvice(birth, e, birth ? personFor(e) : null));
+  const cards = list.map(e => meetingAdvice(birth, e, personFor(e)));
   // 옷 한 벌: 격식이 가장 높은 자리(같으면 이른 자리) 기준
   const key = cards.reduce((best, c) => (DRESS_RANK[c.dress] > DRESS_RANK[best.dress] ? c : best), cards[0]);
   const outfit = { basedOn: { title: key.title, time: key.time, eventId: key.eventId }, ...key.outfit, dress: key.dress, dressKo: key.dressKo, line: `${key.time} ${key.title} 기준으로 골랐어요. ${key.outfit.line}` };
@@ -188,7 +192,7 @@ export function dailyBriefing(birth, events, date, personFor = () => null) {
   for (let i = 1; i < list.length; i++) {
     const prevEnd = Date.parse(list[i - 1].end ?? list[i - 1].start), next = Date.parse(list[i].start);
     const gap = (next - prevEnd) / 60000;
-    if (gap < 0) alerts.push({ type: 'overlap', text: `${cards[i - 1].time} ${list[i - 1].title}와 ${cards[i].time} ${list[i].title} 시간이 겹쳐요.` });
+    if (gap < 0) alerts.push({ type: 'overlap', text: `${cards[i - 1].time} ${list[i - 1].title}${gwa(list[i - 1].title)} ${cards[i].time} ${list[i].title} 시간이 겹쳐요.` });
     else if (gap < 15) alerts.push({ type: 'tight', text: `${cards[i - 1].title} 끝나고 ${cards[i].title}까지 ${Math.round(gap)}분이라 이동 시간이 빠듯해요.` });
   }
   for (const c of cards) if (c.why?.relation && c.timing === TIMING.chung) alerts.push({ type: 'chung', text: `${c.time} ${c.title}: ${TIMING.chung}` });

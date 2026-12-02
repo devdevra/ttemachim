@@ -2,7 +2,7 @@
 // 규칙 근거와 설명: 3단계 설계 문서(때마침 3단계 설계: 궁합 반영 스케줄).
 // 상대는 별칭과 일주 번호(0~59)만 저장합니다. 생년월일은 일주를 계산한 뒤 버립니다.
 import { fourPillars, STEMS, BRANCHES, STEMS_KO, BRANCHES_KO } from '../engine/pillars.js';
-import { natalChart, tenGod, ELEMENTS, ELEMENT_KO, STEM_ELEMENT, TEN_GODS } from '../engine/chart.js';
+import { natalChart, tenGod, elementCounts, ELEMENTS, ELEMENT_KO, STEM_ELEMENT, TEN_GODS } from '../engine/chart.js';
 import { branchRelation, supportElement, STEM_HAP, COMPAT, pairKey } from './today.js';
 import { GROUPS, KIND_KO } from './meeting.js';
 
@@ -16,6 +16,23 @@ export function dayPillarIndex(date) {
   const d = fourPillars({ date }).day;
   for (let i = 0; i < 60; i++) if (i % 10 === d.stem && i % 12 === d.branch) return i;
   throw new RangeError('일주를 계산할 수 없습니다.');
+}
+
+const sixty = p => { for (let i = 0; i < 60; i++) if (i % 10 === p.stem && i % 12 === p.branch) return i; throw new RangeError('기둥을 계산할 수 없습니다.'); };
+/**
+ * 상대가 직접 넣은 양력 생년월일(과 시각) -> 네 기둥 번호. 생년월일은 여기서 버리고 이 번호만 암호화해 둡니다.
+ * @returns {{ year:number, month:number, day:number, hour:number|null }}
+ */
+export function natalPillars(date, time = null) {
+  const p = fourPillars(time ? { date, time } : { date });
+  return { year: sixty(p.year), month: sixty(p.month), day: sixty(p.day), hour: p.hour ? sixty(p.hour) : null };
+}
+/** 기둥 번호 -> 오행 분포와 일간(supportElement에 그대로 넣을 수 있는 모양) */
+export function chartOfNatal(n) {
+  const at = i => (i == null ? null : pillarOf(i));
+  const elements = elementCounts({ year: at(n.year), month: at(n.month), day: at(n.day), hour: at(n.hour) });
+  const max = Math.max(...Object.values(elements));
+  return { elements, dayMaster: { stem: n.day % 10 }, strongest: ELEMENTS.filter(e => elements[e] === max), hourKnown: n.hour != null };
 }
 
 const groupOf = god => GROUPS[Math.floor(TEN_GODS.indexOf(god) / 2)];
@@ -33,7 +50,7 @@ export function compatCard(birth, person) {
   const lines = [
     `${hap ? '서로 끌리는 조합이에요. ' : ''}${COMPAT[rel]}`,
     br === 'hap' ? '만나면 이야기가 잘 맞물려요.' : br === 'chung' ? '관점이 달라 부딪히기 쉬워요. 결론은 글로 정리해 두세요.' : null,
-    otherEl === lack ? `내게 적은 ${ELEMENT_KO[lack]} 기운을 가진 사람이에요. 조언을 구해 보세요.` : null
+    ...(person.natal ? natalLines(chart, lack, person.natal) : [otherEl === lack ? `내게 적은 ${ELEMENT_KO[lack]} 기운을 가진 사람이에요. 조언을 구해 보세요.` : null])
   ].filter(Boolean);
   return {
     person: { id: person.id, name: person.name, pillar: other.ko, hanja: other.hanja, element: otherEl, elementKo: ELEMENT_KO[otherEl] },
@@ -46,6 +63,16 @@ export function compatCard(birth, person) {
     },
     note: NOTE
   };
+}
+
+/** 사업 궁합: 상대가 알려 준 사주 전체(오행 분포)로 서로 채워 주는 기운을 봐요. */
+function natalLines(myChart, myLack, natal) {
+  const other = chartOfNatal(natal);
+  const otherLack = supportElement(other);
+  return [
+    other.strongest.includes(myLack) ? `내게 적은 ${ELEMENT_KO[myLack]} 기운이 강한 사람이에요. 그 분야 판단은 의견을 구해 보세요.` : null,
+    myChart.strongest.includes(otherLack) && otherLack !== myLack ? `상대에게 적은 ${ELEMENT_KO[otherLack]} 기운을 내가 채워 줄 수 있어요. 그 부분은 내가 맡아 보세요.` : null
+  ];
 }
 
 // 자리와 맞는 내 십신 묶음
@@ -97,3 +124,88 @@ export function findTimes(birth, person, { kind, durationMinutes, from, days = 1
   for (const c of all) { if (days_.has(c.date)) continue; picked.push(c); days_.add(c.date); if (picked.length === limit) break; }
   return picked;
 }
+
+// ───── 상대 정보(내가 입력하는 것만): 사주가 아니라 비즈니스 근거로 고른 팁 ─────
+// 4단계 설계(때마침 4단계 설계: 생일 모르는 상대 조언). 성별·나이대는 받지 않아요.
+export const RELS = { client: '고객', investor: '투자자', partner: '파트너사', boss: '상사', colleague: '동료', candidate: '면접 후보' };
+export const ROLES = { exec: '대표·임원', lead: '팀장', staff: '실무' };
+export const STYLES = { conclusion: '결론부터', relation: '관계부터', numbers: '숫자·근거', ideas: '아이디어' };
+export const REL_TIPS = {
+  client: {
+    first: '고객이 지금 겪는 문제부터 물어보세요.',
+    negotiation: '고객이 얻는 이득을 먼저 말하고 조건은 뒤에 꺼내세요.',
+    presentation: '고객의 문제와 해결 순서로 짜고, 기능 설명은 줄이세요.',
+    internal: '고객 입장에서 걸릴 점 하나를 미리 정리해 가세요.',
+    meal: '일 이야기는 짧게, 고객의 근황을 더 들어 주세요.'
+  },
+  investor: {
+    first: '한 문장 소개와 지금의 핵심 숫자 세 개를 준비해 가세요.',
+    negotiation: '조건표의 숫자는 그 자리에서 다시 읽어 확인하세요.',
+    presentation: '첫 장에 숫자와 다음 단계 요청을 두세요.',
+    internal: '투자자가 물을 만한 질문 세 개에 답을 적어 가세요.',
+    meal: '근황과 다음 소식을 가볍게 전하고, 요청은 다음 만남으로 미뤄도 좋아요.'
+  },
+  partner: {
+    first: '서로 무엇을 주고받을 수 있는지 한 줄로 정리해 가세요.',
+    negotiation: '역할과 몫을 표로 나눠 보여 주세요.',
+    presentation: '함께했을 때 달라지는 점을 예시 하나로 보여 주세요.',
+    internal: '다음 연락 담당자와 날짜를 정하고 끝내세요.',
+    meal: '함께 아는 사람이나 업계 소식으로 말문을 열어 보세요.'
+  },
+  boss: {
+    first: '맡을 일과 기대하는 결과를 먼저 여쭤 보세요.',
+    negotiation: '원하는 것과 대안 하나를 함께 가져가세요.',
+    presentation: '결론과 필요한 결정을 첫 1분에 말하세요.',
+    internal: '진행 상황은 숫자로, 막힌 점은 도움이 필요한 부분으로 말하세요.',
+    meal: '일 이야기보다 상사의 관심사를 들어 보세요.'
+  },
+  colleague: {
+    first: '서로 맡은 일을 짧게 소개하고 겹치는 부분을 찾아보세요.',
+    negotiation: '마감과 일의 몫을 글로 남겨 두세요.',
+    presentation: '동료가 바로 쓸 수 있는 정리 한 장을 나눠 주세요.',
+    internal: '할 일과 담당자를 정리해 회의 뒤 바로 공유하세요.',
+    meal: '편하게 듣고, 도와줄 일이 있는지 물어보세요.'
+  },
+  candidate: {
+    first: '회사와 자리 소개를 먼저 짧게 하고 편하게 시작하세요.',
+    negotiation: '처우 조건은 숫자로 정리해 글로 다시 확인하세요.',
+    presentation: '과제 발표라면 평가 기준을 미리 알려 주세요.',
+    internal: '면접관끼리 볼 기준을 미리 맞춰 두세요.',
+    meal: '편한 자리라도 평가 이야기는 꺼내지 마세요.'
+  }
+};
+export const ROLE_TIPS = {
+  exec: '결정하는 분이에요. 결론과 요청을 먼저 말하세요.',
+  lead: '위에 보고할 분이에요. 전달하기 쉬운 정리 한 장을 남겨 주세요.',
+  staff: '실무를 맡은 분이에요. 일정과 할 일을 구체적으로 맞춰 보세요.'
+};
+export const STYLE_TIPS = {
+  conclusion: '결론부터 듣는 걸 좋아해요. 요점 세 줄로 시작하세요.',
+  relation: '관계를 먼저 쌓는 편이에요. 안부와 근황으로 시작하세요.',
+  numbers: '숫자와 근거를 중시해요. 주장마다 근거 자료를 한 장씩 붙여 가세요.',
+  ideas: '새 아이디어를 좋아해요. 가능성을 먼저 보여 주고 세부는 뒤로 미루세요.'
+};
+const clip = (v, n) => (typeof v === 'string' ? v.trim().replace(/\s+/g, ' ').slice(0, n) : '');
+
+/** 화면에서 받은 상대 정보 정리. 정해진 값만, 없으면 지움. 잘못된 값은 TypeError */
+export function cleanPersonInfo(body = {}) {
+  const out = {};
+  for (const [k, map] of [['rel', RELS], ['role', ROLES], ['style', STYLES]]) {
+    if (!(k in body)) continue;
+    const v = body[k];
+    if (v === null || v === '') out[k] = null;
+    else if (Object.hasOwn(map, v)) out[k] = v;
+    else throw new TypeError(`${k} 값이 올바르지 않아요.`);
+  }
+  if ('job' in body) out.job = clip(body.job, 20) || null;
+  if ('memo' in body) out.memo = clip(body.memo, 200) || null;
+  return out;
+}
+
+/** 상대 정보로 고른 팁(관계 x 자리, 직급, 성향). 사주 근거가 아니라서 화면에 따로 표시해요. */
+export function bizTips(person, kind) {
+  if (!person) return [];
+  return [person.rel && REL_TIPS[person.rel]?.[kind], person.role && ROLE_TIPS[person.role], person.style && STYLE_TIPS[person.style]].filter(Boolean);
+}
+/** 화면에 보여 줄 상대 정보 꼬리표 */
+export const infoTags = p => [p.rel && RELS[p.rel], p.role && ROLES[p.role], p.job, p.style && STYLES[p.style]].filter(Boolean);

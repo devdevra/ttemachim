@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" fill="none">
+  <title>때마침</title>
+  <rect width="40" height="40" rx="12" fill="#09695D"/>
+  <path d="M20 8.2a11.8 11.8 0 1 0 11.8 11.9" stroke="#F7FBF0" stroke-width="3.6" stroke-linecap="round"/>
+  <path d="M20 14v7l4.7 2.7" stroke="#F7FBF0" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M30.2 6.3c.7 3.3 1.9 4.7 5.1 5.3-3.2.6-4.4 2-5.1 5.2-.7-3.2-2-4.6-5.1-5.2 3.1-.6 4.4-2 5.1-5.3Z" fill="#BCE7AC"/>
+</svg>

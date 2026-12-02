@@ -152,6 +152,29 @@ export function createSchedule({ events = [], proposals = [], now = () => new Da
     },
     /** 메모만 남기기. 가져온 일정에도 됩니다(메모는 때마침 안에만 있음). */
     setMemo(id, memo) { return this.setNotes(id, { memo }); },
+    /** 미팅 안내 링크 정보(토큰 해시·암호화한 토큰·만료). null이면 지움. 사용자 화면에서만 */
+    setShare(id, share) {
+      const e = state.events.find(x => x.id === id);
+      if (!e) throw new RangeError('일정을 찾을 수 없습니다.');
+      if (share) e.share = { h: share.h, box: share.box, expiresAt: share.expiresAt }; else delete e.share;
+      return structuredClone(e);
+    },
+    /** 미팅 안내를 받은 사람의 반응(답변, 자기 캘린더에 저장, 사주 미팅 조언 참여)을 일정에 남겨요. */
+    setGuest(id, patch) {
+      const e = state.events.find(x => x.id === id);
+      if (!e) throw new RangeError('일정을 찾을 수 없습니다.');
+      const g = { ...(e.guest ?? {}) };
+      for (const k of ['to', 'answer', 'answeredAt', 'savedAt', 'savedVia', 'tasteAt']) if (patch[k] !== undefined) g[k] = typeof patch[k] === 'string' ? patch[k].slice(0, 300) : patch[k];
+      e.guest = g;
+      return structuredClone(e);
+    },
+    /** 일정에 만나는 사람 연결(미팅 안내에서 생일을 물을 때) */
+    linkPerson(id, person) {
+      const e = state.events.find(x => x.id === id);
+      if (!e) throw new RangeError('일정을 찾을 수 없습니다.');
+      e.personId = person.id; e.counterpart = person.name;
+      return structuredClone(e);
+    },
     /**
      * 개인 기록: 메모, 준비 체크리스트, 미팅 후 메모, 일정별 알림. 준 것만 바꿉니다. 가져온 일정에도 됩니다.
      * remind: null(설정 따름) | 0(없음) | 10 | 30 | 60 | 120. scope 'following'이면 같은 묶음의 뒤 회차 알림도 맞춥니다.
@@ -264,15 +287,22 @@ export function createSchedule({ events = [], proposals = [], now = () => new Da
     /** 자리 성격·격식 저장. 사용자가 화면에서 고른 값만 받습니다. null이면 추정으로 되돌림 */
     /** 지운 상대를 일정과 후보에서 풉니다. */
     unlinkPerson(personId) { for (const x of [...state.events, ...state.proposals]) if (x.personId === personId) delete x.personId; },
-    setMeta(id, { kind, dress, personId }, allowed) {
+    setMeta(id, { kind, dress, personId, pinned }, allowed) {
       const e = state.events.find(x => x.id === id);
       if (!e) throw new RangeError('일정을 찾을 수 없습니다.');
+      if (pinned !== undefined && pinned !== null && typeof pinned !== 'boolean') throw new TypeError('pinned 값이 올바르지 않습니다.');
       for (const [k, v, ok] of [['kind', kind, allowed.kinds], ['dress', dress, allowed.dresses], ['personId', personId, allowed.people ?? []]]) {
         if (v === undefined) continue;
         if (v === null) delete e[k];
         else if (ok.includes(v)) e[k] = v;
         else throw new TypeError(`${k} 값이 올바르지 않습니다.`);
       }
+      // 오늘의 자리 고정: 하루(한국 날짜)에 하나만. 고정하면 같은 날 다른 고정은 풉니다.
+      if (pinned === true) {
+        const day = x => new Date(Date.parse(x.start) + 9 * 3600e3).toISOString().slice(0, 10);
+        for (const x of state.events) if (x !== e && x.pinned && day(x) === day(e)) delete x.pinned;
+        e.pinned = true;
+      } else if (pinned === false || pinned === null) delete e.pinned;
       return structuredClone(e);
     }
   };

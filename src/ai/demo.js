@@ -75,11 +75,21 @@ export function createDemoProvider({ slots = ['10:00', '14:00', '16:00'] } = {})
         return out('후보를 올리지 못했어요. 다시 한 번 말씀해 주세요.');
       }
 
-      if (/브리핑|오늘\s*(어때|일정|운세|흐름)/.test(text) && today) {
-        if (!calls.length) return out('', [call('get_day_pillars', { date: today }), call('list_events', { from: `${today}T00:00:00+09:00`, to: `${today}T23:59:00+09:00` })]);
-        const p = results.find((r, i) => calls[i]?.name === 'get_day_pillars')?.output;
+      if (/(이번|다음)\s*주.*일정|일정\s*정리/.test(text) && today) {
+        // 이번 주(월~일) 또는 다음 주. 목록은 답 아래 카드로 보이니 글에는 요약만.
+        const t = Date.parse(`${today}T00:00:00+09:00`), dow = new Date(`${today}T00:00:00Z`).getUTCDay();
+        const mon = t - ((dow + 6) % 7) * 864e5 + (/다음\s*주/.test(text) ? 7 * 864e5 : 0);
+        if (!calls.length) return out('', [call('list_events', { from: new Date(mon).toISOString(), to: new Date(mon + 7 * 864e5).toISOString() })]);
         const ev = results.find((r, i) => calls[i]?.name === 'list_events')?.output.events ?? [];
-        return out(`오늘 일진은 ${p?.day ?? '-'}이에요. 오늘 일정은 ${ev.length ? `${ev.length}개 있어요: ${ev.map(e => e.title).join(', ')}` : '없어요'}.`);
+        return out(ev.length ? `이번 주 일정은 **${ev.length}건**이에요. 날짜별로 아래에 정리했어요.` : '이 주에는 등록된 일정이 없어요. 미팅을 잡아 볼까요?');
+      }
+
+      if (/브리핑|오늘\s*(어때|일정|운세|흐름)/.test(text) && today) {
+        if (!calls.length) return out('', [call('get_day_pillars', { date: today }), call('get_daily_briefing', { date: today })]);
+        const p = results.find((r, i) => calls[i]?.name === 'get_day_pillars')?.output;
+        const b = results.find((r, i) => calls[i]?.name === 'get_daily_briefing')?.output;
+        const n = b?.cards?.length ?? 0;
+        return out(`${n ? `오늘 일정 ${n}개에 맞춘 브리핑을 아래에 정리했어요.` : '오늘은 등록된 일정이 없어요.'} 참고로 오늘 일진은 **${p?.day ?? '-'}**이에요.`);
       }
 
       return out('체험 모드에서는 "다음 주에 김 대표님이랑 미팅 잡아 줘"나 "오늘 브리핑"처럼 말해 볼 수 있어요. 설정에서 내 AI를 연결하면 자유롭게 대화할 수 있습니다.');

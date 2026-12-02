@@ -6,7 +6,19 @@
       "destination": "/api/index"
     },
     {
+      "source": "/s/:token",
+      "destination": "/api/index"
+    },
+    {
+      "source": "/s/:token/:sub",
+      "destination": "/api/index"
+    },
+    {
       "source": "/mcp",
+      "destination": "/api/index"
+    },
+    {
+      "source": "/admin/:path*",
       "destination": "/api/index"
     },
     {
@@ -58,7 +70,7 @@
       "headers": [
         {
           "key": "content-security-policy",
-          "value": "default-src 'self'; script-src 'self' https://js.tosspayments.com; connect-src 'self' https://*.tosspayments.com; frame-src https://*.tosspayments.com; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; manifest-src 'self'; worker-src 'self'; frame-ancestors 'none'"
+          "value": "default-src 'self'; script-src 'self' https://js.tosspayments.com; connect-src 'self' blob: https://*.tosspayments.com; frame-src https://*.tosspayments.com; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; manifest-src 'self'; worker-src 'self'; frame-ancestors 'none'"
         }
       ]
     },
@@ -72,6 +84,15 @@
         {
           "key": "service-worker-allowed",
           "value": "/"
+        }
+      ]
+    },
+    {
+      "source": "/assets/tarot/(.*)",
+      "headers": [
+        {
+          "key": "cache-control",
+          "value": "public, max-age=604800, stale-while-revalidate=86400"
         }
       ]
     }
