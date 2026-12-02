@@ -161,20 +161,19 @@
       <p class="small muted" id="cal-hol-note" hidden>임시공휴일과 선거일은 빠질 수 있어요.</p>
     </section>
 
-    <dialog class="sheet" id="meeting" aria-labelledby="mt-title">
-      <div class="sheet-head">
-        <img id="mt-img" src="/assets/machimi.webp" alt="" width="72" height="72">
-        <div><p class="eyebrow" id="mt-when"></p><h2 id="mt-title"></h2></div>
-        <button type="button" class="icon-btn" id="mt-close" aria-label="닫기">✕</button>
+    <dialog class="sheet page" id="meeting" aria-labelledby="mt-title">
+      <div class="pg-bar"><button type="button" class="pg-back" id="mt-close" aria-label="뒤로 가기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg><span id="mt-back-label">일정</span></button><button type="button" class="pg-act" id="mt-edit-btn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4"/></svg>수정</button></div>
+      <div class="mt-head"><p class="mt-kind-chip" id="mt-when"></p><h2 id="mt-title"></h2></div>
+      <div class="mt-hero" id="mt-hero"></div>
+      <div class="pg-tabs" role="tablist" aria-label="미팅 상세">
+        <button type="button" role="tab" id="mt-tab-prep" data-tab="prep" aria-selected="true" aria-controls="mt-pane-prep">미팅 준비</button>
+        <button type="button" role="tab" id="mt-tab-info" data-tab="info" aria-selected="false" aria-controls="mt-pane-info">일정 정보</button>
+        <button type="button" role="tab" id="mt-tab-share" data-tab="share" aria-selected="false" aria-controls="mt-pane-share">공유</button>
+        <span class="pg-tab-ind" aria-hidden="true"></span>
       </div>
-      <dl class="mt-info" id="mt-info" hidden></dl>
-      <p class="small muted">자리 성격</p>
-      <div class="pick" role="radiogroup" aria-label="자리 성격" id="mt-kind"></div>
-      <p class="small muted">격식</p>
-      <div class="pick" role="radiogroup" aria-label="격식" id="mt-dress"></div>
-      <button type="button" class="pin-btn" id="mt-pin" aria-pressed="false" hidden></button>
-      <div class="person-pick" id="mt-person-box" hidden><label for="mt-person" class="small muted">만나는 사람</label><select id="mt-person"></select></div>
-      <div class="advice">
+      <div class="mt-pane" id="mt-pane-prep" role="tabpanel" aria-labelledby="mt-tab-prep">
+      <div class="advice mt-note">
+        <div class="adv-head"><img id="mt-img" src="/assets/machimi.webp" alt="" width="44" height="44"><h3>마침이의 준비 노트</h3></div>
         <div class="adv-row"><span class="adv-label">입을 옷</span><div class="adv-body"><span class="swatch sm" id="mt-swatch" aria-hidden="true"></span><div><p id="mt-outfit"></p><p class="reason" id="mt-outfit-why" hidden></p></div></div></div>
         <div class="adv-row" id="mt-att-row"><span class="adv-label">대화</span><div class="adv-body"><p id="mt-attitude"></p><p class="reason" id="mt-attitude-why" hidden></p></div></div>
         <div class="adv-row" id="mt-person-row" hidden><span class="adv-label">상대</span><p class="adv-body" id="mt-person-line"></p></div>
@@ -208,31 +207,21 @@
         </form>
         <p class="status" id="mt-todo-status" role="status"></p>
       </section>
-      <section class="mt-box" id="mt-share-box" hidden>
-        <div class="mt-box-head"><h3>상대에게 미팅 안내 보내기</h3></div>
-        <p class="small muted">카카오톡 등으로 보낼 한 장을 만들어요. 상대는 일정을 확인하고, 질문에 답하면서 자기 캘린더에 저장할 수 있어요.</p>
-        <div id="mt-share-state"></div>
-        <form class="form" id="mt-share-form" novalidate>
-          <div class="row sh-names">
-            <div class="field"><label for="sh-to">받는 분</label><input id="sh-to" maxlength="20" autocomplete="off" placeholder="예: 박 대표님"></div>
-            <div class="field"><label for="sh-from">보내는 사람</label><input id="sh-from" maxlength="20" autocomplete="off" placeholder="예: 신제이크"></div>
-          </div>
-          <div class="field"><label for="sh-info">알려 줄 정보 <span class="muted">(선택)</span></label><textarea id="sh-info" rows="2" maxlength="300" placeholder="예: 1층 로비에서 만나요. 주차는 지하 2층이에요."></textarea></div>
-          <div class="field"><label for="sh-q">물어볼 것 <span class="muted">(선택)</span></label><input id="sh-q" maxlength="100" autocomplete="off" placeholder="예: 미팅에서 꼭 다루고 싶은 주제가 있을까요?"></div>
-          <label class="check"><input type="checkbox" id="sh-title"> 일정 제목도 보여 주기</label>
-          <label class="check"><input type="checkbox" id="sh-birth" checked> '사주로 미팅 조언 듣기' 코너 넣기</label>
-          <p class="small sh-birth-note" id="sh-birth-note">상대가 링크에서 생년월일과 태어난 시각을 넣으면 이날 미팅 조언을 볼 수 있어요. 그 사람은 내 사람 목록에 미팅 상대로 저장돼요. <b>생년월일은 나에게도 보이지 않고</b>, 계산값만 암호화해 두 사람의 사업 궁합에만 써요.</p>
-          <button type="submit" class="btn primary">문구 만들기</button>
-          <p class="status" id="sh-status" role="status"></p>
-        </form>
-        <div class="sh-ready" id="sh-ready" hidden>
-          <label for="sh-text" class="small muted">보낼 문구 (고쳐도 돼요)</label>
-          <textarea id="sh-text" rows="8"></textarea>
-          <div class="row"><button type="button" class="btn primary" id="sh-send">카카오톡 등으로 보내기</button><button type="button" class="btn" id="sh-copy">복사</button></div>
-        </div>
-      </section>
       <div class="note" id="mt-cta" hidden>생년월일을 넣으면 내 사주에 맞는 색과 대화 팁이 나와요. <button type="button" class="link-btn" data-go="saju">생일 넣기</button></div>
       <div class="mt-tarot"><button type="button" class="btn sm" id="mt-tarot-btn">미팅 전 타로 세 장 보기</button><div class="tarot-three" id="mt-tarot" hidden></div></div>
+      <details class="why" id="mt-why-box"><summary>왜 이렇게 나왔나요?</summary><ul class="why-list" id="mt-why"></ul><p class="muted small">명리 규칙으로 계산한 참고 정보예요. 색이 결과를 바꾸지는 않아요.</p></details>
+      </div>
+      <div class="mt-pane" id="mt-pane-info" role="tabpanel" aria-labelledby="mt-tab-info" hidden>
+        <h3 class="pane-h">일정 정보</h3>
+        <dl class="mt-facts" id="mt-facts"></dl>
+      <dl class="mt-info" id="mt-info" hidden></dl>
+      <div class="person-pick" id="mt-person-box" hidden><label for="mt-person" class="small muted">만나는 사람</label><select id="mt-person"></select></div>
+      <button type="button" class="pin-btn" id="mt-pin" aria-pressed="false" hidden></button>
+        <h3 class="pane-h">자리 설정</h3>
+      <p class="small muted">자리 성격</p>
+      <div class="pick" role="radiogroup" aria-label="자리 성격" id="mt-kind"></div>
+      <p class="small muted">격식</p>
+      <div class="pick" role="radiogroup" aria-label="격식" id="mt-dress"></div>
       <details class="why mt-edit" id="mt-edit"><summary id="mt-edit-sum">일정 바꾸기</summary>
         <p class="small muted" id="mt-edit-locked" hidden></p>
         <form class="form" id="mt-memo-form" novalidate hidden>
@@ -259,9 +248,34 @@
           <p class="status" id="mt-edit-status" role="status"></p>
         </form>
       </details>
-      <details class="why" id="mt-why-box"><summary>왜 이렇게 나왔나요?</summary><ul class="why-list" id="mt-why"></ul><p class="muted small">명리 규칙으로 계산한 참고 정보예요. 색이 결과를 바꾸지는 않아요.</p></details>
+      </div>
+      <div class="mt-pane" id="mt-pane-share" role="tabpanel" aria-labelledby="mt-tab-share" hidden>
+      <section class="mt-box" id="mt-share-box" hidden>
+        <div class="mt-box-head"><h3>상대에게 미팅 안내 보내기</h3></div>
+        <p class="small muted">카카오톡 등으로 보낼 한 장을 만들어요. 상대는 일정을 확인하고, 질문에 답하면서 자기 캘린더에 저장할 수 있어요.</p>
+        <div id="mt-share-state"></div>
+        <form class="form" id="mt-share-form" novalidate>
+          <div class="row sh-names">
+            <div class="field"><label for="sh-to">받는 분</label><input id="sh-to" maxlength="20" autocomplete="off" placeholder="예: 박 대표님"></div>
+            <div class="field"><label for="sh-from">보내는 사람</label><input id="sh-from" maxlength="20" autocomplete="off" placeholder="예: 신제이크"></div>
+          </div>
+          <div class="field"><label for="sh-info">알려 줄 정보 <span class="muted">(선택)</span></label><textarea id="sh-info" rows="2" maxlength="300" placeholder="예: 1층 로비에서 만나요. 주차는 지하 2층이에요."></textarea></div>
+          <div class="field"><label for="sh-q">물어볼 것 <span class="muted">(선택)</span></label><input id="sh-q" maxlength="100" autocomplete="off" placeholder="예: 미팅에서 꼭 다루고 싶은 주제가 있을까요?"></div>
+          <label class="check"><input type="checkbox" id="sh-title"> 일정 제목도 보여 주기</label>
+          <label class="check"><input type="checkbox" id="sh-birth" checked> '사주로 미팅 조언 듣기' 코너 넣기</label>
+          <p class="small sh-birth-note" id="sh-birth-note">상대가 링크에서 생년월일과 태어난 시각을 넣으면 이날 미팅 조언을 볼 수 있어요. 그 사람은 내 사람 목록에 미팅 상대로 저장돼요. <b>생년월일은 나에게도 보이지 않고</b>, 계산값만 암호화해 두 사람의 사업 궁합에만 써요.</p>
+          <button type="submit" class="btn primary">문구 만들기</button>
+          <p class="status" id="sh-status" role="status"></p>
+        </form>
+        <div class="sh-ready" id="sh-ready" hidden>
+          <label for="sh-text" class="small muted">보낼 문구 (고쳐도 돼요)</label>
+          <textarea id="sh-text" rows="8"></textarea>
+          <div class="row"><button type="button" class="btn primary" id="sh-send">카카오톡 등으로 보내기</button><button type="button" class="btn" id="sh-copy">복사</button></div>
+        </div>
+      </section>
+        <p class="small muted" id="mt-share-none" hidden>이 일정은 안내장을 만들 수 없어요.</p>
+      </div>
     </dialog>
-
     <dialog class="sheet" id="new-event" aria-labelledby="ne-title">
       <div class="sheet-head"><h2 id="ne-title">새 일정</h2><button type="button" class="icon-btn" id="ne-close" aria-label="닫기">✕</button></div>
       <form class="form" id="ne-form" novalidate>

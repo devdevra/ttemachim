@@ -108,7 +108,7 @@ function startNav(view) {
 window.addEventListener('popstate', e => {
   const h = location.hash.slice(1);
   const st = e.state || { view: VIEWS.includes(h) ? h : 'today' }; // 주소에 #chat 같은 걸 직접 넣었을 때도
-  if (!st.sheet) for (const q of SHEETS) { const d = $(q); if (d.open) { d.classList.remove('closing'); d.close(); } }
+  if (!st.sheet) for (const q of SHEETS) { const d = $(q); if (d.open) { if (d.classList.contains('page')) closeSheet(d); else { d.classList.remove('closing'); d.close(); } } }
   show(st.view || 'today');
   if (pendingGo) { const v = pendingGo; pendingGo = null; go(v); }
 });
@@ -1512,6 +1512,7 @@ async function openMeeting(id) {
   if (!state.events.some(x => x.id === id)) { try { keepEv((await api(`/api/events/${encodeURIComponent(id)}/detail`)).event); } catch (err) { alertBubble(err.message === '일정을 찾을 수 없어요.' ? '지워진 일정이에요.' : err.message); return; } }
   fillEdit(id); fillNotes(id); fillShare(id);
   $('#mt-tarot').hidden = true; $('#mt-tarot-btn').hidden = false;
+  mtTab('prep', true); $('#mt-back-label').textContent = { cal: '일정', people: '사람', chat: '마침이', saju: '운세' }[current] ?? '오늘';
   try { fillMeeting(await api(`/api/events/${encodeURIComponent(id)}/advice`)); $('#meeting').showModal(); history.pushState({ view: current, sheet: true }, '', location.href); }
   catch (err) { alertBubble(err.message); }
 }
@@ -1523,7 +1524,8 @@ function pickRow(box, map, current, key) {
 }
 function fillMeeting(c) {
   $('#mt-title').textContent = c.title;
-  $('#mt-when').textContent = when(c.start);
+  $('#mt-when').textContent = KIND_KO[c.kind] ?? '미팅';
+  fillHero(c);
   $('#mt-img').src = c.outfit.accent ? `/assets/moods/machimi-${c.mood}-${c.outfit.accent.element}.webp` : '/assets/machimi.webp';
   pickRow($('#mt-kind'), KIND_KO, c.kind, 'kind');
   pickRow($('#mt-dress'), DRESS_KO, c.dress, 'dress');
@@ -2073,11 +2075,14 @@ const flickV = (pts, now) => { const r = pts.filter(p => now - p.t <= 100); if (
 for (const q of SHEETS) {
   const d = $(q); let g = null;
   const reset = () => { d.style.transition = ''; d.style.transform = ''; };
+  const page = d.classList.contains('page');
   d.addEventListener('touchstart', e => {
     if (!d.open || d.classList.contains('closing') || e.touches.length !== 1) { g = null; return; }
+    // 페이지는 화면 왼쪽 끝에서 오른쪽으로 밀어 뒤로 가요(휴대폰 뒤로 가기 몸짓과 같게).
+    if (page && e.touches[0].clientX > 28) { g = null; return; }
     if (e.target.closest('input, textarea, select, [contenteditable], .no-drag')) { g = null; return; }
     const t = e.touches[0];
-    g = { y: t.clientY, x: t.clientX, top: d.scrollTop <= 0, on: false, dy: 0, pts: [{ v: t.clientY, t: performance.now() }] };
+    g = { y: t.clientY, x: t.clientX, top: d.scrollTop <= 0, on: false, dy: 0, pts: [{ v: page ? t.clientX : t.clientY, t: performance.now() }] };
   }, { passive: true });
   d.addEventListener('touchmove', e => {
     if (!g) return;
@@ -2085,19 +2090,19 @@ for (const q of SHEETS) {
     if (!g.on) {
       if (Math.abs(dy) < 6 && Math.abs(dx) < 6) return;
       // 맨 위에서 아래로 끄는 세로 움직임일 때만 시트를 잡아요. 나머지는 원래대로 스크롤.
-      if (!g.top || dy <= 0 || Math.abs(dx) > Math.abs(dy)) { g = null; return; }
-      g.on = true; g.y = t.clientY; d.style.transition = 'none';
+      if (page ? (dx <= 0 || Math.abs(dy) > Math.abs(dx)) : (!g.top || dy <= 0 || Math.abs(dx) > Math.abs(dy))) { g = null; return; }
+      g.on = true; g.y = t.clientY; g.x = t.clientX; d.style.transition = 'none';
     }
     e.preventDefault();
-    const y = t.clientY - g.y;
+    const y = page ? t.clientX - g.x : t.clientY - g.y;
     g.dy = y > 0 ? y : y * 0.15;
-    g.pts.push({ v: t.clientY, t: performance.now() }); if (g.pts.length > 12) g.pts.shift();
-    d.style.transform = `translateY(${g.dy}px)`;
+    g.pts.push({ v: page ? t.clientX : t.clientY, t: performance.now() }); if (g.pts.length > 12) g.pts.shift();
+    d.style.transform = page ? `translateX(${g.dy}px)` : `translateY(${g.dy}px)`;
   }, { passive: false });
   const end = () => {
     if (!g?.on) { g = null; return; }
     const dy = g.dy, v = flickV(g.pts, performance.now()); g = null;
-    if (dy > d.offsetHeight / 4 || (v > 0.11 && dy > 12)) { d.style.transition = ''; closeSheet(d); setTimeout(reset, 260); return; }
+    if (dy > (page ? d.offsetWidth / 3 : d.offsetHeight / 4) || (v > 0.11 && dy > 12)) { d.style.transition = ''; closeSheet(d); setTimeout(reset, 260); return; }
     d.style.transition = 'transform 300ms cubic-bezier(.32, .72, 0, 1)'; d.style.transform = '';
     setTimeout(() => { d.style.transition = ''; }, 320);
   };
@@ -2154,7 +2159,7 @@ function closeSwipe(li, now) {
   document.addEventListener('pointerdown', e => { if (swOpen && !swOpen.contains(e.target)) closeSwipe(swOpen); }, true);
 }
 function swipeActs(e) {
-  const move = el('button', { type: 'button', class: 'sw-move', tabindex: '-1', onclick: async () => { closeSwipe(swOpen, true); await openMeeting(e.id); const ed = $('#mt-edit'); if (ed) { ed.open = true; ed.scrollIntoView({ block: 'start' }); } } }, '옮기기');
+  const move = el('button', { type: 'button', class: 'sw-move', tabindex: '-1', onclick: async () => { closeSwipe(swOpen, true); await openMeeting(e.id); $('#mt-edit-btn').click(); } }, '옮기기');
   const del = el('button', { type: 'button', class: 'sw-del', tabindex: '-1', onclick: async () => {
     const li = del.closest('li');
     try {
@@ -2166,3 +2171,47 @@ function swipeActs(e) {
   } }, '지우기');
   return el('span', { class: 'sw-acts', 'aria-hidden': 'true' }, move, del);
 }
+
+
+// 미팅 상세 페이지: 위에 날짜·시간·장소·상대를 한 장으로, 아래는 준비·정보·공유 세 칸.
+function fillHero(c) {
+  const e = state.events.find(x => x.id === openId) ?? c;
+  const st = e.start ?? c.start, en = e.end;
+  const d = new Date(Date.parse(st) + 9 * 3600e3);
+  const meta = [e.location && [svg('M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z', 'pin'), e.location], (e.counterpart || c.person?.name) && [svg('M16 19v-1a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v1M10 10a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM20 19v-1a4 4 0 0 0-3-3.9M15 3.1a3.5 3.5 0 0 1 0 6.8', 'pin'), e.counterpart || c.person?.name]].filter(Boolean);
+  $('#mt-hero').replaceChildren(
+    el('div', { class: 'mh-top' },
+      el('span', { class: 'mh-date', 'aria-hidden': 'true' }, el('small', {}, `${d.getUTCMonth() + 1}월`), el('b', {}, String(d.getUTCDate()).padStart(2, '0'))),
+      el('span', { class: 'mh-when' }, el('small', {}, e.allDay ? `${WD[d.getUTCDay()]}요일` : `${WD[d.getUTCDay()]}요일`), el('b', {}, e.allDay ? '하루 종일' : `${timeOf(st)}${en ? ` – ${timeOf(en)}` : ''}`)),
+      el('span', { class: 'sr' }, when(st))),
+    ...(meta.length ? [el('div', { class: 'mh-meta' }, ...meta.map(([ic, t]) => el('span', {}, ic, el('span', {}, t))))] : []));
+  const ic = d => svg(d, 'fi');
+  const facts = [
+    ['M4 7h16M4 7v12h16V7M4 7V5h16v2M8 3v4M16 3v4', '날짜', `${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일 ${WD[d.getUTCDay()]}요일`],
+    ['M12 7v5l3 2M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z', '시간', e.allDay ? '하루 종일' : `${timeOf(st)}${en ? ` – ${timeOf(en)}` : ''}`],
+    ['M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z', '장소', e.location || '정하지 않음'],
+    ...(e.counterpart ? [['M16 19v-1a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v1M10 10a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z', '상대', e.counterpart]] : [])
+  ];
+  $('#mt-facts').replaceChildren(...facts.flatMap(([p, k, v]) => [el('dt', {}, ic(p), k), el('dd', {}, v)]));
+}
+function mtTab(name, quiet) {
+  const tabs = [...document.querySelectorAll('#meeting .pg-tabs [role=tab]')];
+  for (const t of tabs) t.setAttribute('aria-selected', String(t.dataset.tab === name));
+  for (const k of ['prep', 'info', 'share']) {
+    const pane = $(`#mt-pane-${k}`), on = k === name;
+    if (pane.hidden === !on) continue;
+    pane.hidden = !on;
+    if (on && !quiet && pane.animate && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) pane.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 140, easing: 'cubic-bezier(.23, 1, .32, 1)' });
+  }
+  const on = tabs.find(t => t.dataset.tab === name), ind = $('#meeting .pg-tab-ind');
+  if (on && ind) requestAnimationFrame(() => { ind.style.width = `${on.offsetWidth}px`; ind.style.transform = `translateX(${on.offsetLeft}px)`; ind.classList.toggle('still', !!quiet); });
+}
+for (const t of document.querySelectorAll('#meeting .pg-tabs [role=tab]')) t.addEventListener('click', () => mtTab(t.dataset.tab));
+$('#meeting .pg-tabs').addEventListener('keydown', e => {
+  if (!['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+  const tabs = [...e.currentTarget.querySelectorAll('[role=tab]:not([hidden])')], i = tabs.findIndex(t => t.getAttribute('aria-selected') === 'true');
+  const n = tabs[(i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length]; n.focus(); mtTab(n.dataset.tab);
+});
+$('#mt-edit-btn').addEventListener('click', () => { mtTab('info'); const ed = $('#mt-edit'); if (!ed.hidden) { ed.open = true; requestAnimationFrame(() => ed.scrollIntoView({ block: 'start', behavior: 'smooth' })); } });
+// 공유할 수 없는 일정이면 '공유' 칸은 빈 안내만
+new MutationObserver(() => { $('#mt-share-none').hidden = !$('#mt-share-box').hidden; }).observe($('#mt-share-box'), { attributes: true, attributeFilter: ['hidden'] });

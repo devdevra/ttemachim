@@ -1091,3 +1091,60 @@ button, .chip, .tab, .tabs a, .wkstrip .wd, .seg-opt, [role="button"] { -webkit-
 @keyframes ok-pop { from { transform: scale(.5); opacity: 0 } }
 .card.done { animation: done-glow 600ms var(--e-out) }
 @keyframes done-glow { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--ok) 35%, transparent) } 100% { box-shadow: 0 0 0 10px transparent } }
+
+/* 미팅 상세: 시트 대신 화면 전체 페이지. 오른쪽에서 들어오고, 왼쪽 끝에서 밀거나 '‹ 일정'으로 돌아가요 */
+.sheet.page { width: 100%; max-width: 560px; height: 100dvh; max-height: 100dvh; margin: 0 auto; border-radius: 0; padding: calc(6px + env(safe-area-inset-top, 0px)) 20px calc(28px + var(--safe-b)); gap: 16px; background: var(--bg) }
+.sheet.page:before { display: none }
+.sheet.page[open] { animation: page-in 340ms var(--e-drawer) }
+.sheet.page.closing { animation: page-out 220ms var(--e-out) forwards }
+.sheet.page::backdrop { background: rgba(12, 14, 22, .25) }
+@keyframes page-in { from { transform: translateX(100%) } }
+@keyframes page-out { to { transform: translateX(100%) } }
+.pg-bar { display: flex; align-items: center; justify-content: space-between; min-height: 48px; margin: 0 -8px }
+.pg-back, .pg-act { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; padding: 0 8px; border: 0; background: none; color: var(--fg); font: 600 15px/1 var(--body); cursor: pointer; border-radius: 12px; transition: transform var(--t-press) var(--e-out) }
+.pg-back svg, .pg-act svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round }
+.pg-act svg { width: 17px; height: 17px }
+.pg-back:active, .pg-act:active { transform: scale(.97) }
+.mt-head { display: flex; flex-direction: column; gap: 8px; margin-top: -4px }
+.mt-kind-chip { align-self: flex-start; margin: 0; padding: 4px 10px; border-radius: 8px; background: var(--tab-on); color: var(--accent); font-size: 12.5px; font-weight: 700 }
+.mt-kind-chip::before { content: ""; display: inline-block; width: 5px; height: 5px; border-radius: 50%; background: currentColor; margin-right: 6px; vertical-align: 2px }
+.sheet.page h2#mt-title { font: 800 26px/1.25 var(--display); letter-spacing: -.02em; word-break: keep-all; overflow-wrap: anywhere }
+.mt-hero { background: var(--next-bg); color: var(--on-next); border-radius: 24px; padding: 18px 18px 16px; display: flex; flex-direction: column; gap: 14px; box-shadow: 0 10px 24px color-mix(in srgb, var(--next-bg) 25%, transparent) }
+.mh-top { display: flex; align-items: center; gap: 14px }
+.mh-date { flex: none; width: 60px; height: 64px; border-radius: 14px; background: var(--sage); color: var(--next-bg); display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1 }
+.mh-date small { font-size: 12px; font-weight: 700 }
+.mh-date b { font: 800 28px/1.05 var(--display); font-variant-numeric: tabular-nums }
+.mh-when { display: flex; flex-direction: column; gap: 4px; min-width: 0 }
+.mh-when small { font-size: 13px; opacity: .85 }
+.mh-when b { font: 800 22px/1.2 var(--display); font-variant-numeric: tabular-nums; letter-spacing: -.01em }
+.mh-meta { display: flex; flex-wrap: wrap; gap: 6px 16px; padding-top: 12px; border-top: 1px solid color-mix(in srgb, var(--on-next) 22%, transparent); font-size: 13.5px }
+.mh-meta > span { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100% }
+.mh-meta > span > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.mh-meta .pin { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round }
+.pg-tabs { position: relative; display: grid; grid-template-columns: repeat(3, 1fr); border-bottom: 1px solid var(--line); margin-top: 2px }
+.pg-tabs [role=tab] { min-height: 46px; border: 0; background: none; color: var(--muted); font: 600 15px/1 var(--body); cursor: pointer }
+.pg-tabs [role=tab][aria-selected="true"] { color: var(--accent); font-weight: 800 }
+.pg-tab-ind { position: absolute; left: 0; bottom: -1px; height: 2.5px; width: 0; border-radius: 2px; background: var(--accent); transition: transform 240ms var(--e-out), width 240ms var(--e-out) }
+.pg-tab-ind.still { transition: none }
+.mt-pane { display: flex; flex-direction: column; gap: 14px }
+.mt-pane[hidden] { display: none }
+.pane-h { margin: 4px 0 -4px; font: 700 17px/1.3 var(--display) }
+.mt-note { background: var(--surface); border: 1px solid var(--line-soft); padding: 4px 16px 2px }
+.adv-head { display: flex; align-items: center; gap: 8px; padding: 12px 0 4px }
+.adv-head img { width: 40px; height: 40px; object-fit: contain }
+.adv-head h3 { margin: 0; font: 700 17px/1.3 var(--display) }
+.mt-note .adv-row:last-child { border-bottom: 0 }
+@media (prefers-reduced-motion: reduce) {
+  .sheet.page[open] { animation: fade-in 150ms var(--e-out) }
+  .sheet.page.closing { animation: fade-out 140ms var(--e-out) forwards }
+  .pg-tab-ind { transition: none }
+}
+.mh-date { background: #E3EDCD; color: #09695D }
+.mt-facts { display: grid; grid-template-columns: 96px 1fr; margin: 0 }
+.mt-facts dt, .mt-facts dd { margin: 0; padding: 13px 0; border-bottom: 1px solid var(--line-soft); font-size: 15px }
+.mt-facts dt { display: flex; align-items: center; gap: 8px; color: var(--muted) }
+.mt-facts dd { font-weight: 600; min-width: 0; overflow-wrap: anywhere }
+.mt-facts .fi { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round }
+#mt-pane-info .person-pick { display: grid; grid-template-columns: 96px 1fr; align-items: center; gap: 0 }
+#mt-pane-info .person-pick[hidden] { display: none }
+#mt-pane-info .person-pick label { font-size: 15px; color: var(--muted) }
