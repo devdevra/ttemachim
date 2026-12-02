@@ -86,7 +86,7 @@
         </div>
       </details>
       <div class="block today-list">
-        <div class="block-head"><h2>오늘 일정 <span class="count" id="today-count"></span></h2><button type="button" class="link-btn small more" data-go="cal">전체 일정 <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button></div>
+        <div class="block-head"><h2><span id="tl-label">오늘 일정</span> <span class="count" id="today-count"></span></h2><button type="button" class="chip sm tl-back" id="tl-back" hidden>오늘로</button><button type="button" class="link-btn small more" data-go="cal">전체 일정 <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button></div>
         <ul class="events tl" id="events"></ul>
         <p class="small muted day-notes" id="day-notes" hidden></p>
       </div>
@@ -161,20 +161,19 @@
       <p class="small muted" id="cal-hol-note" hidden>임시공휴일과 선거일은 빠질 수 있어요.</p>
     </section>
 
-    <dialog class="sheet" id="meeting" aria-labelledby="mt-title">
-      <div class="sheet-head">
-        <img id="mt-img" src="/assets/machimi.webp" alt="" width="72" height="72">
-        <div><p class="eyebrow" id="mt-when"></p><h2 id="mt-title"></h2></div>
-        <button type="button" class="icon-btn" id="mt-close" aria-label="닫기">✕</button>
+    <dialog class="sheet page" id="meeting" aria-labelledby="mt-title">
+      <div class="pg-bar"><button type="button" class="pg-back" id="mt-close" aria-label="뒤로 가기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg><span id="mt-back-label">일정</span></button><button type="button" class="pg-act" id="mt-edit-btn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4"/></svg>수정</button></div>
+      <div class="mt-head"><p class="mt-kind-chip" id="mt-when"></p><h2 id="mt-title"></h2></div>
+      <div class="mt-hero" id="mt-hero"></div>
+      <div class="pg-tabs" role="tablist" aria-label="미팅 상세">
+        <button type="button" role="tab" id="mt-tab-prep" data-tab="prep" aria-selected="true" aria-controls="mt-pane-prep">미팅 준비</button>
+        <button type="button" role="tab" id="mt-tab-info" data-tab="info" aria-selected="false" aria-controls="mt-pane-info">일정 정보</button>
+        <button type="button" role="tab" id="mt-tab-share" data-tab="share" aria-selected="false" aria-controls="mt-pane-share">공유</button>
+        <span class="pg-tab-ind" aria-hidden="true"></span>
       </div>
-      <dl class="mt-info" id="mt-info" hidden></dl>
-      <p class="small muted">자리 성격</p>
-      <div class="pick" role="radiogroup" aria-label="자리 성격" id="mt-kind"></div>
-      <p class="small muted">격식</p>
-      <div class="pick" role="radiogroup" aria-label="격식" id="mt-dress"></div>
-      <button type="button" class="pin-btn" id="mt-pin" aria-pressed="false" hidden></button>
-      <div class="person-pick" id="mt-person-box" hidden><label for="mt-person" class="small muted">만나는 사람</label><select id="mt-person"></select></div>
-      <div class="advice">
+      <div class="mt-pane" id="mt-pane-prep" role="tabpanel" aria-labelledby="mt-tab-prep">
+      <div class="advice mt-note">
+        <div class="adv-head"><img id="mt-img" src="/assets/machimi.webp" alt="" width="44" height="44"><h3>마침이의 준비 노트</h3></div>
         <div class="adv-row"><span class="adv-label">입을 옷</span><div class="adv-body"><span class="swatch sm" id="mt-swatch" aria-hidden="true"></span><div><p id="mt-outfit"></p><p class="reason" id="mt-outfit-why" hidden></p></div></div></div>
         <div class="adv-row" id="mt-att-row"><span class="adv-label">대화</span><div class="adv-body"><p id="mt-attitude"></p><p class="reason" id="mt-attitude-why" hidden></p></div></div>
         <div class="adv-row" id="mt-person-row" hidden><span class="adv-label">상대</span><p class="adv-body" id="mt-person-line"></p></div>
@@ -208,31 +207,21 @@
         </form>
         <p class="status" id="mt-todo-status" role="status"></p>
       </section>
-      <section class="mt-box" id="mt-share-box" hidden>
-        <div class="mt-box-head"><h3>상대에게 미팅 안내 보내기</h3></div>
-        <p class="small muted">카카오톡 등으로 보낼 한 장을 만들어요. 상대는 일정을 확인하고, 질문에 답하면서 자기 캘린더에 저장할 수 있어요.</p>
-        <div id="mt-share-state"></div>
-        <form class="form" id="mt-share-form" novalidate>
-          <div class="row sh-names">
-            <div class="field"><label for="sh-to">받는 분</label><input id="sh-to" maxlength="20" autocomplete="off" placeholder="예: 박 대표님"></div>
-            <div class="field"><label for="sh-from">보내는 사람</label><input id="sh-from" maxlength="20" autocomplete="off" placeholder="예: 신제이크"></div>
-          </div>
-          <div class="field"><label for="sh-info">알려 줄 정보 <span class="muted">(선택)</span></label><textarea id="sh-info" rows="2" maxlength="300" placeholder="예: 1층 로비에서 만나요. 주차는 지하 2층이에요."></textarea></div>
-          <div class="field"><label for="sh-q">물어볼 것 <span class="muted">(선택)</span></label><input id="sh-q" maxlength="100" autocomplete="off" placeholder="예: 미팅에서 꼭 다루고 싶은 주제가 있을까요?"></div>
-          <label class="check"><input type="checkbox" id="sh-title"> 일정 제목도 보여 주기</label>
-          <label class="check"><input type="checkbox" id="sh-birth" checked> '사주로 미팅 조언 듣기' 코너 넣기</label>
-          <p class="small sh-birth-note" id="sh-birth-note">상대가 링크에서 생년월일과 태어난 시각을 넣으면 이날 미팅 조언을 볼 수 있어요. 그 사람은 내 사람 목록에 미팅 상대로 저장돼요. <b>생년월일은 나에게도 보이지 않고</b>, 계산값만 암호화해 두 사람의 사업 궁합에만 써요.</p>
-          <button type="submit" class="btn primary">문구 만들기</button>
-          <p class="status" id="sh-status" role="status"></p>
-        </form>
-        <div class="sh-ready" id="sh-ready" hidden>
-          <label for="sh-text" class="small muted">보낼 문구 (고쳐도 돼요)</label>
-          <textarea id="sh-text" rows="8"></textarea>
-          <div class="row"><button type="button" class="btn primary" id="sh-send">카카오톡 등으로 보내기</button><button type="button" class="btn" id="sh-copy">복사</button></div>
-        </div>
-      </section>
       <div class="note" id="mt-cta" hidden>생년월일을 넣으면 내 사주에 맞는 색과 대화 팁이 나와요. <button type="button" class="link-btn" data-go="saju">생일 넣기</button></div>
       <div class="mt-tarot"><button type="button" class="btn sm" id="mt-tarot-btn">미팅 전 타로 세 장 보기</button><div class="tarot-three" id="mt-tarot" hidden></div></div>
+      <details class="why" id="mt-why-box"><summary>왜 이렇게 나왔나요?</summary><ul class="why-list" id="mt-why"></ul><p class="muted small">명리 규칙으로 계산한 참고 정보예요. 색이 결과를 바꾸지는 않아요.</p></details>
+      </div>
+      <div class="mt-pane" id="mt-pane-info" role="tabpanel" aria-labelledby="mt-tab-info" hidden>
+        <h3 class="pane-h">일정 정보</h3>
+        <dl class="mt-facts" id="mt-facts"></dl>
+      <dl class="mt-info" id="mt-info" hidden></dl>
+      <div class="person-pick" id="mt-person-box" hidden><label for="mt-person" class="small muted">만나는 사람</label><select id="mt-person"></select></div>
+      <button type="button" class="pin-btn" id="mt-pin" aria-pressed="false" hidden></button>
+        <h3 class="pane-h">자리 설정</h3>
+      <p class="small muted">자리 성격</p>
+      <div class="pick" role="radiogroup" aria-label="자리 성격" id="mt-kind"></div>
+      <p class="small muted">격식</p>
+      <div class="pick" role="radiogroup" aria-label="격식" id="mt-dress"></div>
       <details class="why mt-edit" id="mt-edit"><summary id="mt-edit-sum">일정 바꾸기</summary>
         <p class="small muted" id="mt-edit-locked" hidden></p>
         <form class="form" id="mt-memo-form" novalidate hidden>
@@ -259,16 +248,50 @@
           <p class="status" id="mt-edit-status" role="status"></p>
         </form>
       </details>
-      <details class="why" id="mt-why-box"><summary>왜 이렇게 나왔나요?</summary><ul class="why-list" id="mt-why"></ul><p class="muted small">명리 규칙으로 계산한 참고 정보예요. 색이 결과를 바꾸지는 않아요.</p></details>
+      </div>
+      <div class="mt-pane" id="mt-pane-share" role="tabpanel" aria-labelledby="mt-tab-share" hidden>
+      <section class="mt-box" id="mt-share-box" hidden>
+        <div class="mt-box-head"><h3>상대에게 미팅 안내 보내기</h3></div>
+        <p class="small muted">카카오톡 등으로 보낼 한 장을 만들어요. 상대는 일정을 확인하고, 질문에 답하면서 자기 캘린더에 저장할 수 있어요.</p>
+        <div id="mt-share-state"></div>
+        <form class="form" id="mt-share-form" novalidate>
+          <div class="row sh-names">
+            <div class="field"><label for="sh-to">받는 분</label><input id="sh-to" maxlength="20" autocomplete="off" placeholder="예: 박 대표님"></div>
+            <div class="field"><label for="sh-from">보내는 사람</label><input id="sh-from" maxlength="20" autocomplete="off" placeholder="예: 신제이크"></div>
+          </div>
+          <div class="field"><label for="sh-info">알려 줄 정보 <span class="muted">(선택)</span></label><textarea id="sh-info" rows="2" maxlength="300" placeholder="예: 1층 로비에서 만나요. 주차는 지하 2층이에요."></textarea></div>
+          <div class="field"><label for="sh-q">물어볼 것 <span class="muted">(선택)</span></label><input id="sh-q" maxlength="100" autocomplete="off" placeholder="예: 미팅에서 꼭 다루고 싶은 주제가 있을까요?"></div>
+          <label class="check"><input type="checkbox" id="sh-title"> 일정 제목도 보여 주기</label>
+          <label class="check"><input type="checkbox" id="sh-birth" checked> '사주로 미팅 조언 듣기' 코너 넣기</label>
+          <p class="small sh-birth-note" id="sh-birth-note">상대가 링크에서 생년월일과 태어난 시각을 넣으면 이날 미팅 조언을 볼 수 있어요. 그 사람은 내 사람 목록에 미팅 상대로 저장돼요. <b>생년월일은 나에게도 보이지 않고</b>, 계산값만 암호화해 두 사람의 사업 궁합에만 써요.</p>
+          <button type="submit" class="btn primary">문구 만들기</button>
+          <p class="status" id="sh-status" role="status"></p>
+        </form>
+        <div class="sh-ready" id="sh-ready" hidden>
+          <label for="sh-text" class="small muted">보낼 문구 (고쳐도 돼요)</label>
+          <textarea id="sh-text" rows="8"></textarea>
+          <div class="row"><button type="button" class="btn primary" id="sh-send">카카오톡 등으로 보내기</button><button type="button" class="btn" id="sh-copy">복사</button></div>
+        </div>
+      </section>
+        <p class="small muted" id="mt-share-none" hidden>이 일정은 안내장을 만들 수 없어요.</p>
+      </div>
     </dialog>
-
-    <dialog class="sheet" id="new-event" aria-labelledby="ne-title">
-      <div class="sheet-head"><h2 id="ne-title">새 일정</h2><button type="button" class="icon-btn" id="ne-close" aria-label="닫기">✕</button></div>
+    <dialog class="sheet page" id="person" aria-labelledby="ps-name">
+      <div class="pg-bar"><button type="button" class="pg-back" id="ps-close" aria-label="뒤로 가기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg><span>사람</span></button><button type="button" class="pg-act" id="ps-edit-btn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4"/></svg>수정</button></div>
+      <p class="ps-kicker">사람 상세</p>
+      <div class="ps-hero"><span class="ps-av" id="ps-av" aria-hidden="true"></span><h2 id="ps-name"></h2><p class="muted" id="ps-sub"></p><div class="ps-tags" id="ps-tags"></div></div>
+      <div class="ps-body" id="ps-body"></div>
+    </dialog>
+    <dialog class="sheet page" id="new-event" aria-labelledby="ne-title">
+      <div class="pg-bar"><button type="button" class="pg-back" id="ne-close" aria-label="뒤로 가기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg><span class="pg-back-l">뒤로</span></button></div>
+      <h2 class="pg-title" id="ne-title">새 일정</h2>
       <form class="form" id="ne-form" novalidate>
-        <div class="field"><label for="ne-name">무엇을</label><input id="ne-name" type="text" maxlength="100" autocomplete="off" placeholder="예: 박 이사님 계약 미팅" enterkeyhint="next"></div>
+        <h3 class="pane-h">미팅 정보</h3>
+        <div class="field"><label for="ne-name">일정 이름 <span class="muted">필수</span></label><input id="ne-name" type="text" maxlength="100" autocomplete="off" placeholder="예: 박 이사님 계약 미팅" enterkeyhint="next"></div>
         <div class="field" id="ne-person-box" hidden><label for="ne-person">누구와</label><select id="ne-person"></select></div>
         <div class="field"><span class="label" id="ne-kind-l">자리 성격</span><div class="pick" role="radiogroup" aria-labelledby="ne-kind-l" id="ne-kind"></div></div>
         <div class="field" id="ne-slots-box" hidden><span class="label">마침이 추천 시간</span><div class="slots" id="ne-slots"></div><p class="small muted" id="ne-slots-note"></p></div>
+        <h3 class="pane-h ne-when-h">일시</h3>
         <div class="row mt-e-when">
           <div class="field"><label for="ne-date">날짜</label><input id="ne-date" type="date"></div>
           <div class="field"><label for="ne-time">시작</label><input id="ne-time" type="time" step="300"></div>
@@ -282,7 +305,7 @@
         <div class="field"><label for="ne-loc">장소</label><input id="ne-loc" type="text" maxlength="100" autocomplete="off" placeholder="예: 강남역 2번 출구 카페"></div>
         <div class="field"><label for="ne-memo">메모</label><textarea id="ne-memo" rows="2" maxlength="500" placeholder="나만 보는 메모예요."></textarea></div>
         <p class="status" id="ne-status" role="status"></p>
-        <button type="submit" class="btn primary">일정 넣기</button>
+        <div class="ne-actions"><button type="button" class="btn" id="ne-cancel">취소</button><button type="submit" class="btn primary"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>일정 넣기</button></div>
       </form>
     </dialog>
 
@@ -302,9 +325,10 @@
       </div>
     </dialog>
 
-    <dialog class="sheet" id="search" aria-labelledby="sr-title">
-      <div class="sheet-head"><h2 id="sr-title">일정 찾기</h2><button type="button" class="icon-btn" id="sr-close" aria-label="닫기">✕</button></div>
-      <div class="form"><div class="field"><label for="sr-q">제목, 사람, 장소</label><input id="sr-q" type="search" maxlength="50" autocomplete="off" enterkeyhint="search" placeholder="예: 김 대표"></div></div>
+    <dialog class="sheet page" id="search" aria-labelledby="sr-title">
+      <div class="pg-bar"><button type="button" class="pg-back" id="sr-close" aria-label="뒤로 가기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg><span class="pg-back-l">뒤로</span></button></div>
+      <h2 class="pg-title" id="sr-title">일정 찾기</h2>
+      <div class="form"><label class="pp-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg><span class="sr">제목, 사람, 장소</span><input id="sr-q" type="search" maxlength="50" autocomplete="off" enterkeyhint="search" placeholder="제목, 사람, 장소로 찾기"></label></div>
       <p class="small muted" id="sr-note" role="status">지난 1년부터 앞으로 1년까지 찾아요.</p>
       <ul class="events" id="sr-list"></ul>
     </dialog>
@@ -317,16 +341,21 @@
         <div class="appbar"><span class="ab-brand"><img src="/assets/brand-mark.svg" alt="" width="27" height="27">때마침</span><span class="ab-acts"><button type="button" class="ab-btn" data-go="settings" aria-label="설정"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.6 3.2.6-1h3.6l.6 1 .5 1.5 1.4.8 1.5-.4 1.2.1 1.8 3.2-.5 1.1-1.1 1.1v1.7l1.1 1.1.5 1.1-1.8 3.2-1.2.1-1.5-.4-1.4.8-.5 1.5-.6 1h-3.6l-.6-1-.5-1.5-1.4-.8-1.5.4-1.2-.1-1.8-3.2.5-1.1 1.1-1.1v-1.7L3.8 9.5l-.5-1.1 1.8-3.2 1.2-.1 1.5.4 1.4-.8.4-1.5z"/><circle cx="12" cy="11.5" r="3.1"/></svg></button></span></div>
         <span class="tag" id="provider-chip" hidden></span>
         
+        <div class="chat-name"><h1 id="chat-title" class="name">마침이</h1><p class="muted small chat-sub">일정 비서</p></div>
         <button type="button" class="mascot lg" id="mascot-chat" aria-label="마침이"><img src="/assets/machimi.webp" alt="" width="112" height="112"></button>
-        <h1 id="chat-title" class="name">마침이</h1>
-        <p class="muted small chat-sub">내 일정 비서</p>
+        <div class="chat-start" id="chat-start">
+          <p class="cs-h">어떤 미팅을 준비할까요?</p>
+          <p class="cs-sub muted">빈 시간을 찾고, 만날 상대에 맞춰<br>미팅을 준비해 드려요.</p>
+          <ul class="cs-list" id="cs-list"></ul>
+          <p class="cs-note small muted">마침이가 고른 시간은 승인하셔야 캘린더에 들어가요.</p>
+        </div>
       </header>
       <div class="log" id="log" aria-live="polite"></div>
       <div class="quick" id="quick"></div>
       <p class="small muted mic-note" id="mic-note" role="status" hidden></p>
       <form class="composer" id="composer">
         <label for="input" class="sr">마침이에게 보낼 말</label>
-        <input id="input" type="text" autocomplete="off" placeholder="마침이에게 말하기" maxlength="2000" enterkeyhint="send">
+        <span class="in-wrap"><input id="input" type="text" autocomplete="off" placeholder="마침이에게 말하기" maxlength="2000" enterkeyhint="send"></span>
         <button type="button" class="mic press" id="mic" aria-label="말로 입력하기" aria-pressed="false" hidden><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg></button>
         <button type="submit" class="send press" aria-label="보내기"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
       </form>
@@ -335,14 +364,17 @@
     <!-- 사람 -->
     <section id="view-people" class="view" aria-labelledby="people-title" hidden>
             <div class="appbar"><span class="ab-brand"><img src="/assets/brand-mark.svg" alt="" width="27" height="27">때마침</span><span class="ab-acts"><button type="button" class="ab-btn" data-go="settings" aria-label="설정"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.6 3.2.6-1h3.6l.6 1 .5 1.5 1.4.8 1.5-.4 1.2.1 1.8 3.2-.5 1.1-1.1 1.1v1.7l1.1 1.1.5 1.1-1.8 3.2-1.2.1-1.5-.4-1.4.8-.5 1.5-.6 1h-3.6l-.6-1-.5-1.5-1.4-.8-1.5.4-1.2-.1-1.8-3.2.5-1.1 1.1-1.1v-1.7L3.8 9.5l-.5-1.1 1.8-3.2 1.2-.1 1.5.4 1.4-.8.4-1.5z"/><circle cx="12" cy="11.5" r="3.1"/></svg></button></span></div>
-      <header class="top"><div><h1 id="people-title">사람</h1><p class="muted small">자주 만나는 사람과 잘 맞는 때를 찾아요</p></div></header>
+      <header class="top pp-top"><div><h1 id="people-title">사람</h1></div><button type="button" class="pg-act" id="pp-add-btn" aria-controls="people-add"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>사람 추가</button></header>
+      <label class="pp-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg><span class="sr">사람 찾기</span><input id="pp-q" type="search" placeholder="이름, 관계, 하는 일 검색" autocomplete="off" enterkeyhint="search"></label>
+      <div class="pp-today" id="pp-today" hidden></div>
       <div class="note" id="people-need" hidden>내 생년월일을 넣으면 사람마다 궁합과 함께 만날 시간을 볼 수 있어요. <button type="button" class="link-btn" data-go="saju">생일 넣기</button></div>
       <div id="people-box">
-        <div class="card" id="people-card">
-          <p class="card-title">자주 만나는 사람</p>
-          <p class="muted small">내가 아는 정보만 적어요. 상대에게 묻거나 알리지 않아요. 관계·직급·성향은 대화 팁을 고르는 데 쓰고, 생일은 알 때만 넣어요.</p>
+        <div class="pp-sec" id="people-card">
+          <h2 class="pp-h">자주 만나는 사람 <span class="count" id="pp-count"></span></h2>
           <ul class="people" id="people-list"></ul>
-          <details class="why" id="people-add"><summary>사람 추가</summary>
+          <p class="muted small pp-none" id="pp-none" hidden>찾는 사람이 없어요.</p>
+          <details class="why card pp-addcard" id="people-add"><summary>사람 추가</summary>
+            <p class="muted small">내가 아는 정보만 적어요. 상대에게 묻거나 알리지 않아요. 관계·직급·성향은 대화 팁을 고르는 데 쓰고, 생일은 알 때만 넣어요.</p>
             <form class="form" id="people-form" novalidate>
               <div class="field"><label for="pp-name">별칭</label><input id="pp-name" maxlength="20" required placeholder="예: A사 박 대표" autocomplete="off"></div>
               <div class="info-grid" id="pp-info"></div>
@@ -360,13 +392,14 @@
           <p class="muted small">상대 생년월일만 넣어요. 저장하지 않아요.</p>
           <form class="form" id="compat-form"><label for="compat-date" class="sr">상대 생년월일</label><input id="compat-date" type="date" min="1900-02-05" required><button type="submit" class="btn primary">보기</button></form>
           <p class="compat-line" id="compat-line" role="status"></p></div>
+        <p class="pp-privacy small muted"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>내가 적은 관계 정보는 상대에게 알리지 않아요.</p>
       </div>
     </section>
 
     <!-- 운세 -->
     <section id="view-saju" class="view" aria-labelledby="saju-title" hidden>
       <div class="appbar"><span class="ab-brand"><img src="/assets/brand-mark.svg" alt="" width="27" height="27">때마침</span><span class="ab-acts"><button type="button" class="ab-btn" data-go="settings" aria-label="설정"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.6 3.2.6-1h3.6l.6 1 .5 1.5 1.4.8 1.5-.4 1.2.1 1.8 3.2-.5 1.1-1.1 1.1v1.7l1.1 1.1.5 1.1-1.8 3.2-1.2.1-1.5-.4-1.4.8-.5 1.5-.6 1h-3.6l-.6-1-.5-1.5-1.4-.8-1.5.4-1.2-.1-1.8-3.2.5-1.1 1.1-1.1v-1.7L3.8 9.5l-.5-1.1 1.8-3.2 1.2-.1 1.5.4 1.4-.8.4-1.5z"/><circle cx="12" cy="11.5" r="3.1"/></svg></button></span></div>
-      <header class="top"><div><h1 id="saju-title">운세</h1><p class="muted small" id="saju-sub">생년월일로 계산한 내 명식이에요</p></div></header>
+      <header class="top pp-top"><div><h1 id="saju-title">운세</h1><p class="muted small sr" id="saju-sub">생년월일로 계산한 내 명식이에요</p></div><button type="button" class="pg-act" id="fx-me" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1"/></svg>내 정보</button></header>
 
       <form class="card profile-form" id="profile-form" hidden novalidate>
         <p class="card-title" id="profile-form-title">생년월일 넣기</p>
@@ -390,41 +423,56 @@
       </form>
 
       <div id="chart-box" hidden>
+        <div class="fx-seg" role="tablist" aria-label="운세 보기">
+          <button type="button" role="tab" data-fx="month" aria-selected="true">이번 달 흐름</button>
+          <button type="button" role="tab" data-fx="year" aria-selected="false">신년운세</button>
+          <button type="button" role="tab" data-fx="chart" aria-selected="false">내 명식</button>
+        </div>
+        <div class="fx-pane" data-pane="month" role="tabpanel">
         <div class="card month" id="month-card" hidden>
           <div class="card-head"><p class="eyebrow" id="mo-title"></p>
             <div class="mo-nav"><button type="button" class="icon-btn" id="mo-prev" aria-label="이전 달"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button><button type="button" class="icon-btn" id="mo-next" aria-label="다음 달"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button></div>
           </div>
-          <div id="mo-terms"></div>
+          <div class="mo-hero" id="mo-terms"></div>
+          <div class="mo-tiles"><div class="mo-tile good"><small>잘 맞물리는 날</small><b id="mo-good-t"></b></div><div class="mo-tile caution"><small>변동에 주의할 날</small><b id="mo-caution-t"></b></div></div>
+          <div class="mo-cal" id="mo-cal"><div class="mo-wk" aria-hidden="true"><span>일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span>토</span></div><div class="mo-grid" id="mo-grid"></div>
+            <p class="mo-legend small muted"><span><i class="lg good"></i>잘 맞물리는 날</span><span><i class="lg caution"></i>주의할 날</span><span><i class="lg ev"></i>내 일정</span></p></div>
           <div class="mo-sec" id="mo-good-box"><p class="mo-h"><i class="lg good"></i>사람과 잘 맞물리는 날</p><div class="mo-days" id="mo-good"></div></div>
           <div class="mo-sec" id="mo-caution-box"><p class="mo-h"><i class="lg caution"></i>일정이 바뀌기 쉬운 날</p><div class="mo-days" id="mo-caution"></div></div>
           <div class="mo-sec" id="mo-watch-box" hidden><p class="mo-h">챙길 일정</p><ul class="events" id="mo-watch"></ul><p class="reason">바뀌기 쉬운 날에 잡힌 일정이에요. 전날 한 번 더 확인하세요.</p></div>
           <div class="mo-sec" id="mo-open-box" hidden><p class="mo-h">비어 있는 좋은 날</p><div class="mo-days" id="mo-open"></div><p class="reason">누르면 그 날짜로 새 일정을 넣을 수 있어요.</p></div>
           <p class="muted small">일진과 내 태어난 날을 맞대 본 참고 정보예요.</p>
         </div>
-        <div class="card"><p class="card-title" id="chart-summary"></p><p class="muted small" id="chart-birth"></p></div>
-        <div class="pillars" id="pillars" role="table" aria-label="네 기둥"></div>
+        </div>
+        <div class="fx-pane" data-pane="year" role="tabpanel" hidden>
         <div class="card fortune" id="fortune-card" hidden>
           <p class="eyebrow" id="fy-eyebrow"></p>
           <p class="card-title" id="fy-theme"></p>
           <p class="small" id="fy-relation" hidden></p>
           <dl class="fy-areas" id="fy-areas"></dl>
           <p class="small muted">절기 기준 12달</p>
+          <div class="fy-ribbon" id="fy-ribbon" aria-hidden="true"></div>
           <ol class="fy-months" id="fy-months"></ol>
           <p class="small" id="fy-good"></p>
           <details class="why"><summary>왜 이렇게 나왔나요?</summary><p class="small" id="fy-why"></p></details>
         </div>
-        <div class="card"><h2>오행 분포</h2>
+        </div>
+        <div class="fx-pane" data-pane="chart" role="tabpanel" hidden>
+        <div class="card"><p class="card-title" id="chart-summary"></p><p class="muted small" id="chart-birth"></p></div>
+        <div class="pillars" id="pillars" role="table" aria-label="네 기둥"></div>
+        <div class="card"><h2>오행 분포</h2><p class="muted small">여덟 글자에 담긴 다섯 가지 기운</p><div class="radar" id="radar"></div>
         <ul class="bars" id="bars"></ul></div>
         <div class="block"><h2 id="daeun-title">대운</h2>
         <p class="muted small" id="daeun-note"></p>
         <ol class="daeun" id="daeun"></ol></div>
         <button type="button" class="btn ghost" id="profile-edit">내 정보 고치기</button>
+        </div>
       </div>
     </section>
 
     <!-- 설정 -->
     <section id="view-settings" class="view" aria-labelledby="settings-title" hidden>
-      <header class="top"><button type="button" class="icon-btn" id="settings-back" aria-label="뒤로"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button><h1 id="settings-title" class="name grow">설정</h1></header>
+      <header class="st-top"><div class="pg-bar"><button type="button" class="pg-back" id="settings-back" aria-label="뒤로 가기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg><span id="settings-back-l">오늘</span></button></div><h1 id="settings-title" class="pg-title">설정</h1></header>
       <p class="group-t">일정 연결</p>
       <details class="card sec" id="cal-card">
         <summary><span class="sec-t">내 캘린더 가져오기</span><span class="sec-v" id="cal-sum"></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></summary>

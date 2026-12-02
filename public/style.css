@@ -10,8 +10,8 @@
   --sage: #E3EDCD; --sage-line: #C9D9B6; --tab-on: #DEECDA; --next-bg: #095D49; --on-next: #FFFFFF;
   --shadow: 0 1px 2px rgba(24, 51, 43, .04), 0 4px 16px rgba(24, 51, 43, .05);
   --display: 'Wanted Sans Variable', 'Pretendard Variable', 'Noto Sans KR', sans-serif; --body: 'Pretendard Variable', 'Noto Sans KR', system-ui, sans-serif;
-  --e-std: cubic-bezier(.4, 0, .2, 1); --e-out: cubic-bezier(0, 0, .2, 1); --e-in: cubic-bezier(.4, 0, 1, 1);
-  --t-press: 100ms; --t-s: 200ms; --t-m: 250ms; --t-l: 300ms;
+  --e-std: cubic-bezier(.4, 0, .2, 1); --e-out: cubic-bezier(.23, 1, .32, 1); --e-in: cubic-bezier(.23, 1, .32, 1); --e-move: cubic-bezier(.77, 0, .175, 1); --e-drawer: cubic-bezier(.32, .72, 0, 1);
+  --t-press: 140ms; --t-s: 200ms; --t-m: 250ms; --t-l: 300ms;
   --tabs-h: 62px; --safe-b: env(safe-area-inset-bottom, 0px);
 }
 /* 다크: 시안에 없어서 같은 틸 계열로 맞춤. 본문·보조 글자 모두 4.5:1 이상. */
@@ -30,8 +30,8 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 main { flex: 1; min-height: 0; display: flex; flex-direction: column }
 .view { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 16px; padding: calc(14px + env(safe-area-inset-top, 0px)) 20px 28px }
 .view[hidden] { display: none }
-.view.enter { animation: view-in var(--t-s) var(--e-std) }
-@keyframes view-in { from { opacity: 0; transform: translateX(var(--dx, 0px)) translateY(var(--dy, 6px)) } }
+.view.enter { animation: view-in 120ms var(--e-out) }
+@keyframes view-in { from { opacity: 0 } }
 .top { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; min-height: 52px }
 .top:has(> .icon-btn) { align-items: center; justify-content: flex-start }
 .top-acts { display: flex; align-items: center; gap: 8px }
@@ -57,10 +57,10 @@ p { margin: 0 }
 .ab-acts { display: flex }
 .ab-btn { width: 44px; height: 44px; border: 0; border-radius: 10px; background: none; color: var(--fg); display: grid; place-items: center; cursor: pointer; transition: background-color var(--t-s) var(--e-std), transform var(--t-press) var(--e-std) }
 .ab-btn svg { stroke-width: 1.75px }
-.ab-btn:active { background: var(--soft); transform: scale(.96) }
+.ab-btn:active { background: var(--soft); transform: scale(.97) }
 
 /* 누름: 살짝 눌렸다 돌아와요 */
-.btn, .chip, .press, .tabs button, .icon-btn, .me-btn, .opt, .ev-btn, .setup-step, .pick button, .slot-btn, .d, .mc { transition: transform var(--t-press) var(--e-std), background-color var(--t-s) var(--e-std), border-color var(--t-s) var(--e-std), color var(--t-s) var(--e-std), box-shadow var(--t-s) var(--e-std) }
+.btn, .chip, .press, .tabs button, .icon-btn, .me-btn, .opt, .ev-btn, .setup-step, .pick button, .slot-btn, .d, .mc { transition: transform var(--t-press) var(--e-out), background-color var(--t-s) var(--e-std), border-color var(--t-s) var(--e-std), color var(--t-s) var(--e-std), box-shadow var(--t-s) var(--e-std) }
 .btn:active, .chip:active, .press:active, .icon-btn:active, .me-btn:active, .opt:active, .setup-step:active, .pick button:active, .slot-btn:active { transform: scale(.97) }
 .ev-btn:active { background: var(--fill) }
 
@@ -279,7 +279,7 @@ body.typing .composer { padding-bottom: calc(10px + var(--safe-b)) }
 .tabs { position: sticky; bottom: 0; display: grid; grid-template-columns: repeat(5, 1fr); background: color-mix(in srgb, var(--surface) 92%, transparent); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-top: 1px solid var(--line-soft); padding: 0 4px var(--safe-b); z-index: 4 }
 .tabs button { min-height: var(--tabs-h); padding: 6px 0 4px; border: 0; background: none; cursor: pointer; font-size: 11px; font-weight: 500; color: var(--faint); position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px }
 .tab-ic { stroke-width: 1.75px; transition: transform var(--t-s) var(--e-out) }
-.tabs button:active .tab-ic { transform: scale(.9) }
+.tabs button:active .tab-ic { transform: scale(.95) }
 .tabs button[aria-current="page"] { color: var(--accent); font-weight: 700 }
 .tabs button[aria-current="page"] .tab-ic { stroke-width: 2px }
 /* 새 시안: 고른 탭은 아이콘 뒤에 옅은 알약 */
@@ -289,10 +289,10 @@ body.typing .composer { padding-bottom: calc(10px + var(--safe-b)) }
 
 /* 시트: 아래에서 올라오고, 닫힐 땐 더 짧게 */
 .sheet { width: min(520px, 100%); max-width: 100%; max-height: 90dvh; margin: auto auto 0; padding: 20px 20px calc(24px + var(--safe-b)); border: 0; border-radius: 28px 28px 0 0; background: var(--surface); color: var(--fg); display: none; flex-direction: column; gap: 14px; overflow-y: auto; overscroll-behavior: contain }
-.sheet[open] { display: flex; animation: sheet-in var(--t-m) var(--e-out) }
+.sheet[open] { display: flex; animation: sheet-in 360ms var(--e-drawer) }
 .sheet::backdrop { background: rgba(12, 14, 22, .45) }
 .sheet[open]::backdrop { animation: fade-in var(--t-s) var(--e-std) }
-.sheet.closing { animation: sheet-out var(--t-s) var(--e-in) forwards }
+.sheet.closing { animation: sheet-out var(--t-s) var(--e-out) forwards }
 .sheet.closing::backdrop { animation: fade-out var(--t-s) var(--e-std) forwards }
 @keyframes sheet-in { from { transform: translateY(100%) } }
 @keyframes sheet-out { to { transform: translateY(100%) } }
@@ -334,7 +334,8 @@ body.typing .composer { padding-bottom: calc(10px + var(--safe-b)) }
 .tarot-back:nth-child(2) { --d: 1 }
 .tarot-back:nth-child(3) { --d: 2; transform: rotate(5deg) translateY(4px) }
 .tarot-back img { width: 100%; height: auto; aspect-ratio: 7 / 12; border-radius: 9px; box-shadow: 0 6px 16px rgba(14, 21, 43, .28) }
-.tarot-back:hover img, .tarot-back:focus-visible img { box-shadow: 0 0 0 2px var(--gold), 0 8px 22px rgba(185, 138, 43, .35) }
+.tarot-back:focus-visible img { box-shadow: 0 0 0 2px var(--gold), 0 8px 22px rgba(185, 138, 43, .35) }
+@media (hover: hover) and (pointer: fine) { .tarot-back:hover img { box-shadow: 0 0 0 2px var(--gold), 0 8px 22px rgba(185, 138, 43, .35) } }
 .tarot-back.picked { animation: none; transform: translateY(-14px) scale(1.06); z-index: 1 }
 .tarot-back.picked img { box-shadow: 0 0 0 2px var(--gold), 0 10px 28px rgba(185, 138, 43, .5) }
 .tarot-back.away { animation: none; opacity: .35; transform: scale(.94) }
@@ -430,8 +431,8 @@ body.typing .composer { padding-bottom: calc(10px + var(--safe-b)) }
 .bars { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px }
 .bars li { display: grid; grid-template-columns: 24px 1fr 18px; align-items: center; gap: 10px; font-size: 14px }
 .bar { height: 8px; border-radius: 999px; background: var(--fill); overflow: hidden }
-.bar-fill { display: block; height: 100%; border-radius: 999px; animation: grow 500ms var(--e-out) }
-@keyframes grow { from { width: 0 !important } }
+.bar-fill { display: block; height: 100%; border-radius: 999px; transform-origin: 0 50%; animation: grow 500ms var(--e-out) }
+@keyframes grow { from { transform: scaleX(0) } }
 .bar-n { text-align: right; font-weight: 700 }
 .daeun { list-style: none; margin: 6px -20px 0; padding: 0 20px 6px; display: flex; gap: 8px; overflow-x: auto; scroll-snap-type: x proximity; scrollbar-width: none }
 .daeun li { flex: none; scroll-snap-align: start; display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 70px; padding: 10px 6px; border-radius: 14px; background: var(--surface); box-shadow: var(--shadow) }
@@ -533,7 +534,10 @@ details[open] > summary .chev { transform: rotate(90deg) }
 
 /* 동작 줄이기: 움직임 없이 바로 바뀌어요 */
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after, ::backdrop { animation-duration: 1ms !important; animation-delay: 0ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; scroll-behavior: auto !important }
+  /* 동작 줄이기: 위치·크기 움직임은 빼고, 짧은 투명도·색 전환은 남겨요(없애는 게 아니라 줄이기). */
+  *, *::before, *::after, ::backdrop { animation-duration: 1ms !important; animation-delay: 0ms !important; animation-iteration-count: 1 !important; transition-property: opacity, color, background-color, border-color, box-shadow !important; scroll-behavior: auto !important }
+  .view.enter, .sheet[open], .sheet[open]::backdrop, .toast, .events.fresh li { animation: fade-in 150ms ease !important; animation-duration: 150ms !important }
+  .sheet.closing, .sheet.closing::backdrop { animation: fade-out 150ms ease forwards !important; animation-duration: 150ms !important }
   .card.flash { outline: 3px solid var(--accent) }
 }
 
@@ -616,11 +620,12 @@ body.typing #view-chat#view-chat .mascot.lg { width: 56px; height: 56px }
 .p-hist .ev-btn { min-height: 56px; padding: 8px 2px }
 .mic { width: 50px; height: 50px; border: 0; border-radius: 999px; background: var(--surface); box-shadow: var(--shadow); color: var(--fg); cursor: pointer; display: grid; place-items: center; flex: none }
 .mic[hidden] { display: none }
-.mic[aria-pressed="true"] { background: var(--mark); color: #fff; animation: mic-pulse 1.4s ease-in-out infinite }
+.mic[aria-pressed="true"] { background: var(--mark); color: #fff; position: relative }
+.mic[aria-pressed="true"]::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: 0 0 0 8px color-mix(in srgb, var(--mark) 22%, transparent); opacity: 0; pointer-events: none; animation: glow-op 1.4s ease-in-out infinite }
 .mic-note { margin: 0; padding: 0 4px }
 .mic-note[hidden] { display: none }
 @keyframes mic-pulse { 50% { box-shadow: 0 0 0 8px color-mix(in srgb, var(--mark) 22%, transparent) } }
-@media (prefers-reduced-motion: reduce) { .mic[aria-pressed="true"] { animation: none } }
+@media (prefers-reduced-motion: reduce) { .mic[aria-pressed="true"]::after { animation: none; opacity: .6 } }
 
 /* 3단계: 조언 근거 한 줄 */
 .reason { margin-top: 3px; font-size: 13px; line-height: 1.45; color: var(--muted) }
@@ -934,12 +939,15 @@ button.ab-ev:active { transform: scale(.98) }
 @keyframes beam-spin { to { --beam-a: 360deg } }
 
 /* ② 마침이가 답을 쓰는 동안: 입력창이 숨쉬어요 */
-.composer.thinking input { animation: breathe 2.3s ease-in-out infinite }
-@keyframes breathe { 0%, 100% { box-shadow: var(--shadow), 0 0 0 1px var(--line), 0 0 0 0 var(--pulse) } 50% { box-shadow: var(--shadow), 0 0 0 1px var(--line), 0 0 0 6px var(--pulse) } }
+.in-wrap { position: relative; flex: 1; min-width: 0; display: flex }
+.in-wrap input { flex: 1 }
+.in-wrap::after { content: ""; position: absolute; inset: 0; border-radius: 999px; box-shadow: 0 0 0 1px var(--line), 0 0 0 6px var(--pulse); opacity: 0; pointer-events: none; transition: opacity var(--t-s) var(--e-out) }
+.composer.thinking .in-wrap::after { animation: glow-op 2.3s ease-in-out infinite }
+@keyframes glow-op { 0%, 100% { opacity: .15 } 50% { opacity: 1 } }
 
 /* ③ 승인을 기다리는 일정: 금색으로 숨쉬어요 */
-.card.gold.fx-pulse { animation: breathe-gold 2.6s ease-in-out infinite }
-@keyframes breathe-gold { 0%, 100% { box-shadow: var(--shadow), inset 0 0 0 1.5px var(--gold), 0 0 0 0 var(--pulse-gold) } 50% { box-shadow: var(--shadow), inset 0 0 0 1.5px var(--gold), 0 0 0 6px var(--pulse-gold) } }
+.card.gold.fx-pulse { position: relative }
+.card.gold.fx-pulse::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: 0 0 0 6px var(--pulse-gold); opacity: 0; pointer-events: none; animation: glow-op 2.6s ease-in-out infinite }
 
 /* ④ 음성 입력 중: 입력창 아래로 빛이 흐르고, 말소리가 들리면 밝아져요 */
 .composer { position: relative }
@@ -953,8 +961,8 @@ button.ab-ev:active { transform: scale(.98) }
 /* 동작 줄이기: 움직이지 않는 테두리·빛으로만 */
 @media (prefers-reduced-motion: reduce) {
   .next.is-soon .fx-beam { animation: none; background: linear-gradient(var(--beam-2), var(--beam-2)) }
-  .composer.thinking input { animation: none; box-shadow: var(--shadow), 0 0 0 1px var(--line), 0 0 0 4px var(--pulse) }
-  .card.gold.fx-pulse { animation: none; box-shadow: var(--shadow), inset 0 0 0 1.5px var(--gold), 0 0 0 4px var(--pulse-gold) }
+  .composer.thinking .in-wrap::after { animation: none; opacity: .7 }
+  .card.gold.fx-pulse::after { animation: none; opacity: .6 }
   .composer.listening::after { animation: none }
 }
 
@@ -963,7 +971,7 @@ button.ab-ev:active { transform: scale(.98) }
 .wkstrip { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; margin: -6px -6px 0 }
 .wkstrip .wd { border: 0; background: none; padding: 7px 0 11px; border-radius: 14px; display: flex; flex-direction: column; align-items: center; gap: 1px; font-size: 12px; color: var(--faint); cursor: pointer; position: relative; transition: transform var(--t-press) var(--e-std), background-color var(--t-s) var(--e-std) }
 .wkstrip .wd b { font-size: 17px; font-weight: 700; color: var(--fg); font-variant-numeric: tabular-nums; line-height: 1.3 }
-.wkstrip .wd:active { transform: scale(.94) }
+.wkstrip .wd:active { transform: scale(.95) }
 .wkstrip .wd.on { background: var(--accent); color: color-mix(in srgb, var(--on-accent) 78%, transparent) }
 .wkstrip .wd.on b { color: var(--on-accent) }
 .wkstrip .wd.has::after { content: ""; position: absolute; bottom: 5px; left: 50%; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: var(--accent) }
@@ -1014,7 +1022,7 @@ button.ab-ev:active { transform: scale(.98) }
 .fab-ring { position: absolute; top: -25px; left: 50%; width: 58px; height: 58px; margin-left: -29px; border-radius: 50%; background: var(--accent); display: grid; place-items: center;
   box-shadow: 0 8px 18px color-mix(in srgb, var(--accent) 34%, transparent); transition: transform var(--t-press) var(--e-std), box-shadow var(--t-s) var(--e-std) }
 .fab-ring img { width: 46px; height: 46px; object-fit: contain; pointer-events: none }
-.tab-fab:active .fab-ring { transform: scale(.9) }
+.tab-fab:active .fab-ring { transform: scale(.95) }
 .tab-fab[aria-current="page"] .fab-ring { box-shadow: 0 0 0 4px var(--tab-on), 0 8px 18px color-mix(in srgb, var(--accent) 34%, transparent) }
 .tab-fab .badge { top: -28px; left: calc(50% + 14px); z-index: 2 }
 /* 미끄러지는 알약 */
@@ -1053,3 +1061,252 @@ body.booting .boot-skel { display: flex; flex-direction: column; gap: 14px }
 .mx-table th:first-child, .mx-table td:first-child { text-align: left; position: sticky; left: 0; background: var(--surface) }
 .mx-table th { font-weight: 600; color: var(--muted) }
 .mx-notes { line-height: 1.6 }
+
+/* 오늘 화면에서 다른 날 보기 */
+.wkstrip .wd.is-today:not(.on) b { color: var(--accent) }
+.wkstrip .wd.is-today:not(.on)::before { content: ""; position: absolute; inset: 2px 6px; border-radius: 12px; box-shadow: inset 0 0 0 1.5px var(--accent); pointer-events: none }
+.tl-back { margin-left: auto; margin-right: 8px }
+body.day-other #next-card, body.day-other #after-ask { display: none !important }
+#events { touch-action: pan-y }
+
+/* 점검 3단계: 버튼 글자는 길게 눌러도 선택되지 않게, 폰에서 입력창이 확대되지 않게 16px, 긴 제목은 두 줄까지 */
+button, .chip, .tab, .tabs a, .wkstrip .wd, .seg-opt, [role="button"] { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none }
+.sh-ready textarea, .auth-card textarea, .sc textarea { font-size: 16px }
+.next-t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; word-break: keep-all; overflow-wrap: anywhere }
+.next-foot { min-width: 0 }
+.next-m { flex: 1 1 auto }
+
+/* 일정 탭 줄 밀기: 줄 뒤에 '옮기기'·'지우기'가 숨어 있다가 밀면 드러나요 */
+#cal-list li.sw { position: relative; overflow: hidden; touch-action: pan-y }
+#cal-list li.sw .ev-btn { position: relative; z-index: 1; background: var(--bg); will-change: transform }
+.sw-acts { position: absolute; top: 0; right: 0; bottom: 0; width: 148px; display: flex; visibility: hidden }
+#cal-list li.sw-open .sw-acts, #cal-list li.sw-moving .sw-acts { visibility: visible }
+.sw-acts button { flex: 1; border: 0; font: 700 14px/1 var(--body); color: #fff; cursor: pointer; -webkit-user-select: none; user-select: none }
+.sw-acts .sw-move { background: var(--accent) }
+.sw-acts .sw-del { background: var(--mark) }
+.sw-acts button:active { filter: brightness(.92) }
+
+/* 승인 순간: 체크가 그려지기 전에 동그라미가 톡 커져요 */
+.okline svg { border-radius: 50%; padding: 3px; box-sizing: content-box; background: color-mix(in srgb, var(--ok) 14%, transparent); animation: draw 320ms 120ms var(--e-out) forwards, ok-pop 260ms var(--e-out) }
+@keyframes ok-pop { from { transform: scale(.5); opacity: 0 } }
+.card.done { animation: done-glow 600ms var(--e-out) }
+@keyframes done-glow { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--ok) 35%, transparent) } 100% { box-shadow: 0 0 0 10px transparent } }
+
+/* 미팅 상세: 시트 대신 화면 전체 페이지. 오른쪽에서 들어오고, 왼쪽 끝에서 밀거나 '‹ 일정'으로 돌아가요 */
+.sheet.page { width: 100%; max-width: 560px; height: 100dvh; max-height: 100dvh; margin: 0 auto; border-radius: 0; padding: calc(6px + env(safe-area-inset-top, 0px)) 20px calc(28px + var(--safe-b)); gap: 16px; background: var(--bg) }
+.sheet.page:before { display: none }
+.sheet.page[open] { animation: page-in 340ms var(--e-drawer) }
+.sheet.page.closing { animation: page-out 220ms var(--e-out) forwards }
+.sheet.page::backdrop { background: rgba(12, 14, 22, .25) }
+@keyframes page-in { from { transform: translateX(100%) } }
+@keyframes page-out { to { transform: translateX(100%) } }
+.pg-bar { display: flex; align-items: center; justify-content: space-between; min-height: 48px; margin: 0 -8px }
+.pg-back, .pg-act { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; padding: 0 8px; border: 0; background: none; color: var(--fg); font: 600 15px/1 var(--body); cursor: pointer; border-radius: 12px; transition: transform var(--t-press) var(--e-out) }
+.pg-back svg, .pg-act svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round }
+.pg-act svg { width: 17px; height: 17px }
+.pg-back:active, .pg-act:active { transform: scale(.97) }
+.mt-head { display: flex; flex-direction: column; gap: 8px; margin-top: -4px }
+.mt-kind-chip { align-self: flex-start; margin: 0; padding: 4px 10px; border-radius: 8px; background: var(--tab-on); color: var(--accent); font-size: 12.5px; font-weight: 700 }
+.mt-kind-chip::before { content: ""; display: inline-block; width: 5px; height: 5px; border-radius: 50%; background: currentColor; margin-right: 6px; vertical-align: 2px }
+.sheet.page h2#mt-title { font: 800 26px/1.25 var(--display); letter-spacing: -.02em; word-break: keep-all; overflow-wrap: anywhere }
+.mt-hero { background: var(--next-bg); color: var(--on-next); border-radius: 24px; padding: 18px 18px 16px; display: flex; flex-direction: column; gap: 14px; box-shadow: 0 10px 24px color-mix(in srgb, var(--next-bg) 25%, transparent) }
+.mh-top { display: flex; align-items: center; gap: 14px }
+.mh-date { flex: none; width: 60px; height: 64px; border-radius: 14px; background: var(--sage); color: var(--next-bg); display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1 }
+.mh-date small { font-size: 12px; font-weight: 700 }
+.mh-date b { font: 800 28px/1.05 var(--display); font-variant-numeric: tabular-nums }
+.mh-when { display: flex; flex-direction: column; gap: 4px; min-width: 0 }
+.mh-when small { font-size: 13px; opacity: .85 }
+.mh-when b { font: 800 22px/1.2 var(--display); font-variant-numeric: tabular-nums; letter-spacing: -.01em }
+.mh-meta { display: flex; flex-wrap: wrap; gap: 6px 16px; padding-top: 12px; border-top: 1px solid color-mix(in srgb, var(--on-next) 22%, transparent); font-size: 13.5px }
+.mh-meta > span { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100% }
+.mh-meta > span > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.mh-meta .pin { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round }
+.pg-tabs { position: relative; display: grid; grid-template-columns: repeat(3, 1fr); border-bottom: 1px solid var(--line); margin-top: 2px }
+.pg-tabs [role=tab] { min-height: 46px; border: 0; background: none; color: var(--muted); font: 600 15px/1 var(--body); cursor: pointer }
+.pg-tabs [role=tab][aria-selected="true"] { color: var(--accent); font-weight: 800 }
+.pg-tab-ind { position: absolute; left: 0; bottom: -1px; height: 2.5px; width: 0; border-radius: 2px; background: var(--accent); transition: transform 240ms var(--e-out), width 240ms var(--e-out) }
+.pg-tab-ind.still { transition: none }
+.mt-pane { display: flex; flex-direction: column; gap: 14px }
+.mt-pane[hidden] { display: none }
+.pane-h { margin: 4px 0 -4px; font: 700 17px/1.3 var(--display) }
+.mt-note { background: var(--surface); border: 1px solid var(--line-soft); padding: 4px 16px 2px }
+.adv-head { display: flex; align-items: center; gap: 8px; padding: 12px 0 4px }
+.adv-head img { width: 40px; height: 40px; object-fit: contain }
+.adv-head h3 { margin: 0; font: 700 17px/1.3 var(--display) }
+.mt-note .adv-row:last-child { border-bottom: 0 }
+@media (prefers-reduced-motion: reduce) {
+  .sheet.page[open] { animation: fade-in 150ms var(--e-out) }
+  .sheet.page.closing { animation: fade-out 140ms var(--e-out) forwards }
+  .pg-tab-ind { transition: none }
+}
+.mh-date { background: #E3EDCD; color: #09695D }
+.mt-facts { display: grid; grid-template-columns: 96px 1fr; margin: 0 }
+.mt-facts dt, .mt-facts dd { margin: 0; padding: 13px 0; border-bottom: 1px solid var(--line-soft); font-size: 15px }
+.mt-facts dt { display: flex; align-items: center; gap: 8px; color: var(--muted) }
+.mt-facts dd { font-weight: 600; min-width: 0; overflow-wrap: anywhere }
+.mt-facts .fi { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round }
+#mt-pane-info .person-pick { display: grid; grid-template-columns: 96px 1fr; align-items: center; gap: 0 }
+#mt-pane-info .person-pick[hidden] { display: none }
+#mt-pane-info .person-pick label { font-size: 15px; color: var(--muted) }
+
+/* 사람 탭: 검색, 오늘 만날 사람, 한 줄에 얼굴·이름·역할 */
+.pp-top { display: flex; align-items: center; justify-content: space-between }
+.pp-top .pg-act { color: var(--accent); font-weight: 700; margin-right: -8px }
+.pp-top .pg-act svg { width: 18px; height: 18px }
+.pp-search { display: flex; align-items: center; gap: 8px; height: 48px; padding: 0 14px; border-radius: 14px; background: var(--fill); color: var(--muted) }
+.pp-search svg { width: 19px; height: 19px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round }
+.pp-search input { flex: 1; min-width: 0; height: 100%; border: 0; background: none; color: var(--fg); font: inherit; font-size: 16px; outline: none }
+.pp-search:focus-within { box-shadow: 0 0 0 2px var(--accent) }
+.pp-today[hidden] { display: none }
+.pp-today-btn { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 18px; border: 1px solid var(--sage-line); border-radius: 20px; background: var(--sage); color: var(--fg); text-align: left; cursor: pointer; transition: transform var(--t-press) var(--e-out) }
+.pp-today-btn:active { transform: scale(.97) }
+.ppt-txt { display: flex; flex-direction: column; gap: 4px; min-width: 0 }
+.ppt-txt small { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; font-weight: 700; color: var(--accent) }
+.ppt-ic { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2 }
+.ppt-txt b { font: 800 22px/1.2 var(--display) }
+.ppt-txt b em { font-style: normal; font-size: 13px; font-weight: 600; color: var(--muted); margin-left: 6px }
+.ppt-txt > span { font-size: 13.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.p-av.lg { width: 56px; height: 56px; font-size: 22px; flex: none }
+.pp-sec { display: flex; flex-direction: column; gap: 6px }
+.pp-h { margin: 6px 0 0; font: 700 17px/1.3 var(--display) }
+.pp-h .count { font-size: 14px; color: var(--muted); font-weight: 600; margin-left: 2px }
+.pp-row { width: 100%; min-height: 68px; display: grid; grid-template-columns: 44px 1fr auto 18px; align-items: center; gap: 12px; padding: 10px 0; border: 0; background: none; color: var(--fg); text-align: left; cursor: pointer; font: inherit }
+.pp-row .p-av { grid-row: auto }
+.pp-row .p-name { font-weight: 700; min-width: 0 }
+.pp-row .p-tags { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.pp-row .chev { width: 18px; height: 18px; fill: none; stroke: var(--muted); stroke-width: 2 }
+.pp-row:active { background: var(--fill) }
+.pp-none[hidden] { display: none }
+.pp-addcard { margin-top: 8px }
+.pp-privacy { display: flex; align-items: center; gap: 6px; margin: 4px 2px 0 }
+.pp-privacy svg { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8 }
+/* 사람 상세 페이지 */
+.ps-kicker { margin: -6px 0 0; font: 800 26px/1.25 var(--display) }
+.ps-hero { display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; padding: 4px 0 6px }
+.ps-av { width: 84px; height: 84px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: #fff; font: 800 34px/1 var(--display); margin-bottom: 8px }
+.sheet.page .ps-hero h2 { font: 800 24px/1.25 var(--display) }
+.ps-hero p { margin: 0; font-size: 14px }
+.ps-tags { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; margin-top: 4px }
+.ps-tags:empty { display: none }
+.ps-body { display: flex; flex-direction: column; gap: 12px }
+.ps-card { display: flex; flex-direction: column; gap: 8px; padding: 16px; border-radius: 20px; background: var(--surface); border: 1px solid var(--line-soft) }
+.ps-card.sage { background: var(--sage); border-color: var(--sage-line) }
+.ps-h { display: flex; align-items: center; gap: 8px; margin: 0; font: 700 16px/1.3 var(--display) }
+.ps-h .fi { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round }
+.ps-facts { display: grid; grid-template-columns: 1fr auto; margin: 4px 0 0 }
+.ps-facts dt, .ps-facts dd { margin: 0; padding: 10px 0; border-top: 1px solid var(--sage-line); font-size: 14px }
+.ps-facts dt { color: var(--muted) }
+.ps-facts dd { font-weight: 700; text-align: right }
+.ps-memo { margin: 0; font-size: 14.5px; color: var(--muted); white-space: pre-wrap }
+.ps-card .events.p-hist li { border-bottom: 1px solid var(--line-soft) }
+.ps-card .events.p-hist li:last-child { border-bottom: 0 }
+
+/* 마침이 탭: 대화 전에는 '어떤 미팅을 준비할까요?'와 할 일 목록, 대화가 시작되면 위는 작은 머리줄 */
+#view-chat .chat-top { display: grid; grid-template-columns: auto 1fr; align-items: center; column-gap: 12px; text-align: left; padding-bottom: 10px }
+#view-chat .chat-top > .appbar, #view-chat .chat-top > #provider-chip { grid-column: 1 / -1 }
+#view-chat .chat-top > #provider-chip { justify-self: start }
+.chat-name { grid-column: 2; grid-row: 3; display: flex; align-items: baseline; gap: 8px; min-width: 0 }
+.chat-name .name { margin: 0; font: 800 22px/1.2 var(--display) }
+.chat-name .chat-sub { margin: 0 }
+#view-chat .chat-top .mascot.lg { grid-column: 1; grid-row: 3; width: 48px; height: 48px; border-radius: 14px }
+#view-chat .chat-top .mascot.lg::after { display: none }
+#view-chat:has(#log > :nth-child(2)) .chat-sub { display: inline }
+.chat-start { display: none }
+/* 시작 화면 */
+#view-chat.start .chat-top { display: flex; flex-direction: column; align-items: stretch; border-bottom: 0; padding-bottom: 0 }
+#view-chat.start .chat-name { order: 1; margin: 2px 0 6px }
+#view-chat.start .chat-name .name { font-size: 28px }
+#view-chat.start .chat-top .mascot.lg { order: 2; align-self: center; width: 112px; height: 112px; border-radius: 50%; background: var(--sage); margin-top: 8px }
+#view-chat.start .chat-top .mascot.lg img { width: 92%; height: 92%; margin: 4%; object-fit: contain }
+#view-chat.start .chat-top .mascot.lg::after { display: block }
+#view-chat.start .chat-start { order: 3; display: flex; flex-direction: column; align-items: stretch; gap: 6px; text-align: center; margin-top: 14px }
+.cs-h { margin: 0; font: 800 21px/1.3 var(--display) }
+.cs-sub { margin: 0 0 12px; font-size: 14px; line-height: 1.5 }
+.cs-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line-soft); border-radius: 18px; background: var(--surface); overflow: hidden; text-align: left }
+.cs-list li + li { border-top: 1px solid var(--line-soft) }
+.cs-row { width: 100%; min-height: 56px; display: grid; grid-template-columns: 22px 1fr 18px; align-items: center; gap: 12px; padding: 0 16px; border: 0; background: none; color: var(--fg); font: 600 15px/1.3 var(--body); text-align: left; cursor: pointer; transition: background-color 120ms var(--e-out) }
+.cs-row:active { background: var(--fill) }
+.cs-ic, .cs-go { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round }
+.cs-go { width: 16px; height: 16px; color: var(--muted) }
+.cs-note { margin: 8px 0 0 }
+#view-chat.start .log { visibility: hidden; min-height: 0; flex: 1 }
+#view-chat.start .quick { display: none }
+body.typing #view-chat.start .chat-top .mascot.lg { width: 56px; height: 56px }
+body.typing #view-chat.start .cs-sub, body.typing #view-chat.start .cs-note { display: none }
+@media (max-height: 700px) { #view-chat.start .chat-top .mascot.lg { width: 84px; height: 84px } }
+#view-chat.start .chat-top > #provider-chip { align-self: flex-start }
+
+/* 운세 탭: 세 칸 고르기, 이번 달 흐름(진한 카드·두 칸 요약·한 달 달력), 신년 12달 띠, 오행 레이더 */
+.fx-seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px; border-radius: 14px; background: var(--fill) }
+.fx-seg [role=tab] { min-height: 40px; border: 0; border-radius: 11px; background: none; color: var(--muted); font: 600 14px/1 var(--body); cursor: pointer; transition: background-color 160ms var(--e-out), color 160ms var(--e-out) }
+.fx-seg [role=tab][aria-selected="true"] { background: var(--surface); color: var(--fg); font-weight: 800; box-shadow: 0 1px 3px rgba(20, 40, 40, .12) }
+.fx-pane { display: flex; flex-direction: column; gap: 14px }
+.fx-pane[hidden] { display: none }
+#chart-box { display: flex; flex-direction: column; gap: 14px }
+#chart-box[hidden] { display: none }
+.card.month { gap: 12px }
+.mo-hero { position: relative; overflow: hidden; display: flex; flex-direction: column; gap: 6px; padding: 18px 18px 16px; border-radius: 20px; background: var(--next-bg); color: var(--on-next) }
+.mo-hero::after { content: ""; position: absolute; right: -60px; top: -40px; width: 200px; height: 200px; border-radius: 50%; border: 1.5px solid color-mix(in srgb, var(--on-next) 14%, transparent); box-shadow: 0 0 0 24px color-mix(in srgb, var(--on-next) 4%, transparent), 0 0 0 25.5px color-mix(in srgb, var(--on-next) 12%, transparent); pointer-events: none }
+.mo-hero > small { font-size: 12.5px; font-weight: 700; opacity: .85 }
+.mo-hero .mo-term b { font: 800 22px/1.3 var(--display) }
+.mo-hero .mo-term span { font-size: 13.5px; opacity: .88; line-height: 1.5 }
+.mo-hero .mo-term.later b { font-size: 16px }
+.mo-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px }
+.mo-tile { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border-radius: 14px; background: var(--ok-soft) }
+.mo-tile.caution { background: var(--mark-soft) }
+.mo-tile small { font-size: 12px; color: var(--muted); font-weight: 600 }
+.mo-tile b { font-size: 13.5px; line-height: 1.4 }
+.mo-cal { display: flex; flex-direction: column; gap: 6px; padding-top: 4px }
+.mo-wk, .mo-grid { display: grid; grid-template-columns: repeat(7, 1fr); text-align: center }
+.mo-wk span { font-size: 12px; color: var(--muted); padding: 4px 0 }
+.mo-wk span:first-child { color: var(--mark) }
+.mo-grid { row-gap: 4px }
+.mo-d { position: relative; height: 42px; display: grid; place-items: center; border: 0; background: none; color: var(--fg); font: 600 15px/1 var(--body); cursor: pointer; font-variant-numeric: tabular-nums }
+.mo-d > span { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 50%; transition: transform var(--t-press) var(--e-out) }
+.mo-d:active > span { transform: scale(.95) }
+.mo-d.sun { color: var(--mark) }
+.mo-d.past { opacity: .5 }
+.mo-d.good > span { background: var(--ok-soft); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ok) 50%, transparent) }
+.mo-d.caution > span { background: var(--mark-soft); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mark) 45%, transparent) }
+.mo-d.today > span { background: var(--next-bg); color: var(--on-next); box-shadow: none }
+.mo-d i { position: absolute; bottom: 1px; left: 50%; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: var(--accent) }
+.mo-d.empty { cursor: default }
+.mo-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 4px 0 0 }
+.mo-legend span { display: inline-flex; align-items: center }
+.lg.ev { width: 6px; height: 6px; border-radius: 50%; background: var(--accent) }
+.fy-ribbon { display: grid; grid-template-columns: repeat(12, 1fr); gap: 3px; margin: 2px 0 4px }
+.fy-ribbon span { height: 30px; border-radius: 6px; background: var(--fill); display: grid; place-items: center; font-size: 11px; color: var(--muted) }
+.fy-ribbon span.good { background: var(--ok-soft); color: var(--ok) }
+.fy-ribbon span.caution { background: var(--mark-soft); color: var(--mark) }
+.fy-ribbon span[data-now] { outline: 2px solid var(--accent); outline-offset: 1px }
+.radar { display: flex; justify-content: center; margin: 4px 0 6px }
+.radar-svg { width: 100%; max-width: 280px; height: auto; overflow: visible }
+.radar-svg .rg { fill: none; stroke: var(--line); stroke-width: 1 }
+.radar-svg .rs { fill: color-mix(in srgb, var(--accent) 18%, transparent); stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; transform-origin: 130px 122px; animation: radar-in 420ms var(--e-out) }
+.radar-svg .rd { stroke: var(--surface); stroke-width: 2 }
+.radar-svg .rl { font: 700 12.5px var(--body); fill: var(--fg) }
+@keyframes radar-in { from { transform: scale(.4); opacity: 0 } }
+@media (prefers-reduced-motion: reduce) { .radar-svg .rs { animation: none } }
+#fx-me svg { width: 18px; height: 18px }
+#view-saju .pp-top .pg-act { color: var(--accent) }
+.mo-hero .mo-term b, .mo-hero .mo-term span { color: inherit }
+.radar-svg, .radar-svg .rl { stroke: none } .radar-svg .rl { paint-order: normal }
+
+/* 페이지 머리: '‹ 오늘'과 큰 제목 */
+.pg-title { margin: -4px 0 0; font: 800 28px/1.25 var(--display); letter-spacing: -.02em }
+.st-top { display: flex; flex-direction: column; gap: 4px }
+/* 설정: 같은 묶음 줄은 한 장으로 잇고, 줄마다 왼쪽에 아이콘 */
+#view-settings .card.sec { border-radius: 0; margin-top: -16px; border-top: 1px solid var(--line-soft); box-shadow: none; border-left: 1px solid var(--line-soft); border-right: 1px solid var(--line-soft) }
+#view-settings .group-t + .card.sec, #view-settings .group-t + .card.sec[hidden] + .card.sec { margin-top: 0; border-top-left-radius: 18px; border-top-right-radius: 18px; border-top: 1px solid var(--line-soft) }
+#view-settings .card.sec:has(+ .group-t), #view-settings .card.sec:has(+ .card.sec[hidden] + .group-t), #view-settings .card.sec:has(+ .card.sec[hidden]:last-child), #view-settings .card.sec:last-child { border-bottom-left-radius: 18px; border-bottom-right-radius: 18px; border-bottom: 1px solid var(--line-soft) }
+#view-settings .group-t { margin: 6px 4px -6px }
+.sec-ic { width: 34px; height: 34px; flex: none; display: grid; place-items: center; border-radius: 10px; background: var(--fill); color: var(--fg) }
+.sec-ic svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round }
+/* 새 일정·일정 찾기 페이지 */
+#new-event .form { gap: 14px }
+#new-event .pane-h { margin: 6px 0 -4px }
+#new-event .ne-when-h { margin-top: 14px; padding-top: 18px; border-top: 1px solid var(--line-soft) }
+.ne-actions { position: sticky; bottom: calc(-28px - var(--safe-b)); display: grid; grid-template-columns: auto 1fr; gap: 10px; margin: 8px -20px calc(-28px - var(--safe-b)); padding: 12px 20px calc(12px + var(--safe-b)); background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); border-top: 1px solid var(--line-soft); z-index: 2 }
+.ne-actions .btn { min-height: 52px }
+.ne-actions .btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; margin-right: 6px; vertical-align: -3px }
+#search .pp-search { height: 52px }
