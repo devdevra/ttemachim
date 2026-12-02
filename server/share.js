@@ -22,9 +22,23 @@ function sealer(secret, label) {
 /** 상대가 알려 준 일주 번호의 암호화. 사람 기록에는 이 상자만 저장합니다. */
 export function pillarBox(secret) {
   const s = sealer(secret, 'person-pillar');
+  const ok = n => Number.isInteger(n) && n >= 0 && n < 60;
+  /** 상자 안: 예전 것은 일주 번호 하나, 지금은 {"v":2,"p":[년,월,일,시|null]} 네 기둥 번호. 생년월일 자체는 넣지 않아요. */
+  const read = box => {
+    try {
+      const raw = s.open(box);
+      if (/^\d+$/.test(raw)) { const n = Number(raw); return ok(n) ? { day: n, natal: null } : null; }
+      const j = JSON.parse(raw);
+      const [y, m, d, h] = Array.isArray(j?.p) ? j.p : [];
+      if (![y, m, d].every(ok) || !(h == null || ok(h))) return null;
+      return { day: d, natal: { year: y, month: m, day: d, hour: h ?? null } };
+    } catch { return null; }
+  };
   return {
-    seal: n => s.seal(String(n)),
-    open(box) { try { const n = Number(s.open(box)); return Number.isInteger(n) && n >= 0 && n < 60 ? n : null; } catch { return null; } }
+    /** n: 일주 번호, 또는 { year, month, day, hour } 기둥 번호 */
+    seal: n => s.seal(typeof n === 'number' ? String(n) : JSON.stringify({ v: 2, p: [n.year, n.month, n.day, n.hour ?? null] })),
+    open: box => read(box)?.day ?? null,
+    natal: box => read(box)?.natal ?? null
   };
 }
 
@@ -148,10 +162,10 @@ export function gcalUrl(rec, url) {
 
 /**
  * 받은 사람이 여는 한 장(스크립트 없음, 폼만). 명함처럼 일정만 또렷이 보이고,
- * 아래에 '질문에 답하고 일정 저장'과 '미팅사주 맛보기'가 이어집니다.
+ * 아래에 '질문에 답하고 일정 저장'과 '사주로 미팅 조언 듣기'가 이어집니다.
  * @param {object} o
  * @param {string} o.base 바깥 주소(https://…)
- * @param {{day:string, pair:string[], withOwner:boolean}|null} [o.taste] 미팅사주 맛보기 결과
+ * @param {{day:string, self:string|null, pair:string[], withOwner:boolean, hourKnown:boolean}|null} [o.taste] 사주 미팅 조언 결과
  * @param {boolean} [o.saveNow] 답변 직후: 캘린더 파일을 바로 내려받게 해요
  */
 export function sharePage(rec, token, { notice = '', bad = false, base = '', taste = null, saveNow = false } = {}) {
@@ -182,19 +196,23 @@ ${rows ? `<dl class="sc-rows">${rows}</dl>` : ''}
   }
   let mini = '';
   if (rec.askBirthday) {
-    const head = `<div class="sc-mini-head"><img src="/assets/machimi.webp" alt="" width="52" height="52"><div><p class="sc-eyebrow">미팅사주 맛보기</p><h2 class="sc-h">${e(rec.from)}님과의 미팅 궁합</h2></div></div>`;
+    const head = `<div class="sc-mini-head"><img src="/assets/machimi.webp" alt="" width="52" height="52"><div><p class="sc-eyebrow">사주 미팅 조언</p><h2 class="sc-h">사주로 미팅 조언 듣기</h2></div></div>`;
     let body;
     if (taste) {
-      body = `<div class="sc-taste"><p class="sc-day"><span>이날의 결</span>${e(taste.day)}</p>${taste.pair.length ? `<ul>${taste.pair.map(l => `<li>${e(l)}</li>`).join('')}</ul>` : ''}</div>
-<p class="sc-note">일간과 일지만 본 가벼운 참고예요. 생년월일은 저장하지 않았고, 계산값은 암호화되어 ${e(rec.from)}님에게 제공되지 않아요.</p>`;
+      const item = (k, v) => `<div class="sc-adv"><p class="sc-ak">${e(k)}</p>${Array.isArray(v) ? `<ul>${v.map(l => `<li>${e(l)}</li>`).join('')}</ul>` : `<p>${e(v)}</p>`}</div>`;
+      body = `<div class="sc-taste">${item('이날의 결', taste.day)}${taste.self ? item('나의 미팅 강점', taste.self) : ''}${taste.pair.length ? item(`${rec.from}님과 대화할 때`, taste.pair) : ''}</div>
+<p class="sc-note">${taste.hourKnown ? '태어난 시각까지 넣어' : '생년월일로'} 명리 규칙에 따라 본 참고예요. 입력한 정보는 암호화되어 ${e(rec.from)}님에게 보이지 않아요.</p>`;
     } else if (rec.birthDone) {
       body = '<p class="sc-note">참여해 주셔서 고마워요.</p>';
     } else {
-      body = `<p class="sc-lead">생년월일만 넣으면 이날 두 분의 미팅 흐름을 가볍게 볼 수 있어요.</p>
-<form method="post" action="${e(act)}" class="form"><input type="hidden" name="do" value="birth"><label for="b">생년월일 (양력)</label><input id="b" name="date" type="date" min="1900-02-05" required>
+      body = `<p class="sc-lead">생년월일과 태어난 시각을 넣으면 이날 미팅에서 나의 강점과 ${e(rec.from)}님과 대화를 풀어 갈 방법을 사주로 알려 드려요.</p>
+<form method="post" action="${e(act)}" class="form"><input type="hidden" name="do" value="birth">
+<div class="sc-birth"><div class="sc-f"><label for="b">생년월일 (양력)</label><input id="b" name="date" type="date" min="1900-02-05" required></div>
+<div class="sc-f"><label for="t">태어난 시각 <span class="sc-opt">(선택)</span></label><input id="t" name="time" type="time"></div></div>
+<p class="sc-hint">시각을 모르면 비워 두세요. 넣으면 더 자세히 봐요.</p>
 <label class="check"><input type="checkbox" name="consent" value="yes" required> 아래 안내를 읽었어요.</label>
-<button class="btn primary" type="submit">미팅 궁합 보기</button></form>
-<p class="sc-privacy">입력한 정보는 암호화되어 ${e(rec.from)}님에게 제공되지 않아요. 생년월일은 저장하지 않아요. 다만 ${e(rec.from)}님도 이 미팅의 궁합 결과는 볼 수 있어요.</p>`;
+<button class="btn primary" type="submit">미팅 조언 보기</button></form>
+<p class="sc-privacy">입력한 정보는 암호화되어 저장되고 ${e(rec.from)}님에게 제공되지 않아요. 다만 ${e(rec.from)}님도 두 분의 사업 궁합 결과는 볼 수 있어요.</p>`;
     }
     mini = `<section class="sc-mini">${head}${body}</section>`;
   }

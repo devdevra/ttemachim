@@ -2,7 +2,7 @@
 // 규칙 근거와 설명: 3단계 설계 문서(때마침 3단계 설계: 궁합 반영 스케줄).
 // 상대는 별칭과 일주 번호(0~59)만 저장합니다. 생년월일은 일주를 계산한 뒤 버립니다.
 import { fourPillars, STEMS, BRANCHES, STEMS_KO, BRANCHES_KO } from '../engine/pillars.js';
-import { natalChart, tenGod, ELEMENTS, ELEMENT_KO, STEM_ELEMENT, TEN_GODS } from '../engine/chart.js';
+import { natalChart, tenGod, elementCounts, ELEMENTS, ELEMENT_KO, STEM_ELEMENT, TEN_GODS } from '../engine/chart.js';
 import { branchRelation, supportElement, STEM_HAP, COMPAT, pairKey } from './today.js';
 import { GROUPS, KIND_KO } from './meeting.js';
 
@@ -16,6 +16,23 @@ export function dayPillarIndex(date) {
   const d = fourPillars({ date }).day;
   for (let i = 0; i < 60; i++) if (i % 10 === d.stem && i % 12 === d.branch) return i;
   throw new RangeError('일주를 계산할 수 없습니다.');
+}
+
+const sixty = p => { for (let i = 0; i < 60; i++) if (i % 10 === p.stem && i % 12 === p.branch) return i; throw new RangeError('기둥을 계산할 수 없습니다.'); };
+/**
+ * 상대가 직접 넣은 양력 생년월일(과 시각) -> 네 기둥 번호. 생년월일은 여기서 버리고 이 번호만 암호화해 둡니다.
+ * @returns {{ year:number, month:number, day:number, hour:number|null }}
+ */
+export function natalPillars(date, time = null) {
+  const p = fourPillars(time ? { date, time } : { date });
+  return { year: sixty(p.year), month: sixty(p.month), day: sixty(p.day), hour: p.hour ? sixty(p.hour) : null };
+}
+/** 기둥 번호 -> 오행 분포와 일간(supportElement에 그대로 넣을 수 있는 모양) */
+export function chartOfNatal(n) {
+  const at = i => (i == null ? null : pillarOf(i));
+  const elements = elementCounts({ year: at(n.year), month: at(n.month), day: at(n.day), hour: at(n.hour) });
+  const max = Math.max(...Object.values(elements));
+  return { elements, dayMaster: { stem: n.day % 10 }, strongest: ELEMENTS.filter(e => elements[e] === max), hourKnown: n.hour != null };
 }
 
 const groupOf = god => GROUPS[Math.floor(TEN_GODS.indexOf(god) / 2)];
@@ -33,7 +50,7 @@ export function compatCard(birth, person) {
   const lines = [
     `${hap ? '서로 끌리는 조합이에요. ' : ''}${COMPAT[rel]}`,
     br === 'hap' ? '만나면 이야기가 잘 맞물려요.' : br === 'chung' ? '관점이 달라 부딪히기 쉬워요. 결론은 글로 정리해 두세요.' : null,
-    otherEl === lack ? `내게 적은 ${ELEMENT_KO[lack]} 기운을 가진 사람이에요. 조언을 구해 보세요.` : null
+    ...(person.natal ? natalLines(chart, lack, person.natal) : [otherEl === lack ? `내게 적은 ${ELEMENT_KO[lack]} 기운을 가진 사람이에요. 조언을 구해 보세요.` : null])
   ].filter(Boolean);
   return {
     person: { id: person.id, name: person.name, pillar: other.ko, hanja: other.hanja, element: otherEl, elementKo: ELEMENT_KO[otherEl] },
@@ -46,6 +63,16 @@ export function compatCard(birth, person) {
     },
     note: NOTE
   };
+}
+
+/** 사업 궁합: 상대가 알려 준 사주 전체(오행 분포)로 서로 채워 주는 기운을 봐요. */
+function natalLines(myChart, myLack, natal) {
+  const other = chartOfNatal(natal);
+  const otherLack = supportElement(other);
+  return [
+    other.strongest.includes(myLack) ? `내게 적은 ${ELEMENT_KO[myLack]} 기운이 강한 사람이에요. 그 분야 판단은 의견을 구해 보세요.` : null,
+    myChart.strongest.includes(otherLack) && otherLack !== myLack ? `상대에게 적은 ${ELEMENT_KO[otherLack]} 기운을 내가 채워 줄 수 있어요. 그 부분은 내가 맡아 보세요.` : null
+  ];
 }
 
 // 자리와 맞는 내 십신 묶음

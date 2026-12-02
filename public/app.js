@@ -1316,7 +1316,7 @@ async function fillShare(id) {
   const lines = [el('p', { class: 'small' }, `${st.to}에게 보낸 링크가 ${mdKo(st.expiresAt)}까지 열려 있어요.`)];
   lines.push(el('p', { class: 'small' + (st.savedAt ? ' good' : ' muted') }, st.savedAt ? `✓ ${st.to}${iga(st.to)} 자기 캘린더에 저장했어요(${mdKo(st.savedAt)} ${timeOf(st.savedAt)}).` : '아직 캘린더에 저장하지 않았어요.'));
   if (st.question !== false) lines.push(el('p', { class: 'small' }, st.answer ? `답변: ${st.answer}` : '아직 답변이 없어요.'));
-  if (st.askBirthday) lines.push(el('p', { class: 'small muted' }, st.birthDone ? '미팅사주 맛보기에 참여했어요. 궁합 결과는 사람 탭에서 볼 수 있어요(생년월일은 보이지 않아요).' : '미팅사주 맛보기는 아직이에요.'));
+  if (st.askBirthday) lines.push(el('p', { class: 'small muted' }, st.birthDone ? '사주 미팅 조언을 봤어요. 미팅 상대로 저장됐고, 사업 궁합은 사람 탭에서 볼 수 있어요(생년월일은 보이지 않아요).' : '사주 미팅 조언은 아직 보지 않았어요.'));
   const again = el('button', { type: 'button', class: 'link-btn', onclick: () => { if (st.text) showShareText(st.text); } }, '문구 다시 보기');
   const remake = el('button', { type: 'button', class: 'link-btn', onclick: () => { $('#mt-share-form').hidden = false; remake.hidden = true; } }, '새로 만들기');
   const close = el('button', { type: 'button', class: 'link-btn danger', onclick: async () => {
@@ -1429,8 +1429,8 @@ async function fillPerson(body, p) {
   let compat;
   if (c.compat) compat = [el('ul', {}, ...c.compat.lines.map(l => el('li', {}, l))),
     el('p', { class: 'muted small' }, c.compat.why ? `${c.compat.why.me} · ${c.name} ${c.compat.why.other}. ${c.compat.note}` : c.compat.note)];
-  else if (c.needsProfile) compat = [el('p', { class: 'muted small' }, '내 생년월일을 넣으면 궁합을 볼 수 있어요.')];
-  else compat = [el('p', { class: 'muted small' }, '생일을 모르면 궁합은 빼고, 아래 정보로 고른 팁만 보여 드려요. 미팅 안내를 보낼 때 상대에게 생일을 물어볼 수도 있어요.')];
+  else if (c.needsProfile) compat = [el('p', { class: 'muted small' }, '내 생년월일을 넣으면 사업 궁합을 볼 수 있어요.')];
+  else compat = [el('p', { class: 'muted small' }, '생일을 모르면 사업 궁합은 빼고, 위 정보로 고른 팁만 보여 드려요. 미팅 안내에 \'사주로 미팅 조언 듣기\'를 넣으면 상대가 직접 생일을 알려 줄 수 있어요.')];
   // 상대 정보로 고른 팁(사주 근거 아님). 자리 성격을 바꿔 가며 볼 수 있어요.
   const anyTips = Object.values(c.tips ?? {}).some(x => x.length);
   const tipList = el('ul', { class: 'biz-tips' });
@@ -1450,9 +1450,9 @@ async function fillPerson(body, p) {
     el('p', { class: 'p-h' }, '만난 기록'),
     hist.length ? el('ul', { class: 'events p-hist' }, ...hist) : el('p', { class: 'muted small' }, '아직 없어요. 일정에서 만나는 사람으로 고르면 여기에 모여요.'),
     el('p', { class: 'p-h' }, '상대 정보로 고른 팁'), tips,
-    el('p', { class: 'p-h' }, '궁합'), ...compat,
-    c.fromThem ? el('p', { class: 'small fromthem' }, `${c.name}님이 직접 알려 준 생일로 계산해요. 생년월일은 나에게도 보이지 않아요.`) : null,
-    finder, status,
+    el('p', { class: 'p-h' }, '사업 궁합'), ...compat,
+    ...(c.fromThem && !c.compat ? [el('p', { class: 'small fromthem' }, `${c.name}님이 직접 알려 준 사주가 있어요. 내 생년월일을 넣으면 사업 궁합을 볼 수 있어요. 상대 생년월일은 나에게도 보이지 않아요.`)] : []),
+    ...(finder ? [finder] : []), status,
     el('details', { class: 'why' }, el('summary', {}, '정보 고치기'), form),
     el('div', { class: 'p-actions' }, del));
 }

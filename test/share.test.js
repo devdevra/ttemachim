@@ -5,7 +5,7 @@ import { createServer } from 'node:http';
 import { createApp } from '../server/app.js';
 import { shareText, sharePage, pillarBox } from '../server/share.js';
 import { memoryStore } from '../server/store.js';
-import { bizTips, cleanPersonInfo, REL_TIPS, ROLE_TIPS, STYLE_TIPS, dayPillarIndex } from '../src/content/people.js';
+import { bizTips, cleanPersonInfo, REL_TIPS, ROLE_TIPS, STYLE_TIPS, dayPillarIndex, natalPillars, compatCard } from '../src/content/people.js';
 import { meetingAdvice } from '../src/content/meeting.js';
 import { meetingTaste } from '../src/content/guest.js';
 import { runTool } from '../src/assistant/agent.js';
@@ -88,7 +88,7 @@ test('사람 API: 생일 없이 추가, 정보 고치기, 메모는 AI 도구에
   } finally { await s.close(); }
 });
 
-test('안내 문구: 생일 이야기는 넣지 않고, 링크는 맨 끝. 받는 페이지는 명함 + 미팅사주 맛보기', () => {
+test('안내 문구: 생일 이야기는 넣지 않고, 링크는 맨 끝. 받는 페이지는 명함 + 사주로 미팅 조언 듣기', () => {
   const rec = { to: '김 대표님', from: '제이크', start: '2026-12-03T05:00:00Z', end: '2026-12-03T06:00:00Z', title: null, info: null, location: null, askBirthday: true, question: '꼭 다룰 주제가 있을까요?' };
   const a = shareText(rec, 'https://x/s/abc');
   assert.match(a, /12월 3일\(목\) 오후 2시/);
@@ -98,24 +98,35 @@ test('안내 문구: 생일 이야기는 넣지 않고, 링크는 맨 끝. 받�
   const page = sharePage({ ...rec, eventId: 'e1', expiresAt: '2026-12-16T00:00:00Z', answer: null, birthDone: false, declined: false }, 'a'.repeat(24), { base: 'https://x' });
   assert.match(page, /12월 3일 목요일/);
   assert.match(page, /오후 2:00 – 오후 3:00/);
-  assert.match(page, /미팅사주 맛보기/);
-  assert.match(page, /제이크님과의 미팅 궁합/);
-  assert.match(page, /암호화되어 제이크님에게 제공되지 않아요/);
-  assert.match(page, /제이크님도 이 미팅의 궁합 결과는 볼 수 있어요/);
+  assert.match(page, /사주로 미팅 조언 듣기/);
+  assert.match(page, /name="time" type="time"/); // 태어난 시각(선택)
+  assert.doesNotMatch(page, /name="time"[^>]*required/);
+  assert.match(page, /암호화되어 저장되고 제이크님에게 제공되지 않아요/);
+  assert.match(page, /제이크님도 두 분의 사업 궁합 결과는 볼 수 있어요/);
   assert.match(page, /name="consent"/);
   assert.match(page, /답변 보내고 캘린더에 저장/);
   assert.match(page, /\/s\/a{24}\/ics/);
   assert.doesNotMatch(page, /<script/);
   const plain = sharePage({ ...rec, question: null, askBirthday: false, eventId: 'e1', expiresAt: '2026-12-16T00:00:00Z' }, 'a'.repeat(24), { base: 'https://x' });
-  assert.doesNotMatch(plain, /미팅사주|textarea/);
+  assert.doesNotMatch(plain, /미팅 조언|textarea/);
   assert.match(plain, /href="\/s\/a{24}\/gcal"/);
 });
 
-test('미팅사주 맛보기: 받은 사람 쪽 문장, 간지 이름 없음, 금지어 없음', () => {
+test('사주 미팅 조언: 받은 사람 쪽 문장, 간지·오행 이름 없음, 금지어 없음', () => {
   for (let g = 0; g < 60; g += 7) {
     const t = meetingTaste(g, me, '2026-12-03', '제이크');
     assert.ok(t.day && t.pair.length >= 1);
+    assert.equal(t.self, null); // 예전 기록(일주만)은 강점 줄 없음
     for (const l of [t.day, ...t.pair]) { assert.doesNotMatch(l, FORBIDDEN); assert.doesNotMatch(l, /[甲-龥]|일간|일지|갑|을목|병화/); }
+  }
+  for (const [d, tm] of [['1985-11-02', '07:30'], ['1992-03-14', null], ['1970-08-30', '23:10'], ['2001-01-20', '12:00']]) {
+    const n = natalPillars(d, tm);
+    assert.equal(n.day, dayPillarIndex(d));
+    assert.equal(n.hour == null, tm == null);
+    const t = meetingTaste(n, me, '2026-12-03', '제이크');
+    assert.ok(t.self, '사주 전체가 있으면 나의 미팅 강점 한 줄');
+    assert.equal(t.hourKnown, tm != null);
+    for (const l of [t.day, t.self, ...t.pair]) { assert.doesNotMatch(l, FORBIDDEN); assert.doesNotMatch(l, /[甲-龥]|일간|일지|목 기운|화 기운|토 기운|금 기운|수 기운/); }
   }
   const solo = meetingTaste(3, null, '2026-12-03', '제이크');
   assert.equal(solo.pair.length, 0);
@@ -126,6 +137,12 @@ test('일주 상자: 열쇠가 다르면 못 열고, 0~59만 받음', () => {
   const a = pillarBox('k1'), b = pillarBox('k2');
   const box = a.seal(17);
   assert.equal(a.open(box), 17);
+  assert.equal(a.natal(box), null); // 예전 상자는 일주만
+  const nb = a.seal({ year: 1, month: 2, day: 33, hour: null });
+  assert.equal(a.open(nb), 33);
+  assert.deepEqual(a.natal(nb), { year: 1, month: 2, day: 33, hour: null });
+  assert.equal(b.natal(nb), null);
+  assert.equal(a.open(a.seal({ year: 1, month: 2, day: 61, hour: 3 })), null);
   assert.equal(b.open(box), null);
   assert.equal(a.open(a.seal(99)), null);
   assert.equal(a.open('garbage'), null);
@@ -175,10 +192,13 @@ test('미팅 안내 링크: 만들기, 답 한 번, 생일은 일주만 암호�
     assert.match(icsBody, /DTSTART:20261202T050000Z/);
     assert.equal((await s.form(path, { do: 'answer', answer: '또' })).status, 409);
     assert.equal((await s.form(path, { do: 'birth', date: '1985-11-02' })).status, 400); // 동의 없음
-    const bt = await s.form(path, { do: 'birth', date: '1985-11-02', consent: 'yes' });
+    assert.equal((await s.form(path, { do: 'birth', date: '1985-11-02', time: '25:00', consent: 'yes' })).status, 400); // 시각 형식
+    const bt = await s.form(path, { do: 'birth', date: '1985-11-02', time: '07:30', consent: 'yes' });
     assert.equal(bt.status, 200);
     assert.match(bt.text, /이날의 결/);
-    assert.doesNotMatch(bt.text, /1985/);
+    assert.match(bt.text, /나의 미팅 강점/);
+    assert.match(bt.text, /태어난 시각까지 넣어/);
+    assert.doesNotMatch(bt.text, /1985|07:30/);
     assert.match(await (await fetch(s.base + path)).text(), /이날의 결/); // 다시 열어도 결과
 
     // 저장된 사람: 생년월일도 일주 번호도 그대로 남지 않고 암호 상자만
@@ -187,6 +207,7 @@ test('미팅 안내 링크: 만들기, 답 한 번, 생일은 일주만 암호�
     assert.equal(p.pillar, undefined);
     assert.ok(p.sealed);
     assert.equal(JSON.stringify(stored).includes('1985'), false);
+    assert.equal(p.natal, undefined); // 네 기둥 번호도 상자 안에만
     // 보낸 사람 화면: 일주·근거는 숨기고 궁합 결과만
     await s.post('/api/profile', { ...me, consent: true });
     const view = await s.get(`/api/people/${p.id}`);
@@ -198,6 +219,8 @@ test('미팅 안내 링크: 만들기, 답 한 번, 생일은 일주만 암호�
     // 계산에는 쓰여요
     const ctx = await s.app.openUser('local');
     assert.equal(ctx.people.find(x => x.id === p.id).pillar, dayPillarIndex('1985-11-02'));
+    assert.deepEqual(ctx.people.find(x => x.id === p.id).natal, natalPillars('1985-11-02', '07:30'));
+    assert.match(view.compat.note, /태어난 시각 포함/);
     const adv = await s.get(`/api/events/${eid}/advice`);
     assert.ok(adv.person.line);
     assert.equal(adv.person.fromThem, true);
@@ -231,7 +254,7 @@ test('미팅 안내 링크: 생일 거절, 새로 만들면 앞 링크는 닫힘
     const b = await s.post(`/api/events/${eid}/share`, { to: '박 팀장님', from: '제이크' });
     assert.equal((await fetch(s.base + pa)).status, 404);
     const pb = new URL(b.body.url).pathname;
-    assert.doesNotMatch(await (await fetch(s.base + pb)).text(), /미팅사주 맛보기/);
+    assert.doesNotMatch(await (await fetch(s.base + pb)).text(), /미팅 조언/);
     await s.post(`/api/events/${eid}/delete`, {});
     assert.equal((await fetch(s.base + pb)).status, 410);
     assert.equal((await fetch(s.base + '/s/short')).status, 404);
@@ -249,4 +272,15 @@ test('미팅 안내 링크: 14일 뒤에는 열리지 않음', async () => {
     now += 15 * 864e5;
     assert.equal((await fetch(s.base + path)).status, 404);
   } finally { await s.close(); }
+});
+
+test('사업 궁합: 상대가 알려 준 사주 전체로 서로 채워 주는 기운을 봐요', () => {
+  let fills = 0;
+  for (const [d, tm] of [['1985-11-02', '07:30'], ['1992-03-14', null], ['1970-08-30', '23:10'], ['2001-01-20', '12:00'], ['1966-06-06', '15:00'], ['1999-12-31', '04:00']]) {
+    const natal = natalPillars(d, tm);
+    const c = compatCard(me, { id: 'x', name: '박', pillar: natal.day, natal });
+    assert.ok(c.lines.length >= 1);
+    fills += c.lines.filter(l => /채워 줄 수|의견을 구해/.test(l)).length;
+  }
+  assert.ok(fills > 0, '채워 주는 기운 줄이 적어도 한 번은 나와요');
 });
