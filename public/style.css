@@ -902,3 +902,8 @@ button.ab-ev:active { transform: scale(.98) }
 .dayfoot { display: flex; justify-content: space-between; gap: 10px; color: var(--muted); padding-top: 10px; border-top: 1px solid var(--line) }
 .dayfoot span:first-child { font-weight: 600; color: var(--fg) }
 .dayfoot:has(span:empty + span:empty) { display: none }
+
+/* 1단계 다듬기: 다음 미팅 카드 안 브리핑은 한 줄씩만 */
+.next-outfit > span, .next-alerts li { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden }
+.next-alerts { list-style: none; padding-left: 0 }
+.next-alerts li::before { content: '! '; font-weight: 800; color: var(--mark) }

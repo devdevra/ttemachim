@@ -230,11 +230,11 @@ function renderNext() {
   const o = merged ? story.day.outfit : null;
   $('#next-brief').hidden = !merged || (!o && !story.day.alerts.length);
   if (merged) {
-    $('#next-outfit').hidden = !o; $('#next-outfit-t').textContent = (o?.eventId === focus.id ? o.short : o?.line) ?? '';
+    $('#next-outfit').hidden = !o; $('#next-outfit-t').textContent = (o?.short ?? o?.line) ?? '';
     $('#next-swatch').hidden = !o?.hex; if (o?.hex) $('#next-swatch').style.background = o.hex;
-    // 카드가 길어지지 않게 주의할 시간은 두 줄까지, 나머지는 개수만.
+    // 시안처럼 카드는 짧게: 옷은 한 줄, 주의할 시간은 첫 줄과 개수만. 자세한 건 미팅 준비에서.
     const al = story.day.alerts;
-    $('#next-alerts').replaceChildren(...al.slice(0, 2).map(a => el('li', {}, a.text)), ...(al.length > 2 ? [el('li', { class: 'more-n' }, `겹치는 시간 ${al.length - 2}곳 더 있어요. 일정 탭에서 볼 수 있어요.`)] : []));
+    $('#next-alerts').replaceChildren(...(al.length ? [el('li', {}, al.length > 1 ? `주의할 시간 ${al.length}곳 · ${al[0].text}` : al[0].text)] : []));
   }
   document.body.classList.toggle('brief-merged', merged);
   renderDayNotes();
