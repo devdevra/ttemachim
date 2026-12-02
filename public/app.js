@@ -839,7 +839,18 @@ async function refresh() { state = await api('/api/state'); calCache.clear(); re
 // 타로
 // 나전 타로 그림: 작은 그림 /assets/tarot/<id>.webp(300px), 큰 그림 /assets/tarot/lg/<id>.webp(840px),
 // 3D는 공통 카드 모델 /assets/tarot/card.glb에 큰 그림을 끼워 씀. 오늘 탭은 뒷면 세 장 중 하나를 고르면 뽑기 화면에서 3D로 뽑혀요.
-const tarotSrc = (id, lg) => `/assets/tarot/${lg ? 'lg/' : ''}${encodeURIComponent(id)}.webp`;
+// 그림은 Cloudflare(index.html의 <meta name="tarot-cdn">)에서 받아요. 비어 있거나 CDN이 실패하면 이 서버(/assets/tarot)에서.
+const TAROT_LOCAL = '/assets/tarot';
+const TAROT_CDN = (document.querySelector('meta[name="tarot-cdn"]')?.content || '').trim().replace(/\/$/, '');
+let tarotBase = TAROT_CDN || TAROT_LOCAL;
+const tarotSrc = (id, lg) => `${tarotBase}/${lg ? 'lg/' : ''}${encodeURIComponent(id)}.webp`;
+// CDN 그림이 안 열리면 그 뒤로는 이 서버에서 받음
+document.addEventListener('error', e => {
+  const img = e.target;
+  if (!TAROT_CDN || !(img instanceof HTMLImageElement) || !img.src.startsWith(TAROT_CDN + '/')) return;
+  tarotBase = TAROT_LOCAL; img.src = TAROT_LOCAL + img.src.slice(TAROT_CDN.length);
+}, true);
+if (TAROT_CDN) document.querySelectorAll('#tarot-pick img').forEach(i => { i.src = tarotSrc('back'); });
 const tarotArt = (c, kicker) => el('button', { type: 'button', class: `tarot-art press${c.reversed ? ' rev' : ''}`, 'aria-label': `${c.ko} 카드 크게 보기`, onclick: () => openTarotView(c, { kicker }) },
   el('img', { src: tarotSrc(c.id), alt: '', width: '300', height: '514', loading: 'lazy', decoding: 'async' }));
 const tarotFace = c => el('div', { class: `tarot-card face${c.reversed ? ' rev' : ''}` },
@@ -886,7 +897,7 @@ async function openTarotView(c, { draw = false, kicker = '타로 카드' } = {})
   try {
     const mod = await import('/vendor/tarot-3d.js');
     if (!d.open || run !== tarotRun) return;
-    const stage = mod.showCard(box, { model: '/assets/tarot/card.glb', front: tarotSrc(c.id, true), back: tarotSrc('back', true) }, { reversed: !!c.reversed, reducedMotion: reduced, mode: draw ? 'draw' : 'view' });
+    const stage = mod.showCard(box, { model: `${tarotBase}/card.glb`, front: tarotSrc(c.id, true), back: tarotSrc('back', true) }, { reversed: !!c.reversed, reducedMotion: reduced, mode: draw ? 'draw' : 'view' });
     tarotStage = stage;
     if (!(await stage.ready) || tarotStage !== stage) return;
     card.hidden = true; d.classList.add('is3d'); // 3D가 뜨면 그림은 숨김

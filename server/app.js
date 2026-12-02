@@ -798,7 +798,7 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
       const file = join(PUBLIC, rel);
       const data = await readFile(file).catch(() => null);
       if (!data) return send(404, { error: '없는 파일입니다.' });
-      res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'self'; script-src 'self' https://js.tosspayments.com; connect-src 'self' blob: https://*.tosspayments.com; frame-src https://*.tosspayments.com; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:" });
+      res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'self'; script-src 'self' https://js.tosspayments.com; connect-src 'self' blob: https://ttemachim-assets.pages.dev https://*.tosspayments.com; frame-src https://*.tosspayments.com; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://ttemachim-assets.pages.dev" });
       res.end(req.method === 'HEAD' ? undefined : data);
     } catch (err) {
       console.error(err);
