@@ -337,9 +337,14 @@
         <div class="appbar"><span class="ab-brand"><img src="/assets/brand-mark.svg" alt="" width="27" height="27">때마침</span><span class="ab-acts"><button type="button" class="ab-btn" data-go="settings" aria-label="설정"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.6 3.2.6-1h3.6l.6 1 .5 1.5 1.4.8 1.5-.4 1.2.1 1.8 3.2-.5 1.1-1.1 1.1v1.7l1.1 1.1.5 1.1-1.8 3.2-1.2.1-1.5-.4-1.4.8-.5 1.5-.6 1h-3.6l-.6-1-.5-1.5-1.4-.8-1.5.4-1.2-.1-1.8-3.2.5-1.1 1.1-1.1v-1.7L3.8 9.5l-.5-1.1 1.8-3.2 1.2-.1 1.5.4 1.4-.8.4-1.5z"/><circle cx="12" cy="11.5" r="3.1"/></svg></button></span></div>
         <span class="tag" id="provider-chip" hidden></span>
         
+        <div class="chat-name"><h1 id="chat-title" class="name">마침이</h1><p class="muted small chat-sub">일정 비서</p></div>
         <button type="button" class="mascot lg" id="mascot-chat" aria-label="마침이"><img src="/assets/machimi.webp" alt="" width="112" height="112"></button>
-        <h1 id="chat-title" class="name">마침이</h1>
-        <p class="muted small chat-sub">내 일정 비서</p>
+        <div class="chat-start" id="chat-start">
+          <p class="cs-h">어떤 미팅을 준비할까요?</p>
+          <p class="cs-sub muted">빈 시간을 찾고, 만날 상대에 맞춰<br>미팅을 준비해 드려요.</p>
+          <ul class="cs-list" id="cs-list"></ul>
+          <p class="cs-note small muted">마침이가 고른 시간은 승인하셔야 캘린더에 들어가요.</p>
+        </div>
       </header>
       <div class="log" id="log" aria-live="polite"></div>
       <div class="quick" id="quick"></div>

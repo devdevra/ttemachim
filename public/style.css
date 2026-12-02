@@ -1200,3 +1200,38 @@ button, .chip, .tab, .tabs a, .wkstrip .wd, .seg-opt, [role="button"] { -webkit-
 .ps-memo { margin: 0; font-size: 14.5px; color: var(--muted); white-space: pre-wrap }
 .ps-card .events.p-hist li { border-bottom: 1px solid var(--line-soft) }
 .ps-card .events.p-hist li:last-child { border-bottom: 0 }
+
+/* 마침이 탭: 대화 전에는 '어떤 미팅을 준비할까요?'와 할 일 목록, 대화가 시작되면 위는 작은 머리줄 */
+#view-chat .chat-top { display: grid; grid-template-columns: auto 1fr; align-items: center; column-gap: 12px; text-align: left; padding-bottom: 10px }
+#view-chat .chat-top > .appbar, #view-chat .chat-top > #provider-chip { grid-column: 1 / -1 }
+#view-chat .chat-top > #provider-chip { justify-self: start }
+.chat-name { grid-column: 2; grid-row: 3; display: flex; align-items: baseline; gap: 8px; min-width: 0 }
+.chat-name .name { margin: 0; font: 800 22px/1.2 var(--display) }
+.chat-name .chat-sub { margin: 0 }
+#view-chat .chat-top .mascot.lg { grid-column: 1; grid-row: 3; width: 48px; height: 48px; border-radius: 14px }
+#view-chat .chat-top .mascot.lg::after { display: none }
+#view-chat:has(#log > :nth-child(2)) .chat-sub { display: inline }
+.chat-start { display: none }
+/* 시작 화면 */
+#view-chat.start .chat-top { display: flex; flex-direction: column; align-items: stretch; border-bottom: 0; padding-bottom: 0 }
+#view-chat.start .chat-name { order: 1; margin: 2px 0 6px }
+#view-chat.start .chat-name .name { font-size: 28px }
+#view-chat.start .chat-top .mascot.lg { order: 2; align-self: center; width: 112px; height: 112px; border-radius: 50%; background: var(--sage); margin-top: 8px }
+#view-chat.start .chat-top .mascot.lg img { width: 92%; height: 92%; margin: 4%; object-fit: contain }
+#view-chat.start .chat-top .mascot.lg::after { display: block }
+#view-chat.start .chat-start { order: 3; display: flex; flex-direction: column; align-items: stretch; gap: 6px; text-align: center; margin-top: 14px }
+.cs-h { margin: 0; font: 800 21px/1.3 var(--display) }
+.cs-sub { margin: 0 0 12px; font-size: 14px; line-height: 1.5 }
+.cs-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line-soft); border-radius: 18px; background: var(--surface); overflow: hidden; text-align: left }
+.cs-list li + li { border-top: 1px solid var(--line-soft) }
+.cs-row { width: 100%; min-height: 56px; display: grid; grid-template-columns: 22px 1fr 18px; align-items: center; gap: 12px; padding: 0 16px; border: 0; background: none; color: var(--fg); font: 600 15px/1.3 var(--body); text-align: left; cursor: pointer; transition: background-color 120ms var(--e-out) }
+.cs-row:active { background: var(--fill) }
+.cs-ic, .cs-go { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round }
+.cs-go { width: 16px; height: 16px; color: var(--muted) }
+.cs-note { margin: 8px 0 0 }
+#view-chat.start .log { visibility: hidden; min-height: 0; flex: 1 }
+#view-chat.start .quick { display: none }
+body.typing #view-chat.start .chat-top .mascot.lg { width: 56px; height: 56px }
+body.typing #view-chat.start .cs-sub, body.typing #view-chat.start .cs-note { display: none }
+@media (max-height: 700px) { #view-chat.start .chat-top .mascot.lg { width: 84px; height: 84px } }
+#view-chat.start .chat-top > #provider-chip { align-self: flex-start }

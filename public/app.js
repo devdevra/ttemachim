@@ -2015,7 +2015,15 @@ function renderQuick() {
   if (who) out.push([`${who.name} 미팅 잡기`, `다음 주에 ${who.name}님이랑 미팅 잡아 줘`]);
   out.push(['다음 주 미팅 잡기', '다음 주에 미팅 잡아 줘'], ['이번 주 일정 정리', '이번 주 일정 정리해 줘']);
   $('#quick').replaceChildren(...out.slice(0, 3).map(([label, text]) => el('button', { type: 'button', class: 'chip', 'data-say': text }, label)));
+  // 대화를 시작하기 전: 큰 줄 목록으로(아이콘 + 할 일 + ↗)
+  const icOf = l => /승인/.test(l) ? 'M5 12.5l4.5 4.5L19 7.5' : /정리|브리핑/.test(l) ? 'M4 6h10M4 12h16M4 18h12' : /준비/.test(l) ? 'M9 4h6v3H9zM6 6h12v14H6z' : who && l.startsWith(who.name) ? 'M16 19v-1a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v1M10 10a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM20 19v-1a4 4 0 0 0-3-3.9M15 3.1a3.5 3.5 0 0 1 0 6.8' : 'M4 7h16M4 7v12h16V7M4 7V5h16v2M8 3v4M16 3v4';
+  $('#cs-list').replaceChildren(...out.slice(0, 4).map(([label, text]) => el('li', {}, el('button', { type: 'button', class: 'cs-row', 'data-say': text },
+    svg(icOf(label), 'cs-ic'), el('span', {}, who && label.startsWith(who.name) ? `${who.name} 님과 미팅 잡기` : label), svg('M7 17 17 7M9 7h8v8', 'cs-go')))));
 }
+// 대화가 비어 있으면(인사만 있으면) 시작 화면으로 보여요.
+function chatMode() { $('#view-chat').classList.toggle('start', ![...$('#log').children].some(c => !c.classList.contains('intro'))); }
+new MutationObserver(chatMode).observe($('#log'), { childList: true });
+chatMode();
 // ───── 말로 입력하기: 브라우저의 음성 인식을 쓰고, 글자로 바꿔 입력칸에만 넣어요(자동으로 보내지 않음) ─────
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 if (SR) {
