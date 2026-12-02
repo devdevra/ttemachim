@@ -837,8 +837,8 @@ $('#mcp-copy').addEventListener('click', () => copy(state.mcp.url, $('#mcp-statu
 async function refresh() { state = await api('/api/state'); calCache.clear(); renderToday(); renderMcp(); renderBriefing(); renderStory(); if (current === 'cal') renderCal(false); }
 
 // 타로
-// 나전 타로 그림: 작은 그림 /assets/tarot/<id>.webp(300px), 큰 그림 /assets/tarot/lg/<id>.webp(640px),
-// 3D 모델 /assets/tarot/3d/<id>.glb. 오늘 탭은 뒷면 세 장 중 하나를 고르면 뽑기 화면에서 3D로 뽑혀요.
+// 나전 타로 그림: 작은 그림 /assets/tarot/<id>.webp(300px), 큰 그림 /assets/tarot/lg/<id>.webp(840px),
+// 3D는 공통 카드 모델 /assets/tarot/card.glb에 큰 그림을 끼워 씀. 오늘 탭은 뒷면 세 장 중 하나를 고르면 뽑기 화면에서 3D로 뽑혀요.
 const tarotSrc = (id, lg) => `/assets/tarot/${lg ? 'lg/' : ''}${encodeURIComponent(id)}.webp`;
 const tarotArt = (c, kicker) => el('button', { type: 'button', class: `tarot-art press${c.reversed ? ' rev' : ''}`, 'aria-label': `${c.ko} 카드 크게 보기`, onclick: () => openTarotView(c, { kicker }) },
   el('img', { src: tarotSrc(c.id), alt: '', width: '300', height: '514', loading: 'lazy', decoding: 'async' }));
@@ -886,7 +886,7 @@ async function openTarotView(c, { draw = false, kicker = '타로 카드' } = {})
   try {
     const mod = await import('/vendor/tarot-3d.js');
     if (!d.open || run !== tarotRun) return;
-    const stage = mod.showCard(box, `/assets/tarot/3d/${encodeURIComponent(c.id)}.glb`, { reversed: !!c.reversed, reducedMotion: reduced, mode: draw ? 'draw' : 'view' });
+    const stage = mod.showCard(box, { model: '/assets/tarot/card.glb', front: tarotSrc(c.id, true), back: tarotSrc('back', true) }, { reversed: !!c.reversed, reducedMotion: reduced, mode: draw ? 'draw' : 'view' });
     tarotStage = stage;
     if (!(await stage.ready) || tarotStage !== stage) return;
     card.hidden = true; d.classList.add('is3d'); // 3D가 뜨면 그림은 숨김

@@ -1,9 +1,10 @@
 // 나전 타로 3D 보기 묶음의 입구. scripts/build-tarot3d.mjs가 three.js r128(GLTFLoader 포함)과 함께
 // public/vendor/tarot-3d.js로 묶습니다. 카드를 뽑거나 크게 볼 때만 불러옵니다.
-// 카드 모델: public/assets/tarot/3d/<카드 id>.glb (Blender에서 만든 70×120mm 카드, 앞면·공통 뒷면 내장).
+// 카드 모델은 78장이 모두 같은 모양이라 하나(public/assets/tarot/card.glb, 70×120×0.8mm, 그림 자리만 있음)만 받고,
+// 앞면 그림(lg/<카드 id>.webp)과 공통 뒷면(lg/back.webp)을 불러와 끼웁니다. 같은 파일은 브라우저가 한 번만 받아요.
 import {
   AdditiveBlending, AmbientLight, Box3, BufferGeometry, CanvasTexture, DirectionalLight, Float32BufferAttribute, Group,
-  HemisphereLight, PerspectiveCamera, Points, PointsMaterial, Scene, Vector3, WebGLRenderer, sRGBEncoding
+  HemisphereLight, PerspectiveCamera, TextureLoader, Points, PointsMaterial, Scene, Vector3, WebGLRenderer, sRGBEncoding
 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
@@ -27,7 +28,7 @@ const easeInOut = x => x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2
  * reversed면 앞면이 거꾸로(180도) 섭니다. 끌면 좌우로 기울여 볼 수 있어요.
  * 반환: { ready: Promise<boolean> (모델이 뜨면), done: Promise (앞면이 다 보이면), dispose() }
  */
-export function showCard(host, url, { reversed = false, reducedMotion = false, mode = 'view' } = {}) {
+export function showCard(host, { model, front, back }, { reversed = false, reducedMotion = false, mode = 'view' } = {}) {
   const renderer = new WebGLRenderer({ antialias: true, alpha: true });
   renderer.outputEncoding = sRGBEncoding; renderer.setClearColor(0x000000, 0);
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -112,19 +113,33 @@ export function showCard(host, url, { reversed = false, reducedMotion = false, m
   const end = () => { if (!drag) return; drag = null; target = 0; kick(); };
   el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
 
-  const ready = new Promise((resolve, reject) => {
-    new GLTFLoader().load(url, gltf => {
-      if (disposed) return resolve(false);
-      const root = gltf.scene;
-      // 모델 가운데를 원점으로, 카드 면이 카메라(+Z)를 보게
-      const box = new Box3().setFromObject(root), c = box.getCenter(new Vector3()), size = box.getSize(new Vector3());
-      root.position.sub(c);
-      // Blender 내보내기는 Y-up이라 카드가 바닥에 누워(앞면 +Y) 있습니다. 세워서 앞면이 +Z(카메라)를 보게.
-      const upright = new Group(); upright.add(root);
-      if (size.y < size.z) upright.rotation.x = Math.PI / 2;
-      const holder = new Group(); holder.add(upright);
-      card = holder; scene.add(card); fit(); kick(); resolve(true);
-    }, undefined, reject);
+  // 그림 한 장 불러오기. glTF 그림 좌표에 맞게 뒤집지 않고 sRGB로
+  const tex = url => new Promise((res, rej) => new TextureLoader().load(url, t => {
+    t.flipY = false; t.encoding = sRGBEncoding; t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy()); res(t);
+  }, undefined, rej));
+  const textures = [];
+  const ready = Promise.all([
+    new Promise((res, rej) => new GLTFLoader().load(model, res, undefined, rej)), tex(front), tex(back)
+  ]).then(([gltf, ft, bt]) => {
+    textures.push(ft, bt);
+    if (disposed) return false;
+    const root = gltf.scene;
+    // 그림 자리(M_Art_Front / M_Art_Back, 빛을 받지 않는 발광 재질)에 이 카드의 그림을 끼움
+    root.traverse(o => {
+      for (const m of [].concat(o.material || [])) {
+        const t = m.name === 'M_Art_Front' ? ft : m.name === 'M_Art_Back' ? bt : null;
+        if (!t) continue;
+        m.emissiveMap?.dispose(); m.emissiveMap = t; m.needsUpdate = true;
+      }
+    });
+    // 모델 가운데를 원점으로, 카드 면이 카메라(+Z)를 보게
+    const box = new Box3().setFromObject(root), c = box.getCenter(new Vector3()), size = box.getSize(new Vector3());
+    root.position.sub(c);
+    // Blender 내보내기는 Y-up이라 카드가 바닥에 누워(앞면 +Y) 있습니다. 세워서 앞면이 +Z(카메라)를 보게.
+    const upright = new Group(); upright.add(root);
+    if (size.y < size.z) upright.rotation.x = Math.PI / 2;
+    const holder = new Group(); holder.add(upright);
+    card = holder; scene.add(card); fit(); kick(); return true;
   });
   el.addEventListener('webglcontextlost', e => { e.preventDefault(); host.dataset.lost = '1'; resolveDone(); });
 
@@ -132,6 +147,7 @@ export function showCard(host, url, { reversed = false, reducedMotion = false, m
     ready, done,
     dispose() {
       disposed = true; cancelAnimationFrame(raf); ro.disconnect(); resolveDone();
+      textures.forEach(t => t.dispose());
       if (dust) { dust.geometry.dispose(); dust.material.map.dispose(); dust.material.dispose(); }
       renderer.dispose(); renderer.forceContextLoss?.(); el.remove();
     }
