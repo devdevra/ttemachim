@@ -255,7 +255,7 @@ function renderNext() {
   const focus = line?.eventId ? state.events.find(x => x.id === line.eventId) : null;
   const e = focus ?? state.events.find(x => !x.allDay && x.busy !== false && Date.parse(x.end) > now);
   const card = $('#next-card');
-  card.hidden = !e; clearInterval(nextTimer);
+  card.hidden = !e; clearInterval(nextTimer); card.classList.remove('is-soon');
   $('#next-story').hidden = !focus;
   if (focus) { $('#next-eyebrow').textContent = line.eyebrow; $('#next-line').textContent = line.short ?? line.text; $('#next-act').textContent = line.action ? `${line.action.label} ›` : ''; }
   // 오늘 브리핑 합치기: 오늘 자리를 가리키면 옷 한 벌·주의할 시간은 이 카드에, 날씨·빈 시간은 오늘 일정 아래로.
@@ -289,6 +289,8 @@ function renderNext() {
     const text = left <= 0 ? (Date.parse(e.end) > Date.now() ? '진행 중' : '끝났어요') : m < 60 ? `${m}분 남음` : m < 1440 ? `${Math.floor(m / 60)}시간 ${m % 60}분 남음` : `${Math.floor(m / 1440)}일 뒤`;
     const cd = $('#next-cd');
     if (cd.textContent !== text) { const b = el('b', { class: cd.textContent ? 'tick' : '' }, text); cd.replaceChildren(b); }
+    // 시작 30분 안이면 테두리를 도는 빛으로 '곧'을 알려요(움직임 줄이기면 멈춘 테두리).
+    card.classList.toggle('is-soon', left > 0 && left <= 30 * 60000);
   };
   $('#next-cd').textContent = ''; tick();
   nextTimer = setInterval(tick, 30000);
@@ -484,6 +486,7 @@ async function say(text) {
   bubble('me', text); $('#input').value = '';
   const wait = bubble('bot wait', ''); wait.setAttribute('aria-label', '마침이가 생각하는 중이에요'); wait.append(el('i'), el('i'), el('i'));
   const send = $('#composer button'); send.disabled = true;
+  $('#composer').classList.add('thinking'); // 답을 쓰는 동안 입력창이 숨쉬어요
   mascot.react('chatWait');
   try {
     const r = await api('/api/chat', { text });
@@ -496,7 +499,7 @@ async function say(text) {
     mascot.react(r.proposals.length ? 'chatProposal' : 'chatReply');
     await refresh();
   } catch (err) { wait.remove(); bubble('err', err.message); mascot.react(err.data?.code === 'daily_limit' ? 'limit' : 'error'); }
-  finally { send.disabled = false; }
+  finally { send.disabled = false; $('#composer').classList.remove('thinking'); }
 }
 
 // 연동할 앱. 연결 방법은 각 앱의 공식 문서 기준(2026-11-30 확인).
@@ -1837,7 +1840,12 @@ if (SR) {
   const mic = $('#mic'), note = $('#mic-note'); mic.hidden = false;
   let rec = null, base = '';
   const say2 = t => { note.hidden = !t; note.textContent = t ?? ''; };
-  const stop = () => { mic.setAttribute('aria-pressed', 'false'); rec = null; };
+  // 음성 빛: 듣는 동안 입력창 아래에 빛이 흐르고, 말소리가 들리거나 글자가 바뀔 때 잠깐 밝아져요.
+  // 마이크를 따로 열지 않고 음성 인식 이벤트만 써요(목소리를 이 앱이 따로 듣지 않음).
+  const box = $('#composer'); let bumpT = 0;
+  const glow = on => { box.classList.toggle('listening', on); if (!on) box.classList.remove('voiced'); };
+  const bump = () => { box.classList.add('voiced'); clearTimeout(bumpT); bumpT = setTimeout(() => box.classList.remove('voiced'), 450); };
+  const stop = () => { mic.setAttribute('aria-pressed', 'false'); rec = null; glow(false); };
   mic.addEventListener('click', () => {
     if (rec) { rec.stop(); return; }
     let told = false; try { told = localStorage.getItem('ttemachim:mic-told') === '1'; } catch {}
@@ -1845,10 +1853,11 @@ if (SR) {
     try {
       rec = new SR(); rec.lang = 'ko-KR'; rec.interimResults = true; rec.continuous = false;
       base = $('#input').value.trim();
-      rec.onresult = e => { const t = [...e.results].map(r => r[0].transcript).join(''); $('#input').value = [base, t.trim()].filter(Boolean).join(' ').slice(0, 2000); };
+      rec.onsoundstart = bump; rec.onspeechstart = bump;
+      rec.onresult = e => { bump(); const t = [...e.results].map(r => r[0].transcript).join(''); $('#input').value = [base, t.trim()].filter(Boolean).join(' ').slice(0, 2000); };
       rec.onerror = e => { say2(e.error === 'not-allowed' || e.error === 'service-not-allowed' ? '마이크 권한이 꺼져 있어요. 브라우저 설정에서 이 사이트의 마이크를 허용해 주세요.' : e.error === 'no-speech' ? '말소리가 들리지 않았어요. 다시 눌러 주세요.' : '음성을 글자로 바꾸지 못했어요.'); };
       rec.onend = () => { stop(); if ($('#input').value.trim()) $('#input').focus(); };
-      rec.start(); mic.setAttribute('aria-pressed', 'true'); say2('듣고 있어요. 다 말했으면 버튼을 다시 눌러 주세요.');
+      rec.start(); glow(true); mic.setAttribute('aria-pressed', 'true'); say2('듣고 있어요. 다 말했으면 버튼을 다시 눌러 주세요.');
       rec.addEventListener('end', () => { if (note.textContent.startsWith('듣고')) say2(null); });
     } catch { stop(); say2('음성 입력을 시작하지 못했어요.'); }
   });

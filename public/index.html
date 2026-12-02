@@ -25,6 +25,7 @@
         <button type="button" class="add-btn press" id="today-add" aria-label="오늘 일정 넣기"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
       </header>
       <button type="button" class="next press" id="next-card" hidden>
+        <span class="fx-beam" aria-hidden="true"></span>
         <span class="next-k"><span class="next-dot" aria-hidden="true"></span><span id="next-when"></span><span class="next-cd" id="next-cd"></span></span>
         <span class="next-t" id="next-title"></span>
         <span class="next-time" id="next-time"></span>
@@ -90,7 +91,7 @@
         <div class="block-head"><h2>방금 끝난 미팅</h2></div>
         <ul class="events" id="after-list"></ul>
       </div>
-      <div class="card gold" id="pending-today" hidden>
+      <div class="card gold fx-pulse" id="pending-today" hidden>
         <div class="card-head"><p class="card-title">승인을 기다리는 일정</p><span class="tag gold" id="pending-count"></span></div>
         <button type="button" class="btn primary" data-go="chat">확인하러 가기</button>
       </div>

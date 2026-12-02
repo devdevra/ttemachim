@@ -918,3 +918,42 @@ button.ab-ev:active { transform: scale(.98) }
 .week-grid li { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 2px; border-radius: 12px; background: var(--fill) }
 .week-grid b { font: 700 20px/1.1 var(--display); color: var(--accent) }
 .week-grid span { font-size: 12px; color: var(--muted); text-align: center }
+
+/* 빛 효과 4곳(libraries.dev Border Beam·Voice glow를 참고해 우리 색으로 직접 만듦, 코드는 가져오지 않음).
+   의미 있는 신호에만 써요: 곧 시작하는 미팅, 마침이 답 기다림, 승인 대기, 음성 입력 중. */
+@property --beam-a { syntax: '<angle>'; inherits: false; initial-value: 0deg }
+:root { --beam-1: #8BD3B8; --beam-2: #095D49; --beam-3: #D6F5E8; --pulse: rgba(9, 93, 73, .2); --pulse-gold: rgba(169, 120, 31, .24) }
+@media (prefers-color-scheme: dark) { :root { --beam-1: #2F8F72; --beam-2: #8BD3B8; --beam-3: #E3FFF3; --pulse: rgba(139, 211, 184, .22); --pulse-gold: rgba(233, 196, 120, .22) } }
+
+/* ① 다음 미팅 30분 안: 테두리를 도는 빛 */
+.fx-beam { display: none }
+.next.is-soon .fx-beam { display: block; position: absolute; inset: -1px; border-radius: inherit; padding: 2px; pointer-events: none;
+  background: conic-gradient(from var(--beam-a), transparent 0 60%, var(--beam-1) 70%, var(--beam-2) 79%, var(--beam-3) 84%, transparent 92%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
+  animation: beam-spin 2.8s linear infinite }
+@keyframes beam-spin { to { --beam-a: 360deg } }
+
+/* ② 마침이가 답을 쓰는 동안: 입력창이 숨쉬어요 */
+.composer.thinking input { animation: breathe 2.3s ease-in-out infinite }
+@keyframes breathe { 0%, 100% { box-shadow: var(--shadow), 0 0 0 1px var(--line), 0 0 0 0 var(--pulse) } 50% { box-shadow: var(--shadow), 0 0 0 1px var(--line), 0 0 0 6px var(--pulse) } }
+
+/* ③ 승인을 기다리는 일정: 금색으로 숨쉬어요 */
+.card.gold.fx-pulse { animation: breathe-gold 2.6s ease-in-out infinite }
+@keyframes breathe-gold { 0%, 100% { box-shadow: var(--shadow), inset 0 0 0 1.5px var(--gold), 0 0 0 0 var(--pulse-gold) } 50% { box-shadow: var(--shadow), inset 0 0 0 1.5px var(--gold), 0 0 0 6px var(--pulse-gold) } }
+
+/* ④ 음성 입력 중: 입력창 아래로 빛이 흐르고, 말소리가 들리면 밝아져요 */
+.composer { position: relative }
+.composer::after { content: ''; position: absolute; left: 28px; right: 28px; bottom: 6px; height: 3px; border-radius: 3px; opacity: 0; pointer-events: none;
+  background: linear-gradient(90deg, transparent, var(--beam-1), var(--beam-2), var(--beam-3), var(--beam-1), transparent); background-size: 200% 100%;
+  filter: blur(1.5px); transition: opacity .25s, transform .2s }
+.composer.listening::after { opacity: .55; animation: voice-flow 1.6s linear infinite }
+.composer.listening.voiced::after { opacity: 1; transform: scaleY(1.8) }
+@keyframes voice-flow { to { background-position: -200% 0 } }
+
+/* 동작 줄이기: 움직이지 않는 테두리·빛으로만 */
+@media (prefers-reduced-motion: reduce) {
+  .next.is-soon .fx-beam { animation: none; background: linear-gradient(var(--beam-2), var(--beam-2)) }
+  .composer.thinking input { animation: none; box-shadow: var(--shadow), 0 0 0 1px var(--line), 0 0 0 4px var(--pulse) }
+  .card.gold.fx-pulse { animation: none; box-shadow: var(--shadow), inset 0 0 0 1.5px var(--gold), 0 0 0 4px var(--pulse-gold) }
+  .composer.listening::after { animation: none }
+}
