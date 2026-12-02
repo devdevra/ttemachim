@@ -2313,3 +2313,16 @@ function fxTab(name) {
 for (const b of document.querySelectorAll('.fx-seg [role=tab]')) b.addEventListener('click', () => fxTab(b.dataset.fx));
 $('#fx-me').addEventListener('click', () => $('#profile-edit').click());
 new MutationObserver(() => { $('#fx-me').hidden = $('#chart-box').hidden; }).observe($('#chart-box'), { attributes: true, attributeFilter: ['hidden'] });
+
+// 페이지(전체 화면) 뒤로 가기 글자: 연 곳 이름으로
+const VIEW_KO = { today: '오늘', cal: '일정', people: '사람', chat: '마침이', saju: '운세', settings: '설정' };
+for (const d of document.querySelectorAll('.sheet.page')) new MutationObserver(() => { if (d.open) { const l = d.querySelector('.pg-back-l'); if (l) l.textContent = VIEW_KO[current] ?? '뒤로'; } }).observe(d, { attributes: true, attributeFilter: ['open'] });
+$('#ne-cancel').addEventListener('click', () => closeSheet($('#new-event')));
+// 설정 줄 아이콘(줄 이름 왼쪽)
+{
+  const IC = { 'cal-card': 'M12 4v11M7 10l5 5 5-5M5 20h14', 'export-card': 'M12 20V9M7 13l5-5 5 5M5 4h14', 'kakao-card': 'M12 4c-4.4 0-8 2.7-8 6 0 2.1 1.5 4 3.7 5L7 19l4-2.2c.3 0 .7.1 1 .1 4.4 0 8-2.7 8-6s-3.6-6-8-6z',
+    'push-card': 'M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20a2 2 0 0 0 4 0', 'ai-card': 'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1',
+    'weather-card': 'M12 3v2M12 19v2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M3 12h2M19 12h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
+    'voice-card': 'M4 5h16v11H8l-4 4V5z', 'plan-card': 'M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.5 6.7 19.4l1.2-6L3.4 9.3l6-.7z', 'account-box': 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1' };
+  for (const [id, d] of Object.entries(IC)) { const t = document.querySelector(`#${id} > summary .sec-t`); if (t) t.before(el('span', { class: 'sec-ic', 'aria-hidden': 'true' }, svg(d))); }
+}

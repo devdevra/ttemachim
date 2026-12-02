@@ -1291,3 +1291,22 @@ body.typing #view-chat.start .cs-sub, body.typing #view-chat.start .cs-note { di
 #view-saju .pp-top .pg-act { color: var(--accent) }
 .mo-hero .mo-term b, .mo-hero .mo-term span { color: inherit }
 .radar-svg, .radar-svg .rl { stroke: none } .radar-svg .rl { paint-order: normal }
+
+/* 페이지 머리: '‹ 오늘'과 큰 제목 */
+.pg-title { margin: -4px 0 0; font: 800 28px/1.25 var(--display); letter-spacing: -.02em }
+.st-top { display: flex; flex-direction: column; gap: 4px }
+/* 설정: 같은 묶음 줄은 한 장으로 잇고, 줄마다 왼쪽에 아이콘 */
+#view-settings .card.sec { border-radius: 0; margin-top: -16px; border-top: 1px solid var(--line-soft); box-shadow: none; border-left: 1px solid var(--line-soft); border-right: 1px solid var(--line-soft) }
+#view-settings .group-t + .card.sec, #view-settings .group-t + .card.sec[hidden] + .card.sec { margin-top: 0; border-top-left-radius: 18px; border-top-right-radius: 18px; border-top: 1px solid var(--line-soft) }
+#view-settings .card.sec:has(+ .group-t), #view-settings .card.sec:has(+ .card.sec[hidden] + .group-t), #view-settings .card.sec:has(+ .card.sec[hidden]:last-child), #view-settings .card.sec:last-child { border-bottom-left-radius: 18px; border-bottom-right-radius: 18px; border-bottom: 1px solid var(--line-soft) }
+#view-settings .group-t { margin: 6px 4px -6px }
+.sec-ic { width: 34px; height: 34px; flex: none; display: grid; place-items: center; border-radius: 10px; background: var(--fill); color: var(--fg) }
+.sec-ic svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round }
+/* 새 일정·일정 찾기 페이지 */
+#new-event .form { gap: 14px }
+#new-event .pane-h { margin: 6px 0 -4px }
+#new-event .ne-when-h { margin-top: 14px; padding-top: 18px; border-top: 1px solid var(--line-soft) }
+.ne-actions { position: sticky; bottom: calc(-28px - var(--safe-b)); display: grid; grid-template-columns: auto 1fr; gap: 10px; margin: 8px -20px calc(-28px - var(--safe-b)); padding: 12px 20px calc(12px + var(--safe-b)); background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); border-top: 1px solid var(--line-soft); z-index: 2 }
+.ne-actions .btn { min-height: 52px }
+.ne-actions .btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; margin-right: 6px; vertical-align: -3px }
+#search .pp-search { height: 52px }

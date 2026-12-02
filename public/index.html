@@ -282,13 +282,16 @@
       <div class="ps-hero"><span class="ps-av" id="ps-av" aria-hidden="true"></span><h2 id="ps-name"></h2><p class="muted" id="ps-sub"></p><div class="ps-tags" id="ps-tags"></div></div>
       <div class="ps-body" id="ps-body"></div>
     </dialog>
-    <dialog class="sheet" id="new-event" aria-labelledby="ne-title">
-      <div class="sheet-head"><h2 id="ne-title">새 일정</h2><button type="button" class="icon-btn" id="ne-close" aria-label="닫기">✕</button></div>
+    <dialog class="sheet page" id="new-event" aria-labelledby="ne-title">
+      <div class="pg-bar"><button type="button" class="pg-back" id="ne-close" aria-label="뒤로 가기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg><span class="pg-back-l">뒤로</span></button></div>
+      <h2 class="pg-title" id="ne-title">새 일정</h2>
       <form class="form" id="ne-form" novalidate>
-        <div class="field"><label for="ne-name">무엇을</label><input id="ne-name" type="text" maxlength="100" autocomplete="off" placeholder="예: 박 이사님 계약 미팅" enterkeyhint="next"></div>
+        <h3 class="pane-h">미팅 정보</h3>
+        <div class="field"><label for="ne-name">일정 이름 <span class="muted">필수</span></label><input id="ne-name" type="text" maxlength="100" autocomplete="off" placeholder="예: 박 이사님 계약 미팅" enterkeyhint="next"></div>
         <div class="field" id="ne-person-box" hidden><label for="ne-person">누구와</label><select id="ne-person"></select></div>
         <div class="field"><span class="label" id="ne-kind-l">자리 성격</span><div class="pick" role="radiogroup" aria-labelledby="ne-kind-l" id="ne-kind"></div></div>
         <div class="field" id="ne-slots-box" hidden><span class="label">마침이 추천 시간</span><div class="slots" id="ne-slots"></div><p class="small muted" id="ne-slots-note"></p></div>
+        <h3 class="pane-h ne-when-h">일시</h3>
         <div class="row mt-e-when">
           <div class="field"><label for="ne-date">날짜</label><input id="ne-date" type="date"></div>
           <div class="field"><label for="ne-time">시작</label><input id="ne-time" type="time" step="300"></div>
@@ -302,7 +305,7 @@
         <div class="field"><label for="ne-loc">장소</label><input id="ne-loc" type="text" maxlength="100" autocomplete="off" placeholder="예: 강남역 2번 출구 카페"></div>
         <div class="field"><label for="ne-memo">메모</label><textarea id="ne-memo" rows="2" maxlength="500" placeholder="나만 보는 메모예요."></textarea></div>
         <p class="status" id="ne-status" role="status"></p>
-        <button type="submit" class="btn primary">일정 넣기</button>
+        <div class="ne-actions"><button type="button" class="btn" id="ne-cancel">취소</button><button type="submit" class="btn primary"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>일정 넣기</button></div>
       </form>
     </dialog>
 
@@ -322,9 +325,10 @@
       </div>
     </dialog>
 
-    <dialog class="sheet" id="search" aria-labelledby="sr-title">
-      <div class="sheet-head"><h2 id="sr-title">일정 찾기</h2><button type="button" class="icon-btn" id="sr-close" aria-label="닫기">✕</button></div>
-      <div class="form"><div class="field"><label for="sr-q">제목, 사람, 장소</label><input id="sr-q" type="search" maxlength="50" autocomplete="off" enterkeyhint="search" placeholder="예: 김 대표"></div></div>
+    <dialog class="sheet page" id="search" aria-labelledby="sr-title">
+      <div class="pg-bar"><button type="button" class="pg-back" id="sr-close" aria-label="뒤로 가기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg><span class="pg-back-l">뒤로</span></button></div>
+      <h2 class="pg-title" id="sr-title">일정 찾기</h2>
+      <div class="form"><label class="pp-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg><span class="sr">제목, 사람, 장소</span><input id="sr-q" type="search" maxlength="50" autocomplete="off" enterkeyhint="search" placeholder="제목, 사람, 장소로 찾기"></label></div>
       <p class="small muted" id="sr-note" role="status">지난 1년부터 앞으로 1년까지 찾아요.</p>
       <ul class="events" id="sr-list"></ul>
     </dialog>
@@ -468,7 +472,7 @@
 
     <!-- 설정 -->
     <section id="view-settings" class="view" aria-labelledby="settings-title" hidden>
-      <header class="top"><button type="button" class="icon-btn" id="settings-back" aria-label="뒤로"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button><h1 id="settings-title" class="name grow">설정</h1></header>
+      <header class="st-top"><div class="pg-bar"><button type="button" class="pg-back" id="settings-back" aria-label="뒤로 가기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg><span id="settings-back-l">오늘</span></button></div><h1 id="settings-title" class="pg-title">설정</h1></header>
       <p class="group-t">일정 연결</p>
       <details class="card sec" id="cal-card">
         <summary><span class="sec-t">내 캘린더 가져오기</span><span class="sec-v" id="cal-sum"></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></summary>
