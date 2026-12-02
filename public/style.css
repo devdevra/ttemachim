@@ -1,8 +1,4 @@
-/* 리틱체(REATIC) 1.0.0, © 2026 리틱인더스트리. 기본은 제목만 리틱체, 본문은 Pretendard(OFL, 한자는 Noto Sans KR로 대체). 설정 > 글꼴에서 '전체'(본문은 좁은 폭)나 '쓰지 않음'으로 바꿀 수 있어요. */
-@font-face { font-family: 'REATIC'; src: url('/assets/fonts/REATIC-Regular.woff2') format('woff2'); font-weight: 400; font-display: swap }
-@font-face { font-family: 'REATIC'; src: url('/assets/fonts/REATIC-Bold.woff2') format('woff2'); font-weight: 700; font-display: swap }
-@font-face { font-family: 'REATIC Narrow'; src: url('/assets/fonts/REATIC-Narrow.woff2') format('woff2'); font-weight: 400 500; font-display: swap }
-@font-face { font-family: 'REATIC Narrow'; src: url('/assets/fonts/REATIC-NarrowBold.woff2') format('woff2'); font-weight: 700 800; font-display: swap }
+/* 글꼴: 제목·본문 모두 Pretendard(OFL). 한자는 Noto Sans KR로 대체. 리틱체는 제이크 결정(2026-12-02)으로 뺐어요. */
 /* 때마침 화면 v2: 모바일 먼저, 덜어낸 디자인, 짧은 모션.
    색 역할: 딥 틸=누르는 것·내 일정, 금색=마침이 제안(승인 대기), 초록=좋은 날, 빨강=주의·오류.
    모션: 누름 100ms, 탭 200ms, 시트 열기 250ms(감속)·닫기 200ms(가속), 목록 등장 300ms. 동작 줄이기면 모두 끔. */
@@ -13,7 +9,7 @@
   --accent: #095D49; --on-accent: #FFFFFF; --mark: #A63C3C; --mark-soft: #FAE9E7; --ok: #286341; --ok-soft: #E6F2E6; --gold: #A9781F; --gold-soft: #FBF1DB; --gold-ink: #815214;
   --sage: #E3EDCD; --sage-line: #C9D9B6; --tab-on: #DEECDA; --next-bg: #095D49; --on-next: #FFFFFF;
   --shadow: 0 1px 2px rgba(24, 51, 43, .04), 0 4px 16px rgba(24, 51, 43, .05);
-  --display: 'REATIC', 'Pretendard Variable', 'Noto Sans KR', sans-serif; --body: 'Pretendard Variable', 'Noto Sans KR', system-ui, sans-serif;
+  --display: 'Pretendard Variable', 'Noto Sans KR', sans-serif; --body: 'Pretendard Variable', 'Noto Sans KR', system-ui, sans-serif;
   --e-std: cubic-bezier(.4, 0, .2, 1); --e-out: cubic-bezier(0, 0, .2, 1); --e-in: cubic-bezier(.4, 0, 1, 1);
   --t-press: 100ms; --t-s: 200ms; --t-m: 250ms; --t-l: 300ms;
   --tabs-h: 62px; --safe-b: env(safe-area-inset-bottom, 0px);
@@ -24,8 +20,6 @@
   --accent: #8BD3B8; --on-accent: #0F1916; --mark: #F0907C; --mark-soft: #3A2622; --ok: #9AD3A6; --ok-soft: #1E3326; --gold: #E0B866; --gold-soft: #332B19; --gold-ink: #F0D595;
   --sage: #22352A; --sage-line: #34503F; --tab-on: #1D3A31; --next-bg: #17493C; --on-next: #EAF1EC;
   --shadow: 0 0 0 1px rgba(255, 255, 255, .04); color-scheme: dark } }
-:root[data-font="all"] { --body: 'REATIC Narrow', 'Pretendard Variable', 'Noto Sans KR', system-ui, sans-serif }
-:root[data-font="none"] { --display: 'Pretendard Variable', 'Noto Sans KR', system-ui, sans-serif }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent }
 html, body { margin: 0; height: 100% }
 body { background: var(--bg); color: var(--fg); font: 16px/1.55 var(--body); -webkit-font-smoothing: antialiased; overscroll-behavior-y: none }

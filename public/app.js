@@ -1556,16 +1556,6 @@ const dowOf = date => new Date(`${date}T00:00:00Z`).getUTCDay();
 const WD = ['일', '월', '화', '수', '목', '금', '토'];
 const MARK_KO = { good: '사람과 잘 맞물리는 날', caution: '일정이 바뀌기 쉬운 날' };
 const cal = { mode: 'week', sel: null };
-// 글꼴: 기본은 제목만 리틱체. 설정에서 '전체'나 '쓰지 않음'으로 바꾸면 이 기기에 기억합니다.
-const FONT_KO = { title: '제목만 리틱체', all: '전체 리틱체', none: '기본 글꼴' };
-function applyFont(v, save = false) {
-  if (!FONT_KO[v]) v = 'title';
-  if (v === 'title') delete document.documentElement.dataset.font; else document.documentElement.dataset.font = v;
-  if (save) { try { localStorage.setItem('ttemachim:font', v); } catch {} }
-  const sum = document.querySelector('#font-sum'); if (sum) sum.textContent = FONT_KO[v];
-  document.querySelectorAll('#font-pick input').forEach(i => { i.checked = i.value === v; });
-}
-{ let f = 'title'; try { f = localStorage.getItem('ttemachim:font') || f; } catch {} applyFont(f); }
 // 사주 말투: 화면·알림 문장의 앞머리("협력의 날이라,")를 얼마나 말할지. 알림에도 쓰여 계정에 저장해요.
 const VOICE_KO = { more: '많이', some: '조금', work: '실무만' };
 function paintVoice(v) { $('#voice-sum').textContent = VOICE_KO[v] ?? ''; document.querySelectorAll('#voice-pick input').forEach(i => { i.checked = i.value === v; }); }
@@ -1573,7 +1563,6 @@ $('#voice-card').addEventListener('toggle', async () => { if (!$('#voice-card').
 $('#voice-pick').addEventListener('change', async e => {
   try { paintVoice((await api('/api/prefs', { sajuVoice: e.target.value })).sajuVoice); renderStory(); } catch (err) { toast(err.message); }
 });
-document.querySelector('#font-pick')?.addEventListener('change', e => applyFont(e.target.value, true));
 try { const m = localStorage.getItem('ttemachim:cal-mode'); if (m === 'month' || m === 'day') cal.mode = m; } catch {}
 const calRange = () => {
   if (cal.mode !== 'month') return { from: addDays(cal.sel, -dowOf(cal.sel)), days: 7 };
