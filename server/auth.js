@@ -68,8 +68,8 @@ export async function allowAttempt(store, ip, bucket, limit, windowSec) {
 }
 
 /** 로그인·동의 화면 공통 틀. 스크립트 없이 폼만 씁니다. */
-export function page(title, inner) {
-  return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(title)} · 때마침</title><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@400;500;700&display=swap"><link rel="stylesheet" href="/style.css"></head><body class="auth-body"><main class="auth-card"><img src="/assets/machimi.webp" alt="" width="96" height="96" class="auth-face">${inner}</main></body></html>`;
+export function page(title, inner, head = '') {
+  return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(title)} · 때마침</title>${head}<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@400;500;700&display=swap"><link rel="stylesheet" href="/style.css"></head><body class="auth-body"><main class="auth-card"><img src="/assets/machimi.webp" alt="" width="96" height="96" class="auth-face">${inner}</main></body></html>`;
 }
 
 export const PAGE_HEADERS = {

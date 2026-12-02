@@ -88,12 +88,14 @@ test('사람 API: 생일 없이 추가, 정보 고치기, 메모는 AI 도구에
 });
 
 test('안내 문구: 생일을 물을 때만 암호화·보이지 않음 안내가 들어감', () => {
-  const rec = { to: '김 대표님', start: '2026-12-03T05:00:00Z', title: null, info: null, location: null, askBirthday: false };
+  const rec = { to: '김 대표님', from: '제이크', start: '2026-12-03T05:00:00Z', title: null, info: null, location: null, askBirthday: false };
   const a = shareText(rec, 'https://x/s/abc');
   assert.match(a, /12월 3일\(목\) 오후 2시/);
   assert.doesNotMatch(a, /생일/);
   const b = shareText({ ...rec, askBirthday: true }, 'https://x/s/abc');
-  assert.match(b, /생년월일은 저에게 보이지 않으며 암호화해 저장/);
+  assert.match(b, /생년월일은 저에게 보이지 않고, 암호화되어/);
+  assert.equal(b.trim().split('\n').at(-1), 'https://x/s/abc'); // 링크는 맨 끝 한 줄
+  assert.match(a, /^김 대표님, 안녕하세요\. 제이크입니다\./);
   const page = sharePage({ ...rec, from: '제이크', askBirthday: true, expiresAt: '2026-12-16T00:00:00Z', answer: null, birthDone: false, declined: false }, 'a'.repeat(24));
   assert.match(page, /제이크님에게 보이지 않아요/);
   assert.match(page, /name="consent"/);
@@ -127,6 +129,8 @@ test('미팅 안내 링크: 만들기, 답 한 번, 생일은 일주만 암호�
 
     const page = await (await fetch(s.base + path)).text();
     assert.match(page, /12월 2일\(수\) 오후 2시/);
+    assert.match(page, /property="og:title" content="김 대표님, 미팅 안내예요"/);
+    assert.doesNotMatch(page.slice(0, page.indexOf('</head>')), /생일/);
     assert.match(page, /1층 로비/);
     assert.doesNotMatch(page, /단가 협상/); // 제목은 보여 주기로 한 때만
 

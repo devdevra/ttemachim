@@ -38,13 +38,27 @@ export function whenKo(iso) {
 
 const monthDay = iso => { const d = new Date(Date.parse(iso) + 9 * 3600e3); return `${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일`; };
 
-/** 카카오톡 등에 붙일 문구. 생일을 물을 때는 보이지 않고 암호화된다는 점을 꼭 알립니다. */
+/**
+ * 카카오톡 등에 붙일 문구. 보내는 사람 이름으로 짧게 쓰고, 링크는 맨 끝 한 줄에 둡니다.
+ * 생일을 물을 때는 보이지 않고 암호화된다는 점을 꼭 알립니다.
+ */
 export function shareText(rec, url) {
-  const lines = [`[때마침] ${rec.to}, ${whenKo(rec.start)}${rec.title ? ` ${rec.title}` : ''} 미팅 안내예요.`];
-  lines.push(rec.info || rec.location ? '장소와 준비할 것을 확인하시고, 궁금한 점이 있으면 남겨 주세요.' : '일정을 확인하시고, 궁금한 점이 있으면 남겨 주세요.');
-  if (rec.askBirthday) lines.push('괜찮으시면 생일도 알려 주세요. 미팅 준비에만 참고하고, 생년월일은 저에게 보이지 않으며 암호화해 저장돼요.');
-  lines.push(url);
+  const what = rec.title ? `'${rec.title}' 미팅` : '미팅';
+  const lines = [`${rec.to}, 안녕하세요. ${rec.from}입니다.`, `${whenKo(rec.start)} ${what} 안내드려요.`, ''];
+  const what2 = rec.info && rec.location ? '장소와 전달 사항은' : rec.location ? '장소는' : rec.info ? '전달 사항은' : null;
+  lines.push(what2 ? `${what2} 아래 링크에 정리해 두었어요.` : '일정은 아래 링크에서 확인하실 수 있어요.');
+  lines.push(rec.question ? '미팅 전에 여쭤볼 것도 하나 남겨 두었어요.' : '궁금한 점이 있으면 링크에서 편하게 남겨 주세요.');
+  if (rec.askBirthday) lines.push('', '괜찮으시면 생일도 알려 주세요. 생년월일은 저에게 보이지 않고, 암호화되어 미팅 준비에만 쓰여요.');
+  lines.push('', '▶ 미팅 안내 보기', url);
   return lines.join('\n');
+}
+
+/** 카카오톡 링크 미리보기(오픈 그래프). 생일 이야기는 넣지 않아요. */
+export function shareMeta(rec, base) {
+  const e = escapeHtml;
+  const title = `${rec.to}, 미팅 안내예요`;
+  const desc = `${whenKo(rec.start)} · ${rec.from}님이 보낸 안내예요`;
+  return `<meta name="description" content="${e(desc)}"><meta property="og:type" content="website"><meta property="og:site_name" content="때마침"><meta property="og:title" content="${e(title)}"><meta property="og:description" content="${e(desc)}"><meta property="og:image" content="${e(base)}/icons/icon-512.png"><meta property="og:image:width" content="512"><meta property="og:image:height" content="512">`;
 }
 
 /**

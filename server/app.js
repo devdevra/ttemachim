@@ -15,7 +15,7 @@ import { personalToday, compatTaste } from '../src/content/today.js';
 import { meetingAdvice, dailyBriefing, birthFromProfile, kstParts, KINDS, DRESSES, KIND_KO as KIND_KO_SERVER } from '../src/content/meeting.js';
 import { buildStorySnapshot, pickPrimary, SAJU_VOICES } from '../src/content/story.js';
 import { compatCard, findTimes, dayPillarIndex, pillarOf, MAX_PEOPLE, cleanPersonInfo, infoTags, bizTips, RELS, ROLES, STYLES } from '../src/content/people.js';
-import { createShare, sharePage, shareText, ShareError } from './share.js';
+import { createShare, sharePage, shareText, shareMeta, ShareError } from './share.js';
 import { randomBytes } from 'node:crypto';
 import { dailyTarot, meetingTarot } from '../src/content/tarot.js';
 import { yearlyFortune, fortuneYearFor } from '../src/content/fortune.js';
@@ -516,7 +516,8 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
 
   /** 미팅 안내 링크 공개 페이지 GET/POST */
   async function sharePublic(req, res, token) {
-    const html = (code, inner) => { res.writeHead(code, { ...PAGE_HEADERS, 'x-robots-tag': 'noindex, nofollow' }); res.end(page('미팅 안내', inner)); };
+    let head = '';
+    const html = (code, inner) => { res.writeHead(code, { ...PAGE_HEADERS, 'x-robots-tag': 'noindex, nofollow' }); res.end(page('미팅 안내', inner, head)); };
     const gone = () => html(404, '<h1>열 수 없는 링크예요</h1><p class="small">기간이 지났거나 보낸 분이 링크를 닫았어요.</p>');
     if (!(await allowAttempt(store, clientIp(req), 'share', 60, 900))) return html(429, '<h1>잠시 뒤에 다시 열어 주세요</h1>');
     const rec = await share.load(token);
@@ -526,6 +527,7 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
     const event = owner?.schedule.get(rec.eventId);
     if (!event) return html(410, '<h1>바뀐 일정이에요</h1><p class="small">보낸 분이 일정을 지웠거나 옮겼어요. 보낸 분께 다시 확인해 주세요.</p>');
     const live = { ...rec, start: event.start, end: event.end ?? null, location: event.location ?? null, title: rec.title ? event.title : null };
+    head = shareMeta(live, baseOf(res));
     if (req.method === 'GET') return html(200, sharePage(live, token));
     if (req.method !== 'POST') return html(405, '<h1>열 수 없는 요청이에요</h1>');
     let raw = '';
