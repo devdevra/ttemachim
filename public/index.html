@@ -80,10 +80,13 @@
       </div>
       <div class="card tarot" id="tarot-today">
         <p class="card-title">오늘의 타로 한 장</p>
-        <div class="flip" id="tarot-box">
-          <button type="button" class="tarot-card back press" id="tarot-flip" aria-label="카드 뒤집기"><span>눌러서 뒤집기</span></button>
-          <div class="tarot-face" id="tarot-face" hidden></div>
+        <div class="tarot-pick" id="tarot-pick" role="group" aria-label="카드 세 장 중 한 장 고르기">
+          <button type="button" class="tarot-back press" aria-label="왼쪽 카드 뽑기"><img src="/assets/tarot/back.webp" alt="" width="300" height="514"></button>
+          <button type="button" class="tarot-back press" aria-label="가운데 카드 뽑기"><img src="/assets/tarot/back.webp" alt="" width="300" height="514"></button>
+          <button type="button" class="tarot-back press" aria-label="오른쪽 카드 뽑기"><img src="/assets/tarot/back.webp" alt="" width="300" height="514"></button>
         </div>
+        <p class="muted small tarot-hint" id="tarot-hint">마음 가는 카드 한 장을 골라 보세요.</p>
+        <div class="tarot-face" id="tarot-face" hidden></div>
         <p class="muted small" id="tarot-note" hidden></p>
       </div>
       <p class="muted small foot">일진은 참고용이에요. 마침이가 제안한 일정은 승인한 것만 들어가요.</p>
@@ -233,6 +236,22 @@
         <p class="status" id="ne-status" role="status"></p>
         <button type="submit" class="btn primary">일정 넣기</button>
       </form>
+    </dialog>
+
+    <dialog class="tarot-view" id="tarot-view" aria-labelledby="tv-title">
+      <div class="tv-head"><p class="tv-kicker" id="tv-kicker">오늘의 타로</p><button type="button" class="icon-btn" id="tv-close" aria-label="닫기">✕</button></div>
+      <div class="tv-stage" id="tv-stage">
+        <div class="tv-glow" aria-hidden="true"></div>
+        <div class="tv-card" id="tv-card"><img class="tv-back" alt="" width="840" height="1440"><img class="tv-front" id="tv-img" alt="" width="840" height="1440"></div>
+      </div>
+      <div class="tv-info" id="tv-info" aria-live="polite">
+        <p class="tv-pos" id="tv-pos" hidden></p>
+        <h2 class="tv-name" id="tv-title">타로 카드</h2>
+        <p class="tv-en" id="tv-en"></p>
+        <p class="tv-kw" id="tv-kw"></p>
+        <p class="tv-line" id="tv-line"></p>
+        <p class="tv-hint" id="tv-hint">카드를 끌어서 기울여 볼 수 있어요.</p>
+      </div>
     </dialog>
 
     <dialog class="sheet" id="search" aria-labelledby="sr-title">

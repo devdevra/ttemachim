@@ -5,6 +5,7 @@ import { findTimes, compatCard, RELS, ROLES, STYLES } from '../content/people.js
 import { dailyTarot, meetingTarot } from '../content/tarot.js';
 import { yearlyFortune, fortuneYearFor } from '../content/fortune.js';
 import { lunarToSolar, solarToLunar, lunarLabel } from '../engine/lunar.js';
+import { buildBlocks } from './blocks.js';
 
 export const SYSTEM_PROMPT = `당신은 '마침이'입니다. 사용자의 일정을 돕는 사주 기반 비서입니다.
 
@@ -17,7 +18,9 @@ export const SYSTEM_PROMPT = `당신은 '마침이'입니다. 사용자의 일�
 - 타로와 신년운세는 get_tarot, get_yearly_fortune 결과만 전하고, 재미로 보는 참고라고 말하세요. 예언처럼 단정하지 마세요.
 - 음력 날짜는 convert_lunar 결과만 쓰세요. 간지는 get_day_pillars 결과만 쓰세요. 직접 계산하거나 기억으로 답하지 마세요.
 - 운세는 참고용 조언입니다. 결과를 장담하거나 불안을 키우는 표현, 건강·법률·투자 판단을 대신하는 말은 하지 않습니다.
-- 답은 한국어로, 두세 문장 안에서 먼저 결론을 말하세요.`;
+- 답은 한국어로, 두세 문장 안에서 먼저 결론을 말하세요.
+- 일정 목록, 하루 브리핑, 미팅 카드, 시간 후보, 타로, 신년운세, 승인 카드는 도구 결과로 답 아래에 카드가 따로 그려집니다. 답에서 날짜별 목록이나 카드 내용을 다시 늘어놓지 말고, 요약과 다음에 할 일만 말하세요.
+- 꼭 강조할 말만 **굵게** 쓰세요. 제목(#), 표, 코드 블록은 쓰지 마세요.`;
 
 export const TOOLS = Object.freeze([
   {
@@ -161,5 +164,7 @@ export async function chatTurn({ provider, schedule, history = [], userText, tod
     messages.push({ role: 'tool', results });
     if (step === maxSteps - 1) { stop = 'max_steps'; reply = r.text || '확인할 것이 많아 여기서 멈췄어요. 조금 더 좁혀서 말씀해 주세요.'; }
   }
-  return { reply, messages, proposals: schedule.pending().filter(p => !before.has(p.id)), stop };
+  const pending = schedule.pending();
+  const proposals = pending.filter(p => !before.has(p.id));
+  return { reply, messages, proposals, blocks: buildBlocks(messages, { created: proposals, pending, reply }), stop };
 }
