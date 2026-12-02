@@ -149,7 +149,7 @@ function evRow(e) {
     el('span', { class: 'ev-time' }, e.allDay ? '종일' : timeOf(e.start)),
     el('span', { class: 'ev-main' }, el('span', { class: 'ev-title' }, e.title), src || e.location ? el('span', { class: 'ev-tip' }, [e.location, src].filter(Boolean).join(' · ')) : null), el('span')));
   const a = e.advice ?? {};
-  const tip = [e.location, e.todos?.length && `준비 ${e.todos.filter(t => t.done).length}/${e.todos.length}`, a.kindKo, a.dressKo, e.seriesId && REPEAT_KO[e.repeat?.freq], src].filter(Boolean).join(' · ');
+  const tip = [e.location, e.guest?.savedAt && '상대 저장함', e.guest?.answer && '답변 옴', e.todos?.length && `준비 ${e.todos.filter(t => t.done).length}/${e.todos.length}`, a.kindKo, a.dressKo, e.seriesId && REPEAT_KO[e.repeat?.freq], src].filter(Boolean).join(' · ');
   const dot = el('span', { class: 'ev-dot', 'aria-hidden': 'true' }); if (a.hex) dot.style.background = a.hex; else dot.hidden = true;
   return el('li', { class: 'ev', 'data-id': e.id }, el('button', { type: 'button', class: 'ev-btn', onclick: () => openMeeting(e.id) },
     el('time', { class: 'ev-time', datetime: e.start }, timeOf(e.start), el('small', {}, lenKo(mins))),
@@ -1128,6 +1128,7 @@ async function fillShare(id) {
   if (openId !== id || st.none) return;
   if (st.expired) { $('#mt-share-state').replaceChildren(el('p', { class: 'small muted' }, '앞서 보낸 링크는 기한이 지났어요. 새로 만들 수 있어요.')); return; }
   const lines = [el('p', { class: 'small' }, `${st.to}에게 보낸 링크가 ${mdKo(st.expiresAt)}까지 열려 있어요.`)];
+  lines.push(el('p', { class: 'small' + (st.savedAt ? ' good' : ' muted') }, st.savedAt ? `✓ ${st.to}${iga(st.to)} 자기 캘린더에 저장했어요(${mdKo(st.savedAt)} ${timeOf(st.savedAt)}).` : '아직 캘린더에 저장하지 않았어요.'));
   if (st.question !== false) lines.push(el('p', { class: 'small' }, st.answer ? `답변: ${st.answer}` : '아직 답변이 없어요.'));
   if (st.askBirthday) lines.push(el('p', { class: 'small muted' }, st.birthDone ? '미팅사주 맛보기에 참여했어요. 궁합 결과는 사람 탭에서 볼 수 있어요(생년월일은 보이지 않아요).' : '미팅사주 맛보기는 아직이에요.'));
   const again = el('button', { type: 'button', class: 'link-btn', onclick: () => { if (st.text) showShareText(st.text); } }, '문구 다시 보기');

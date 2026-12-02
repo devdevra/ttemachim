@@ -105,7 +105,7 @@ export function createShare({ store, secret, now = () => Date.now() }) {
       const rec = await store.get(keyOf(share.h));
       if (!rec) return { expired: true };
       let token = null; try { token = tok.open(share.box); } catch {}
-      return { token, expiresAt: rec.expiresAt, answer: rec.answer, birthDone: rec.birthDone, declined: rec.declined, askBirthday: rec.askBirthday, question: !!rec.question, to: rec.to, text: url => shareText(rec, url) };
+      return { token, expiresAt: rec.expiresAt, savedAt: rec.savedAt ?? null, answer: rec.answer, birthDone: rec.birthDone, declined: rec.declined, askBirthday: rec.askBirthday, question: !!rec.question, to: rec.to, text: url => shareText(rec, url) };
     },
     async close(share) { if (share?.h) await store.del(keyOf(share.h)); },
     /** 공개 페이지용 */
@@ -170,7 +170,7 @@ export function sharePage(rec, token, { notice = '', bad = false, base = '', tas
 ${rows ? `<dl class="sc-rows">${rows}</dl>` : ''}
 <div class="sc-foot"><span class="sc-fk">보낸 분</span><span class="sc-from">${e(rec.from)}</span></div>
 </article>`;
-  const calBtns = `<div class="sc-cal"><a class="btn primary" href="${e(ics)}">캘린더에 저장</a><a class="btn" href="${e(gcalUrl(rec, link))}" rel="noopener noreferrer">구글 캘린더에 저장</a></div>
+  const calBtns = `<div class="sc-cal"><a class="btn primary" href="${e(ics)}">캘린더에 저장</a><a class="btn" href="${e(`${act}/gcal`)}" rel="noopener noreferrer">구글 캘린더에 저장</a></div>
 <p class="sc-note">아이폰·갤럭시·아웃룩은 '캘린더에 저장'을, 구글 캘린더는 아래 버튼을 눌러 주세요.</p>`;
   let save;
   if (rec.question && !rec.answer) {

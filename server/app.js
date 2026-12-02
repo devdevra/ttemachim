@@ -15,7 +15,7 @@ import { personalToday, compatTaste } from '../src/content/today.js';
 import { meetingAdvice, dailyBriefing, birthFromProfile, kstParts, KINDS, DRESSES, KIND_KO as KIND_KO_SERVER } from '../src/content/meeting.js';
 import { buildStorySnapshot, pickPrimary, SAJU_VOICES } from '../src/content/story.js';
 import { compatCard, findTimes, dayPillarIndex, pillarOf, MAX_PEOPLE, cleanPersonInfo, infoTags, bizTips, RELS, ROLES, STYLES } from '../src/content/people.js';
-import { createShare, sharePage, shareText, shareIcs, ShareError } from './share.js';
+import { createShare, sharePage, shareText, shareIcs, gcalUrl, ShareError } from './share.js';
 import { meetingTaste } from '../src/content/guest.js';
 import { randomBytes } from 'node:crypto';
 import { dailyTarot, meetingTarot } from '../src/content/tarot.js';
@@ -528,8 +528,13 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
     if (!event) return html(410, '<h1>바뀐 일정이에요</h1><p class="small">보낸 분이 일정을 지웠거나 옮겼어요. 보낸 분께 다시 확인해 주세요.</p>');
     const live = { ...rec, start: event.start, end: event.end ?? null, location: event.location ?? null, title: rec.title ? event.title : null };
     const base = baseOf(res), link = `${base}/s/${token}`;
-    if (sub === 'ics') {
+    // 받은 사람의 반응은 보낸 분의 그 일정에도 바로 남겨요(내 캘린더 업데이트).
+    const markGuest = async patch => { try { owner.schedule.setGuest(rec.eventId, { to: rec.to, ...patch }); await owner.persist(); } catch {} };
+    const markSaved = async via => { if (rec.savedAt) return; rec.savedAt = new Date(clock()).toISOString(); await share.save(token, rec); await markGuest({ savedAt: rec.savedAt, savedVia: via }); };
+    if (sub === 'ics' || sub === 'gcal') {
       if (req.method !== 'GET') return html(405, '<h1>열 수 없는 요청이에요</h1>');
+      await markSaved(sub === 'ics' ? 'ics' : 'google');
+      if (sub === 'gcal') { res.writeHead(302, { location: gcalUrl(live, link), 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' }); return res.end(); }
       res.writeHead(200, { 'content-type': 'text/calendar; charset=utf-8', 'content-disposition': 'attachment; filename="meeting.ics"', 'cache-control': 'no-store', 'x-robots-tag': 'noindex, nofollow', 'x-content-type-options': 'nosniff' });
       return res.end(shareIcs(live, link, clock()));
     }
@@ -549,6 +554,7 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
       const a = String(f.get('answer') ?? '').trim().replace(/[\u0000-\u0008\u000b-\u001f]+/g, ' ').slice(0, 300);
       if (!a) return again('한 글자 이상 적어 주세요.', true, 400);
       rec.answer = a; live.answer = a; await share.save(token, rec);
+      await markGuest({ answer: a, answeredAt: new Date(clock()).toISOString() });
       return again('답변을 보냈어요. 캘린더 파일이 곧 내려받아져요. 안 되면 아래 버튼을 눌러 주세요.', false, 200, { saveNow: true });
     }
     if (act === 'decline' && rec.askBirthday && !rec.birthDone) {
@@ -564,6 +570,7 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
       // 생년월일은 여기서 버리고, 일주 번호만 암호화해 보낸 분의 그 사람 프로필에 붙여요.
       if (person.sealed || person.pillar == null) { person.sealed = share.pillars.seal(pillar); person.pillar = pillar; await owner.savePeople(); }
       rec.birthDone = true; rec.declined = false; live.birthDone = true; live.declined = false; await share.save(token, rec);
+      await markGuest({ tasteAt: new Date(clock()).toISOString() });
       const taste = person.sealed ? tasteOf() : meetingTaste(pillar, birthOf(owner.profile), kstParts(event.start).date, rec.from);
       return again('', false, 200, { taste });
     }
@@ -624,7 +631,7 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
       if (url.pathname === '/mcp') return mcp(req, res);
       // 구독 캘린더(구글·애플·아웃룩이 로그인 없이 가져감). 주소의 토큰이 곧 열쇠라 기록에 주소를 남기지 않습니다.
       // 미팅 안내 링크(로그인 없이 상대가 여는 한 장). 스크립트 없이 폼만 써요.
-      const sp = /^\/s\/([A-Za-z0-9_-]{24})(?:\/(ics))?$/.exec(url.pathname);
+      const sp = /^\/s\/([A-Za-z0-9_-]{24})(?:\/(ics|gcal))?$/.exec(url.pathname);
       if (sp) return sharePublic(req, res, sp[1], sp[2]);
       const calPath = /^\/cal\/([A-Za-z0-9_-]{1,64})\.ics$/.exec(url.pathname);
       if (calPath) {

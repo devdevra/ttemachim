@@ -36,6 +36,8 @@ export function fold(line) {
   return out.join('\r\n ');
 }
 
+/** 받침이 있으면 '이', 없으면 '가'를 붙여요. */
+const iga = w => { const c = w.charCodeAt(w.length - 1) - 0xAC00; return w + (c >= 0 && c < 11172 && c % 28 ? '이' : '가'); };
 const utcStamp = ms => new Date(ms).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
 const ymd = date => date.replace(/-/g, '');
 const addDays = (date, n) => new Date(Date.parse(`${date}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
@@ -63,6 +65,9 @@ export function buildFeed({ events, today, now }) {
     if (e.allDay) lines.push(`DTSTART;VALUE=DATE:${ymd(kstDate(e.start))}`, `DTEND;VALUE=DATE:${ymd(kstDate(e.end ?? e.start) === kstDate(e.start) ? addDays(kstDate(e.start), 1) : kstDate(e.end))}`);
     else lines.push(`DTSTART:${utcStamp(Date.parse(e.start))}`, `DTEND:${utcStamp(Date.parse(e.end ?? e.start))}`);
     lines.push(`SUMMARY:${icsText(e.title)}`);
+    // 미팅 안내를 받은 사람의 반응(내 캘린더에서도 보이게): 저장 여부와 답변
+    const g = e.guest;
+    if (g && (g.savedAt || g.answer)) lines.push(`DESCRIPTION:${icsText([g.savedAt && `${iga(g.to ?? '상대')} 자기 캘린더에 저장했어요.`, g.answer && `답변: ${g.answer}`].filter(Boolean).join('\n'))}`);
     if (e.busy === false) lines.push('TRANSP:TRANSPARENT');
     lines.push('END:VEVENT');
   }

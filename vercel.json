@@ -10,7 +10,7 @@
       "destination": "/api/index"
     },
     {
-      "source": "/s/:token/ics",
+      "source": "/s/:token/:sub",
       "destination": "/api/index"
     },
     {

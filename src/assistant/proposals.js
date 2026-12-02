@@ -159,6 +159,15 @@ export function createSchedule({ events = [], proposals = [], now = () => new Da
       if (share) e.share = { h: share.h, box: share.box, expiresAt: share.expiresAt }; else delete e.share;
       return structuredClone(e);
     },
+    /** 미팅 안내를 받은 사람의 반응(답변, 자기 캘린더에 저장, 미팅사주 맛보기 참여)을 일정에 남겨요. */
+    setGuest(id, patch) {
+      const e = state.events.find(x => x.id === id);
+      if (!e) throw new RangeError('일정을 찾을 수 없습니다.');
+      const g = { ...(e.guest ?? {}) };
+      for (const k of ['to', 'answer', 'answeredAt', 'savedAt', 'savedVia', 'tasteAt']) if (patch[k] !== undefined) g[k] = typeof patch[k] === 'string' ? patch[k].slice(0, 300) : patch[k];
+      e.guest = g;
+      return structuredClone(e);
+    },
     /** 일정에 만나는 사람 연결(미팅 안내에서 생일을 물을 때) */
     linkPerson(id, person) {
       const e = state.events.find(x => x.id === id);

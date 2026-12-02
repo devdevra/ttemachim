@@ -108,7 +108,7 @@ test('안내 문구: 생일 이야기는 넣지 않고, 링크는 맨 끝. 받�
   assert.doesNotMatch(page, /<script/);
   const plain = sharePage({ ...rec, question: null, askBirthday: false, eventId: 'e1', expiresAt: '2026-12-16T00:00:00Z' }, 'a'.repeat(24), { base: 'https://x' });
   assert.doesNotMatch(plain, /미팅사주|textarea/);
-  assert.match(plain, /calendar\.google\.com\/calendar\/render\?action=TEMPLATE/);
+  assert.match(plain, /href="\/s\/a{24}\/gcal"/);
 });
 
 test('미팅사주 맛보기: 받은 사람 쪽 문장, 간지 이름 없음, 금지어 없음', () => {
@@ -157,6 +157,16 @@ test('미팅 안내 링크: 만들기, 답 한 번, 생일은 일주만 암호�
     assert.equal(ans.status, 200);
     assert.match(ans.text, /http-equiv="refresh" content="1;url=\/s\/[A-Za-z0-9_-]{24}\/ics"/); // 답변 직후 캘린더 파일
     const ics = await fetch(s.base + path + '/ics');
+    const g = (await s.app.openUser('local')).schedule.get(eid).guest;
+    assert.equal(g.answer, '납기 일정');
+    assert.ok(g.savedAt, '받은 사람이 저장하면 내 일정에도 남아요');
+    assert.equal(g.savedVia, 'ics');
+    const gc = await fetch(s.base + path + '/gcal', { redirect: 'manual' });
+    assert.equal(gc.status, 302);
+    assert.match(gc.headers.get('location'), /^https:\/\/calendar\.google\.com\/calendar\/render\?action=TEMPLATE/);
+    assert.equal((await s.app.openUser('local')).schedule.get(eid).guest.savedVia, 'ics'); // 처음 저장만 기록
+    const feed = (await import('../server/export.js')).buildFeed({ events: (await s.app.openUser('local')).schedule.snapshot().events, today: D, now: at('08:00') });
+    assert.match(feed.replace(/\r\n /g, ''), /DESCRIPTION:김 대표님이 자기 캘린더에 저장했어요\.\\n답변: 납기 일정/);
     assert.equal(ics.status, 200);
     assert.match(ics.headers.get('content-type'), /text\/calendar/);
     const icsBody = await ics.text();
@@ -194,6 +204,8 @@ test('미팅 안내 링크: 만들기, 답 한 번, 생일은 일주만 암호�
 
     const st = await s.get(`/api/events/${eid}/share`);
     assert.equal(st.answer, '납기 일정');
+    assert.ok(st.savedAt);
+    assert.ok((await s.app.openUser('local')).schedule.get(eid).guest.tasteAt);
     assert.equal(st.birthDone, true);
     assert.equal(JSON.stringify(st).includes('1985'), false);
     assert.match(st.text, /김 대표님/);
