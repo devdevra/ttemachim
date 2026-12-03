@@ -80,18 +80,29 @@ export const FIT = { first: ['식상', '재성'], negotiation: ['재성', '인�
 const KST = 9 * 3600e3;
 const iso = (date, h) => new Date(Date.parse(`${date}T${String(h).padStart(2, '0')}:00:00+09:00`)).toISOString();
 
+// 시간 고르기 순서(2026-12-03 제이크 결정 "현실 먼저, 같으면 사주"):
+//   1) 거르기: 평일 9~18시, 내 일정과 겹치지 않는 시간만.
+//   2) 현실 조건 순서: 앞뒤 준비·이동 여유(PREP_MIN분) → 점심시간(12시) 피하기(식사 자리는 반대로 12시 우선).
+//   3) 현실 조건이 같은 시간끼리만 사주(일진·시지와 두 사람 일지의 합·충, 자리 맞춤)로 가르고, 그래도 같으면 이른 시간.
+// 사주는 현실 조건이 더 나은 시간을 절대 밀어내지 않습니다. 사주로 가른 경우 이유에 그렇게 적어요.
+export const PREP_MIN = 15;
+
 /**
  * 함께 만날 시간 후보. 서로 다른 날 상위 3개.
  * @param {object} birth 내 프로필
  * @param {object} person { id, name, pillar }
  * @param {object} o { kind, durationMinutes, from: 'YYYY-MM-DD'(이 날 다음 날부터), days=10, events: 내 일정 }
+ * @returns {{ date, start, hour, real, why, saju, sajuDecided, score, noChung, reason, dayPillar }[]}
+ *   real: 현실 조건 점수(클수록 좋음), why: 이 시간을 고른 현실 이유, saju: 사주 관점 한 줄,
+ *   sajuDecided: 현실 조건이 같은 다른 시간과 사주로 갈렸는지, reason: 화면용 한 줄(why + 사주로 갈렸으면 그 이유)
  */
 export function findTimes(birth, person, { kind, durationMinutes, from, days = 10, events = [], limit = 3 }) {
   const chart = natalChart(birth);
   const myStem = chart.dayMaster.stem, myBranch = chart.pillars.find(p => p.key === 'day').branch;
   const other = pillarOf(person.pillar);
   const busy = events.filter(e => e.busy !== false).map(e => [Date.parse(e.start), Date.parse(e.end ?? e.start)]);
-  const dur = durationMinutes * 60000;
+  const overlaps = (s, e) => busy.some(([a, b]) => s < b && a < e);
+  const dur = durationMinutes * 60000, prep = PREP_MIN * 60000;
   const all = [];
   let checked = 0;
   for (let i = 1; checked < days && i < days * 2 + 7; i++) {
@@ -104,24 +115,38 @@ export function findTimes(birth, person, { kind, durationMinutes, from, days = 1
     const group = groupOf(tenGod(myStem, day.stem));
     for (let h = 9; h + durationMinutes / 60 <= 18; h++) {
       const s = Date.parse(iso(date, h)), e = s + dur;
-      if (busy.some(([a, b]) => s < b && a < e)) continue;
+      if (overlaps(s, e)) continue;
+      // 현실 조건
+      const before = !overlaps(s - prep, s), after = !overlaps(e, e + prep);
+      const lunch = h === 12 || (h < 13 && h + durationMinutes / 60 > 12);
+      const lunchOk = kind === 'meal' ? lunch : !lunch;
+      const real = (before ? 2 : 0) + (after ? 2 : 0) + (lunchOk ? 1 : 0);
+      const whyParts = [before && after ? `앞뒤 ${PREP_MIN}분 여유` : before ? `앞 ${PREP_MIN}분 여유(뒤는 일정이 붙어 있음)` : after ? '앞 일정에 바로 붙음(뒤는 여유)' : '앞뒤 일정에 바로 붙음',
+        kind === 'meal' ? (lunch ? '점심 자리' : null) : (lunch ? null : '점심시간 피함')].filter(Boolean);
+      // 사주(같은 현실 조건끼리만 씀)
       const hb = Math.floor((h + 1) / 2) % 12;
-      let score = 0; const why = [];
-      const add = (rel, chungPts, label) => { if (rel === 'chung') { score -= chungPts; why.push(`${label} 충`); } else if (rel === 'hap') { score += 1; why.push(`${label} 합`); } };
+      let score = 0; const rel = [];
+      const add = (r, chungPts, label) => { if (r === 'chung') { score -= chungPts; rel.push(`${label} 충`); } else if (r === 'hap') { score += 1; rel.push(`${label} 합`); } };
       add(branchRelation(day.branch, myBranch), 3, '이날이 내 일지와');
       add(branchRelation(day.branch, other.branch), 3, `이날이 ${person.name} 일지와`);
       add(branchRelation(hb, myBranch), 2, '이 시간이 내 일지와');
       add(branchRelation(hb, other.branch), 2, `이 시간이 ${person.name} 일지와`);
       const fit = FIT[kind]?.includes(group);
       if (fit) score += 1;
-      const noChung = !why.some(w => w.endsWith('충'));
-      const reason = [noChung ? '두 분 모두 충이 없는 시간' : null, ...why.filter(w => w.endsWith('합')), fit ? `${KIND_KO[kind]}에 맞는 ${group}의 날` : null].filter(Boolean).join(', ');
-      all.push({ date, start: new Date(s).toISOString(), hour: h, score, noChung, reason: reason || '내 일정이 비어 있는 시간', dayPillar: day.ko });
+      const noChung = !rel.some(w => w.endsWith('충'));
+      const good = [...rel.filter(w => w.endsWith('합')), fit ? `${KIND_KO[kind]}에 맞는 ${group}의 날` : null].filter(Boolean);
+      const saju = [...rel.filter(w => w.endsWith('충')), ...good].join(', ') || '두 분 모두 충이 없는 시간';
+      all.push({ date, start: new Date(s).toISOString(), hour: h, real, why: whyParts.join(', '), saju, score, noChung, dayPillar: day.ko });
     }
   }
-  all.sort((a, b) => b.score - a.score || a.start.localeCompare(b.start));
+  all.sort((a, b) => b.real - a.real || b.score - a.score || a.start.localeCompare(b.start));
   const picked = [], days_ = new Set();
   for (const c of all) { if (days_.has(c.date)) continue; picked.push(c); days_.add(c.date); if (picked.length === limit) break; }
+  for (const c of picked) {
+    // 현실 조건이 같은데 사주가 더 낮아 뒤로 밀린 시간이 있으면 '사주로 갈랐다'고 밝혀요.
+    c.sajuDecided = all.some(x => !picked.includes(x) && x.real === c.real && x.score < c.score);
+    c.reason = c.sajuDecided ? `${c.why}. 같은 조건 중 사주로 고름: ${c.saju}` : c.why;
+  }
   return picked;
 }
 
