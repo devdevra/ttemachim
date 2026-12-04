@@ -39,6 +39,9 @@ export function configFromEnv(env = process.env, { defaultUrl, vercel = false } 
     trustProxy: vercel,
     // 서비스 AI: 운영자 키(ANTHROPIC_API_KEY)가 있으면 Claude Haiku 5.5, 없으면 체험 모드. 키는 SDK가 환경 변수에서 직접 읽습니다.
     ai: env.ANTHROPIC_API_KEY ? { kind: 'claude', model: env.TTEMACHIM_AI_MODEL || SERVICE_MODEL, effort: env.TTEMACHIM_AI_EFFORT || 'medium' } : { kind: 'demo' },
+    // 결정 모델(길 나누기): AI Gateway 키와 쓸 모델을 둘 다 넣어야 켜져요. 한국어 시험(scripts/eval-decision.mjs)으로 모델을 고른 뒤 넣어요.
+    decision: env.AI_GATEWAY_API_KEY && env.TTEMACHIM_DECISION_MODEL ? { apiKey: env.AI_GATEWAY_API_KEY, model: env.TTEMACHIM_DECISION_MODEL } : null,
+    aiDeepLimits: { free: Number(env.TTEMACHIM_AI_DEEP_FREE_LIMIT || 3), paid: Number(env.TTEMACHIM_AI_DEEP_PAID_LIMIT || 20) },
     ...(env.TTEMACHIM_TODAY ? { today: () => env.TTEMACHIM_TODAY } : {})
   };
 }

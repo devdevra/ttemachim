@@ -764,6 +764,9 @@ button.ab-ev:active { transform: scale(.98) }
 .ab-ev .tag { align-self: center }
 .ab-free { display: flex; flex-direction: column; gap: 6px }
 .ab-chips { display: flex; flex-wrap: wrap; gap: 6px }
+.reply-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 2px 0 10px }
+.reply-chips .chip { min-height: 40px; background: var(--soft); color: inherit; text-decoration: none; display: inline-flex; align-items: center }
+.reply-chips .chip.call { background: var(--accent); color: var(--on-accent); font-weight: 700 }
 .ab-chip { padding: 5px 10px; border-radius: 999px; background: var(--soft); font-size: 13px; font-weight: 500 }
 .ab-lead { font-weight: 500; font-size: 15px }
 .ab-row { display: flex; gap: 10px; align-items: flex-start; font-size: 14.5px }

@@ -34,7 +34,7 @@ export function createClaudeProvider({ apiKey, model = CLAUDE_DEFAULT_MODEL, eff
       try {
         res = await sdk.beta.messages.create({
           model,
-          max_tokens: 16000,
+          max_tokens: 4000, // 마침이 답은 두세 문장 + 도구 호출이라 생각 포함해도 넉넉해요(2026-12-04 비용 기획).
           betas: [THINKING_BINDING_BETA, ...(supportsFallback(model) ? ['server-side-fallback-2026-07-01'] : [])],
           ...(supportsFallback(model) ? { fallbacks: 'default' } : {}), // 안전 분류기가 거절하면 서버가 대체 모델로 다시 실행합니다.
           thinking: { type: 'adaptive', block_binding: { prefix_mismatch_behavior: 'drop_block' } },
