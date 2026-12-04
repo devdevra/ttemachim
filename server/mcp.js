@@ -86,7 +86,7 @@ export function buildMcpServer({ schedule, today, persist, appUrl, profile = nul
 
   tool('find_times_with', {
     title: '함께 만날 시간 찾기',
-    description: '등록된 사람과 함께 만날 시간 후보(서로 다른 날 최대 3개)와 이유. 앞으로 10일 평일 9~18시, 사용자 일정과 겹치지 않는 시간만. 올리려면 propose_event에 personId와 함께 넘기세요.',
+    description: '등록된 사람과 함께 만날 시간 후보(서로 다른 날 최대 3개)와 이유. 앞으로 10일 평일 9~18시, 사용자 일정과 겹치지 않는 시간만. 앞뒤 준비 여유와 점심시간으로 먼저 고르고, 같은 조건끼리만 사주로 가릅니다. 올리려면 propose_event에 personId와 함께 넘기세요.',
     inputSchema: { personId: z.string(), kind: z.enum(['first', 'negotiation', 'presentation', 'internal', 'meal']).optional(), durationMinutes: z.number().int().min(15).max(240).optional() },
     annotations: { readOnlyHint: true, openWorldHint: false }
   }, async input => { try { return json(call('find_times_with', input)); } catch (e) { return fail(e); } });
