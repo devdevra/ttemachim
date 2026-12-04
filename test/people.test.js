@@ -80,6 +80,11 @@ test('시간 찾기: 식사 자리는 12시를 먼저, 사주로 갈랐으면 �
     if (x.sajuDecided) assert.match(x.reason, /같은 조건 중 사주로 고름/);
     else assert.doesNotMatch(x.reason, /사주/);
   }
+  // 60분이 넘는 식사도 12시 시작이 먼저예요(앞당긴 시작이 점심 자리로 잡히지 않음).
+  for (const d of [90, 240]) {
+    const m = findTimes(me, park, { kind: 'meal', durationMinutes: d, from: '2026-11-30' });
+    assert.ok(m.length && m.every(x => x.hour === 12), `${d}분: ${m.map(x => x.hour).join()}`);
+  }
   // 일반 자리는 점심시간을 피해요.
   const n = findTimes(me, park, { kind: 'first', durationMinutes: 60, from: '2026-11-30' });
   assert.ok(n.every(x => x.hour !== 12 && !(x.hour < 13 && x.hour + 1 > 12)));

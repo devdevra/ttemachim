@@ -118,11 +118,13 @@ export function findTimes(birth, person, { kind, durationMinutes, from, days = 1
       if (overlaps(s, e)) continue;
       // 현실 조건
       const before = !overlaps(s - prep, s), after = !overlaps(e, e + prep);
-      const lunch = h === 12 || (h < 13 && h + durationMinutes / 60 > 12);
-      const lunchOk = kind === 'meal' ? lunch : !lunch;
+      // 일반 자리: 12~13시에 걸치면 점심시간과 겹친 것으로 봐요. 식사 자리: 12시 정각 시작만 '점심 자리'로 우선해요.
+      const lunch = h < 13 && h + durationMinutes / 60 > 12;
+      const noon = h === 12;
+      const lunchOk = kind === 'meal' ? noon : !lunch;
       const real = (before ? 2 : 0) + (after ? 2 : 0) + (lunchOk ? 1 : 0);
       const whyParts = [before && after ? `앞뒤 ${PREP_MIN}분 여유` : before ? `앞 ${PREP_MIN}분 여유(뒤는 일정이 붙어 있음)` : after ? '앞 일정에 바로 붙음(뒤는 여유)' : '앞뒤 일정에 바로 붙음',
-        kind === 'meal' ? (lunch ? '점심 자리' : null) : (lunch ? null : '점심시간 피함')].filter(Boolean);
+        kind === 'meal' ? (noon ? '점심 자리' : null) : (lunch ? null : '점심시간 피함')].filter(Boolean);
       // 사주(같은 현실 조건끼리만 씀)
       const hb = Math.floor((h + 1) / 2) % 12;
       let score = 0; const rel = [];
