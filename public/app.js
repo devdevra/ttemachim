@@ -615,6 +615,15 @@ function renderBlocks(blocks = []) {
   scrollLog();
 }
 
+// 답 아래 버튼: 누르면 그 말을 보내요. 위기 안내면 전화 버튼을 먼저 둬요.
+function replyChips(chips = [], call = null) {
+  if (!chips.length && !call) return;
+  const row = el('div', { class: 'reply-chips' },
+    call ? el('a', { class: 'chip call', href: `tel:${call}` }, `${call}에 전화하기`) : null,
+    ...chips.map(c => el('button', { type: 'button', class: 'chip', 'data-say': c }, c)));
+  $('#log').append(row); scrollLog();
+}
+
 function renderPendingInLog() { for (const p of state?.pending ?? []) if (!shown.has(p.id)) approvalCard(p); }
 
 async function say(text) {
@@ -630,11 +639,12 @@ async function say(text) {
     const head = r.reply ? botBubble(r.reply) : null;
     renderBlocks(r.blocks);
     for (const p of r.proposals) approvalCard(p);
+    replyChips(r.chips, r.call);
     // 답이 길면 맨 아래 대신 답의 첫 줄이 보이게 멈춰요(카드를 위에서부터 읽도록).
     if (head) { const l = $('#log'); const top = l.scrollTop + head.getBoundingClientRect().top - l.getBoundingClientRect().top - 8; if (top < l.scrollTop) l.scrollTop = top; }
     mascot.react(r.proposals.length ? 'chatProposal' : 'chatReply');
     await refresh();
-  } catch (err) { wait.remove(); bubble('err', err.message); mascot.react(err.data?.code === 'daily_limit' ? 'limit' : 'error'); }
+  } catch (err) { wait.remove(); bubble('err', err.message); replyChips(err.data?.chips); mascot.react(/^(daily|deep)_limit$/.test(err.data?.code ?? '') ? 'limit' : 'error'); }
   finally { send.disabled = false; $('#composer').classList.remove('thinking'); }
 }
 

@@ -6,6 +6,9 @@ import { dirname, extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createSchedule } from '../src/assistant/proposals.js';
 import { chatTurn } from '../src/assistant/agent.js';
+import { routeTurn } from '../src/assistant/router.js';
+import { ruleGate, fixedReplyOf, MAX_INPUT, CHAT_PER_MINUTE, HISTORY_TURNS } from '../src/assistant/scope.js';
+import { createClaudeDecider } from '../src/ai/decision.js';
 import { createProvider } from '../src/ai/index.js';
 import { fourPillars } from '../src/engine/pillars.js';
 import { lunarToSolar, lunarMonths, solarToLunar } from '../src/engine/lunar.js';
@@ -26,7 +29,7 @@ import { createMcpHandler } from './mcp.js';
 import { memoryStore } from './store.js';
 import { createAuth, allowAttempt, escapeHtml, page, PAGE_HEADERS } from './auth.js';
 import { createUsers } from './users.js';
-import { createPlans, AI_LIMITS, MCP_PER_MINUTE } from './plans.js';
+import { createPlans, AI_LIMITS, AI_DEEP_LIMITS, MCP_PER_MINUTE } from './plans.js';
 import { createBilling, billingMode } from './billing.js';
 import { createCalendars } from './calendars.js';
 import { createPush, PushError } from './push.js';
@@ -72,7 +75,7 @@ export function todayInfo(date) {
  * @param {typeof fetch} [opts.fetch] 소셜 로그인 서버 호출(테스트용).
  * @param {Function} [opts.pushSend] 알림 보내기(테스트용 web-push sendNotification 대체).
  */
-export async function createApp({ dataFile, today = () => kstToday(), ai = { kind: 'demo' }, providerFactory = createProvider, publicUrl, mcpToken, store = memoryStore(), ownerPassword, social: socialConfig = {}, secret, aiDailyLimit, aiLimits = AI_LIMITS, billing: billingConfig = {}, cronSecret, trustProxy = false, fetch: fetchImpl, pushSend, kmaKey, kmaEndpoint, clock = () => Date.now(), adminUids = [] } = {}) {
+export async function createApp({ dataFile, today = () => kstToday(), ai = { kind: 'demo' }, providerFactory = createProvider, router = null, decider: deciderOpt = null, aiDeepLimits = AI_DEEP_LIMITS, publicUrl, mcpToken, store = memoryStore(), ownerPassword, social: socialConfig = {}, secret, aiDailyLimit, aiLimits = AI_LIMITS, billing: billingConfig = {}, cronSecret, trustProxy = false, fetch: fetchImpl, pushSend, kmaKey, kmaEndpoint, clock = () => Date.now(), adminUids = [] } = {}) {
   const remote = !!store.persistent;
   const socialOn = Object.values(socialConfig).some(c => c?.clientId);
   const loginOn = !!ownerPassword || socialOn;
@@ -96,6 +99,8 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
   // 서비스 AI는 운영자가 정한 하나(기본 Claude Haiku 5.5)만 씁니다. 사용자가 AI를 연결하지 않습니다.
   const providerCfg = ai;
   const provider = providerFactory(providerCfg);
+  // 길 나누기 분류기. 운영자 Anthropic 키로 Haiku를 구조화 출력으로 한 번 불러요. 꺼져 있으면 대화는 지금처럼 Haiku 도구 대화로만 답해요.
+  const decider = deciderOpt ?? (router && providerCfg.kind === 'claude' ? createClaudeDecider(router) : null);
 
   // 내 컴퓨터 모드: 'local' 사용자의 일정을 파일에서 읽어 오고, 바뀌면 파일에도 씁니다.
   if (!auth) {
@@ -356,19 +361,52 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
     },
     'POST /api/chat': async (ctx, body) => {
       const text = typeof body.text === 'string' ? body.text.trim() : '';
-      if (!text || text.length > 2000) return [400, { error: '보낼 말을 2,000자 안으로 적어 주세요.' }];
+      if (!text || text.length > MAX_INPUT) return [400, { error: `보낼 말을 ${MAX_INPUT.toLocaleString('ko-KR')}자 안으로 적어 주세요.` }];
+      // 1겹: 규칙 거르기. 위기 신호·프롬프트 탈취·로또·코드는 모델을 부르지 않고 정해 둔 문구로 답해요(횟수 안 셈).
+      const gate = ruleGate(text);
+      if (gate) { await count(() => metrics.bump(gate.kind === 'crisis' ? 'chat_crisis' : 'chat_rule')); return [200, fixedReplyOf(gate.kind)]; }
+      // 1분에 몇 번까지(자동으로 쏟아붓는 요청 막기).
+      const minute = Math.floor(clock() / 60e3);
+      if ((await store.incr(users.key(ctx.uid, `rate:chat:${minute}`), 120)) > CHAT_PER_MINUTE) return [429, { error: '조금 천천히 말씀해 주세요. 1분 뒤에 다시 보낼 수 있어요.', code: 'rate_limit' }];
       // 한 사람이 동시에 두 번 보내면 기록이 엉키므로 사람별로 잠급니다(함수 인스턴스가 달라도 저장소로 막힘).
       const lock = `lock:chat:${ctx.uid}`;
       if ((await store.incr(lock, 90)) > 1) return [409, { error: '앞의 말에 답하는 중이에요. 잠시 뒤에 다시 보내 주세요.' }];
       try {
         const limit = await plans.aiLimit(ctx.uid, limits);
-        if (providerCfg.kind !== 'demo' && limit > 0) {
-          const used = await store.incr(users.key(ctx.uid, `usage:ai:${today()}`), 2 * 86400);
-          if (used > limit) {
-            const paid = await plans.isPaid(ctx.uid);
-            return [429, { error: `오늘은 마침이와 ${limit}번 대화해서 쉬는 중이에요. 내일 다시 만나요.${paid ? '' : ` 유료 플랜은 하루 ${limits.paid}번까지 대화할 수 있어요.`}`, code: 'daily_limit' }];
+        const metered = providerCfg.kind !== 'demo' && limit > 0;
+        const usageKey = users.key(ctx.uid, `usage:ai:${today()}`);
+        const overLimit = async () => {
+          const paid = await plans.isPaid(ctx.uid);
+          return [429, { error: `오늘은 마침이와 ${limit}번 대화해서 쉬는 중이에요. 내일 다시 만나요.${paid ? '' : ` 유료 플랜은 하루 ${limits.paid}번까지 대화할 수 있어요.`}`, code: 'daily_limit' }];
+        };
+        const save = async messages => {
+          // 다음 턴에 쓸 기록. 사용자 말 경계에서 잘라 도구 호출과 결과가 짝을 잃지 않게 합니다.
+          const starts = messages.map((m, i) => (m.role === 'user' ? i : -1)).filter(i => i >= 0);
+          ctx.history = messages.slice(starts.length > HISTORY_TURNS ? starts[starts.length - HISTORY_TURNS] : 0);
+          await ctx.persist();
+        };
+        let routed = null;
+        if (decider) {
+          // 분류기가 켜져 있으면: 남은 횟수를 먼저 보고(세지 않고), 길을 고른 뒤 쓴 만큼만 세요.
+          if (metered && Number(await store.get(usageKey) ?? 0) >= limit) return await overLimit();
+          try { routed = await routeTurn({ decider, provider, schedule: ctx.schedule, history: ctx.history, userText: text, today: today(), birth: birthOf(ctx.profile), people: ctx.people, uid: ctx.uid, now: clock() }); }
+          catch (err) { console.warn('[chat] 길 나누기 건너뜀', JSON.stringify({ code: err.code ?? 'unknown', status: err.status ?? null })); }
+          if (routed) await count(async () => { await metrics.bump(`chat_${routed.path === 'A' ? (routed.kind === 'crisis' ? 'crisis' : 'out') : routed.path.toLowerCase()}`); await store.incr(`metrics:chat:${today()}:decide_calls`, 40 * 86400); });
+          if (routed && routed.path !== 'D') {
+            if (routed.path !== 'A' && metered) await store.incr(usageKey, 2 * 86400);
+            if (routed.messages) await save(routed.messages); else await ctx.persist();
+            if (routed.path === 'C') await count(async () => { await metrics.bump('chat_total'); if (routed.check?.fallback) await metrics.bump('chat_fallback'); });
+            return [200, { reply: routed.reply, proposals: routed.proposals ?? [], blocks: routed.blocks ?? [], chips: routed.chips ?? [], ...(routed.call ? { call: routed.call } : {}), path: routed.path, stop: 'end' }];
+          }
+          // 길 D(도구 대화)는 비싸서 따로 하루 횟수를 둬요.
+          if (metered) {
+            const deep = (await plans.isPaid(ctx.uid)) ? aiDeepLimits.paid : aiDeepLimits.free;
+            if ((await store.incr(users.key(ctx.uid, `usage:ai_d:${today()}`), 2 * 86400)) > deep) {
+              return [429, { error: `여러 단계를 거치는 부탁은 오늘 ${deep}번까지예요. 일정 보기·미팅 준비·오늘 흐름은 계속 물어볼 수 있어요.`, code: 'deep_limit', chips: ['오늘 일정 보여줘', '다음 미팅 준비 도와줘'] }];
+            }
           }
         }
+        if (metered && (await store.incr(usageKey, 2 * 86400)) > limit) return await overLimit();
         const r = await chatTurn({ provider, schedule: ctx.schedule, history: ctx.history, userText: text, today: today(), birth: birthOf(ctx.profile), people: ctx.people, uid: ctx.uid });
         // 검증기 통과·폴백 개수만 날짜별로 셉니다(사용자 말과 답은 남기지 않아요). 모델을 바꿀 때 비교용.
         await count(async () => {
@@ -379,11 +417,8 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
             console.info('[chat] 검증기 폴백', JSON.stringify({ issues: r.check.issues }));
           }
         });
-        // 다음 턴에 쓸 기록. 사용자 말 경계에서 잘라 도구 호출과 결과가 짝을 잃지 않게 합니다.
-        const starts = r.messages.map((m, i) => (m.role === 'user' ? i : -1)).filter(i => i >= 0);
-        ctx.history = r.messages.slice(starts.length > 6 ? starts[starts.length - 6] : 0);
-        await ctx.persist();
-        return [200, { reply: r.reply, proposals: r.proposals, blocks: r.blocks, stop: r.stop }];
+        await save(r.messages);
+        return [200, { reply: r.reply, proposals: r.proposals, blocks: r.blocks, chips: r.chips ?? [], ...(routed ? { path: 'D' } : {}), stop: r.stop }];
       } catch (err) {
         // 원인을 운영 로그에서 볼 수 있게 남깁니다. 사용자 말과 키는 남기지 않습니다.
         console.error('[chat] AI 호출 실패', JSON.stringify({ code: err.code ?? 'unknown', status: err.status ?? null, requestId: err.requestId ?? null, message: String(err.message ?? err).slice(0, 500) }));

@@ -17,7 +17,13 @@ export const METRICS = {
   after_saved: '미팅 후 한 줄을 남긴 자리',
   next_click: '다음 만남 잡기 누른 수',
   chat_total: '마침이 대화 답',
-  chat_fallback: '검증기가 바꾼 답'
+  chat_fallback: '검증기가 바꾼 답',
+  chat_rule: '규칙으로 거른 말',
+  chat_crisis: '위기 안내',
+  chat_out: '범위 밖 안내',
+  chat_b: '엔진 카드 답(B)',
+  chat_c: '짧은 글 답(C)',
+  chat_d: '도구 대화 답(D)'
 };
 /** 화면에서 보내도 되는 이름(나머지는 서버가 직접 세요). */
 export const CLIENT_METRICS = new Set(['why_open', 'next_click']);

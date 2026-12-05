@@ -8,6 +8,8 @@
 
 export const GRACE_DAYS = 3;
 export const AI_LIMITS = { free: 10, paid: 50 };
+/** 결정 모델을 켰을 때, 여러 단계 도구 대화(길 D)만 따로 세는 하루 횟수. AI_LIMITS 안에 포함돼요. */
+export const AI_DEEP_LIMITS = { free: 3, paid: 20 };
 export const MCP_PER_MINUTE = 60;
 export const PRICES = { month: 5900, year: 59000 };
 export const ALWAYS_PAID = new Set(['owner', 'local']);
