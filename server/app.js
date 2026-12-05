@@ -8,7 +8,7 @@ import { createSchedule } from '../src/assistant/proposals.js';
 import { chatTurn } from '../src/assistant/agent.js';
 import { routeTurn } from '../src/assistant/router.js';
 import { ruleGate, fixedReplyOf, MAX_INPUT, CHAT_PER_MINUTE, HISTORY_TURNS } from '../src/assistant/scope.js';
-import { createGatewayDecider } from '../src/ai/decision.js';
+import { createClaudeDecider } from '../src/ai/decision.js';
 import { createProvider } from '../src/ai/index.js';
 import { fourPillars } from '../src/engine/pillars.js';
 import { lunarToSolar, lunarMonths, solarToLunar } from '../src/engine/lunar.js';
@@ -75,7 +75,7 @@ export function todayInfo(date) {
  * @param {typeof fetch} [opts.fetch] 소셜 로그인 서버 호출(테스트용).
  * @param {Function} [opts.pushSend] 알림 보내기(테스트용 web-push sendNotification 대체).
  */
-export async function createApp({ dataFile, today = () => kstToday(), ai = { kind: 'demo' }, providerFactory = createProvider, decision = null, decider: deciderOpt = null, aiDeepLimits = AI_DEEP_LIMITS, publicUrl, mcpToken, store = memoryStore(), ownerPassword, social: socialConfig = {}, secret, aiDailyLimit, aiLimits = AI_LIMITS, billing: billingConfig = {}, cronSecret, trustProxy = false, fetch: fetchImpl, pushSend, kmaKey, kmaEndpoint, clock = () => Date.now(), adminUids = [] } = {}) {
+export async function createApp({ dataFile, today = () => kstToday(), ai = { kind: 'demo' }, providerFactory = createProvider, router = null, decider: deciderOpt = null, aiDeepLimits = AI_DEEP_LIMITS, publicUrl, mcpToken, store = memoryStore(), ownerPassword, social: socialConfig = {}, secret, aiDailyLimit, aiLimits = AI_LIMITS, billing: billingConfig = {}, cronSecret, trustProxy = false, fetch: fetchImpl, pushSend, kmaKey, kmaEndpoint, clock = () => Date.now(), adminUids = [] } = {}) {
   const remote = !!store.persistent;
   const socialOn = Object.values(socialConfig).some(c => c?.clientId);
   const loginOn = !!ownerPassword || socialOn;
@@ -99,8 +99,8 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
   // 서비스 AI는 운영자가 정한 하나(기본 Claude Haiku 5.5)만 씁니다. 사용자가 AI를 연결하지 않습니다.
   const providerCfg = ai;
   const provider = providerFactory(providerCfg);
-  // 결정 모델(길 나누기). 키가 없으면 null이고, 그러면 대화는 지금처럼 Haiku 도구 대화로만 답해요.
-  const decider = deciderOpt ?? (decision?.apiKey && providerCfg.kind !== 'demo' ? createGatewayDecider({ ...decision, fetch: fetchImpl ?? globalThis.fetch }) : null);
+  // 길 나누기 분류기. 운영자 Anthropic 키로 Haiku를 구조화 출력으로 한 번 불러요. 꺼져 있으면 대화는 지금처럼 Haiku 도구 대화로만 답해요.
+  const decider = deciderOpt ?? (router && providerCfg.kind === 'claude' ? createClaudeDecider(router) : null);
 
   // 내 컴퓨터 모드: 'local' 사용자의 일정을 파일에서 읽어 오고, 바뀌면 파일에도 씁니다.
   if (!auth) {
@@ -387,11 +387,11 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
         };
         let routed = null;
         if (decider) {
-          // 결정 모델이 있으면: 남은 횟수를 먼저 보고(세지 않고), 길을 고른 뒤 쓴 만큼만 세요.
+          // 분류기가 켜져 있으면: 남은 횟수를 먼저 보고(세지 않고), 길을 고른 뒤 쓴 만큼만 세요.
           if (metered && Number(await store.get(usageKey) ?? 0) >= limit) return await overLimit();
           try { routed = await routeTurn({ decider, provider, schedule: ctx.schedule, history: ctx.history, userText: text, today: today(), birth: birthOf(ctx.profile), people: ctx.people, uid: ctx.uid, now: clock() }); }
-          catch (err) { console.warn('[chat] 결정 모델 건너뜀', JSON.stringify({ code: err.code ?? 'unknown', status: err.status ?? null })); }
-          if (routed) await count(async () => { await metrics.bump(`chat_${routed.path === 'A' ? (routed.kind === 'crisis' ? 'crisis' : 'out') : routed.path.toLowerCase()}`); if (routed.cost) await store.incr(`metrics:chat:${today()}:decide_calls`, 40 * 86400); });
+          catch (err) { console.warn('[chat] 길 나누기 건너뜀', JSON.stringify({ code: err.code ?? 'unknown', status: err.status ?? null })); }
+          if (routed) await count(async () => { await metrics.bump(`chat_${routed.path === 'A' ? (routed.kind === 'crisis' ? 'crisis' : 'out') : routed.path.toLowerCase()}`); await store.incr(`metrics:chat:${today()}:decide_calls`, 40 * 86400); });
           if (routed && routed.path !== 'D') {
             if (routed.path !== 'A' && metered) await store.incr(usageKey, 2 * 86400);
             if (routed.messages) await save(routed.messages); else await ctx.persist();

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { plan, routeTurn, decisionQuestions, INTENTS } from '../src/assistant/router.js';
 import { createSchedule } from '../src/assistant/proposals.js';
-import { createFakeDecider, createGatewayDecider } from '../src/ai/decision.js';
+import { createFakeDecider, createClaudeDecider, schemaOf } from '../src/ai/decision.js';
 import { dayPillarIndex } from '../src/content/people.js';
 
 const TODAY = '2026-12-04';
@@ -121,20 +121,27 @@ test('routeTurn A·C: 범위 밖은 문구만, 고민은 도구 없는 짧은 �
   assert.match(c2.reply, /빈 시간/);
 });
 
-test('게이트웨이 결정 모델: 요청 모양, 거절은 null, 오류는 code', async () => {
+test('Haiku 분류기: 질문이 스키마로, JSON 답이 길 나누기 답으로, 거절·잘림은 null', async () => {
+  const qs = decisionQuestions({ people, events: [] });
+  const schema = schemaOf(qs);
+  assert.deepEqual(schema.properties.intent.enum, INTENTS.map(([v]) => v));
+  assert.equal(schema.properties.crisis.type, 'boolean');
+  assert.deepEqual(schema.properties.person.enum, ['p1', 'p2', 'none']);
+  assert.equal(schema.additionalProperties, false);
+  assert.ok(schema.required.includes('intent_confidence'));
   let sent;
-  const ok = async (url, init) => { sent = { url, init }; return new Response(JSON.stringify({ answers: [{ name: 'intent', type: 'choice', choice: 'tarot', confidence: 0.92 }], provider_metadata: { gateway: { cost: '0.000003' } } }), { status: 200 }); };
-  const d = createGatewayDecider({ apiKey: 'k', model: 'typesafe-ai/jev', fetch: ok });
-  const r = await d.decide({ input: '타로 봐줘', questions: [] });
-  assert.equal(r.answers.intent.choice, 'tarot');
-  assert.equal(r.cost, 0.000003);
-  const body = JSON.parse(sent.init.body);
-  assert.equal(sent.url, 'https://ai-gateway.vercel.sh/v1/decisions');
-  assert.equal(body.providerOptions.gateway.zeroDataRetention, true);
-  assert.equal(sent.init.headers.authorization, 'Bearer k');
-  const refuse = createGatewayDecider({ apiKey: 'k', fetch: async () => new Response(JSON.stringify({ type: 'refusal' }), { status: 200 }) });
-  assert.equal(await refuse.decide({ input: 'x', questions: [] }), null);
-  const denied = createGatewayDecider({ apiKey: 'k', fetch: async () => new Response('{"error":"no card"}', { status: 403 }) });
-  await assert.rejects(denied.decide({ input: 'x', questions: [] }), e => e.code === 'api' && e.status === 403);
-  assert.throws(() => createGatewayDecider({}), TypeError);
+  const reply = (body, stop = 'end_turn') => ({ messages: { create: async (req, opt) => { sent = { req, opt }; return { stop_reason: stop, content: [{ type: 'thinking', thinking: '' }, { type: 'text', text: JSON.stringify(body) }], usage: { input_tokens: 900, output_tokens: 60 } }; } } });
+  const d = createClaudeDecider({ client: reply({ intent: 'tarot', intent_confidence: 1.3, crisis: false, multi: true, followup: false, person: 'none', person_confidence: 0.9 }) });
+  const r = await d.decide({ input: '타로 봐줘 그리고 일정도', questions: qs });
+  assert.deepEqual(r.answers.intent, { choice: 'tarot', confidence: 1 });
+  assert.deepEqual(r.answers.multi, { probability: 1 });
+  assert.deepEqual(r.answers.crisis, { probability: 0 });
+  assert.equal(sent.req.model, 'claude-haiku-5-5');
+  assert.equal(sent.req.output_config.effort, 'low');
+  assert.equal(sent.req.output_config.format.type, 'json_schema');
+  assert.match(sent.req.messages[0].content, /<말>타로 봐줘 그리고 일정도<\/말>/);
+  assert.equal(await createClaudeDecider({ client: reply({}, 'refusal') }).decide({ input: 'x', questions: qs }), null);
+  assert.equal(await createClaudeDecider({ client: reply({}, 'max_tokens') }).decide({ input: 'x', questions: qs }), null);
+  const broken = { messages: { create: async () => { throw Object.assign(new Error('overloaded'), { status: 529 }); } } };
+  await assert.rejects(createClaudeDecider({ client: broken }).decide({ input: 'x', questions: qs }), e => e.code === 'api');
 });

@@ -1,4 +1,4 @@
-// 마침이 길 나누기. 결정 모델이 말 한 줄을 정해 둔 질문으로 나누고, 서버가 길을 고릅니다.
+// 마침이 길 나누기. 분류기(Haiku 구조화 출력 한 번)가 말 한 줄을 정해 둔 질문으로 나누고, 서버가 길을 고릅니다.
 //   A: 정해 둔 문구(범위 밖·위기·앱 사용법). 모델 글 없음, 횟수 안 셈.
 //   B: 기존 엔진·카드 + 규칙 문장. 모델 글 없음.
 //   C: 도구 없는 짧은 글(Haiku 한 번). 고민·도구 없이 답할 수 있는 말.
@@ -39,14 +39,14 @@ const evLabel = e => { const k = kst(e.start); return `${e.title} (${Number(k.sl
 const dayStart = d => `${d}T00:00:00+09:00`;
 const dayAfter = d => new Date(Date.parse(dayStart(d)) + DAY).toISOString();
 
-/** 결정 모델에 줄 일정 후보: 지난 3일 ~ 앞으로 14일, 최대 12개. 제목과 시각만 보내요(메모·장소는 안 보내요). */
+/** 분류기에 줄 일정 후보: 지난 3일 ~ 앞으로 14일, 최대 12개. 제목과 시각만 보내요(메모·장소는 안 보내요). */
 export function eventChoices(schedule, today) {
   const from = new Date(Date.parse(dayStart(today)) - 3 * DAY).toISOString();
   const to = new Date(Date.parse(dayStart(today)) + 15 * DAY).toISOString();
   return schedule.listEvents(from, to).filter(e => !e.allDay).slice(0, 12);
 }
 
-/** 결정 모델에 보내는 질문. 사람은 등록한 별칭만, 일정은 제목·시각만. */
+/** 분류기에 보내는 질문. 사람은 등록한 별칭만, 일정은 제목·시각만. */
 export function decisionQuestions({ people = [], events = [] } = {}) {
   const qs = [
     { name: 'intent', type: 'choice', instructions: '사주 기반 일정 비서 앱의 사용자가 이 말로 가장 원하는 것은?', choices: INTENTS.map(([value, description]) => ({ value, description })) },
@@ -141,14 +141,14 @@ const rid = () => `route_${Date.now().toString(36)}_${++seq}`;
 
 /**
  * 사용자 말 한 번을 길에 따라 처리해요. 길 D면 { path:'D' }만 돌려주고, 부르는 쪽이 chatTurn을 돌려요.
- * @returns {Promise<object>} { path, kind, reply, blocks, proposals, chips, call?, messages?, check?, cost }
+ * @returns {Promise<object>} { path, kind, reply, blocks, proposals, chips, call?, messages?, check?, decideUsage }
  */
 export async function routeTurn({ decider, provider, schedule, history = [], userText, today, birth = null, people = [], uid = 'local', now = Date.now() }) {
   const events = eventChoices(schedule, today);
   const r = await decider.decide({ input: userText, questions: decisionQuestions({ people, events }) });
-  const cost = r?.cost ?? 0;
+  const usage = r?.usage ?? null; // 분류 호출 토큰(비용 계산용)
   const p = plan(r?.answers ?? null, { text: userText, today, birth, people, events, now });
-  const done = out => ({ cost, decision: { intent: r?.answers?.intent?.choice ?? null, confidence: r?.answers?.intent?.confidence ?? null }, ...out });
+  const done = out => ({ decideUsage: usage, decision: { intent: r?.answers?.intent?.choice ?? null, confidence: r?.answers?.intent?.confidence ?? null }, ...out });
   if (p.path === 'D') return done({ path: 'D', kind: p.kind });
   if (p.path === 'A') return done(p.kind === 'app_help' ? { path: 'A', kind: 'app_help', reply: appHelp(userText), chips: [], blocks: [], proposals: [] } : fixedReply(p.kind));
   if (p.kind === 'needs_profile') return done(withHistory(NEEDS_PROFILE, history, userText));
