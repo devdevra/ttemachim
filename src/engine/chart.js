@@ -9,6 +9,7 @@
 //    절입까지 걸린 시간을 3일=1년, 1일=4개월, 2시간=10일 비율로 바꿔 대운 시작 시점을 정합니다(분 단위 계산).
 // 교차 검증: test/chart.test.js가 lunar-javascript(EightChar)의 십신·지장간·대운과 대조합니다.
 import { fourPillars, STEMS, BRANCHES, STEMS_KO, BRANCHES_KO } from './pillars.js';
+import { chartDepth } from './depth.js';
 
 export const ELEMENTS = ['wood', 'fire', 'earth', 'metal', 'water'];
 export const ELEMENT_KO = { wood: '목', fire: '화', earth: '토', metal: '금', water: '수' };
@@ -107,6 +108,8 @@ export function natalChart(birth) {
     strongest: ELEMENTS.filter(e => counts[e] === max),
     missing: ELEMENTS.filter(e => counts[e] === 0),
     daeun: daeun(birth),
+    // 지장간 비율·월지 무게로 본 깊이(기운 세기, 쓰임 기운, 쉬운 요약). elements는 예전처럼 글자 수예요.
+    depth: chartDepth(p),
     hourKnown: !!p.hour,
     meta: p.meta
   };

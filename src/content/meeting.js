@@ -2,7 +2,7 @@
 // 규칙 근거와 설명: 2단계 설계 문서(때마침 2단계 설계: 미팅·하루 조언과 복장).
 import { fourPillars, BRANCHES } from '../engine/pillars.js';
 import { tenGod, natalChart, ELEMENTS, ELEMENT_KO, STEM_ELEMENT, TEN_GODS } from '../engine/chart.js';
-import { THEMES, OUTFIT, TIE_HEX, branchRelation, supportElement, personalToday } from './today.js';
+import { THEMES, OUTFIT, TIE_HEX, branchRelation, supportElement, colorPick, personalToday } from './today.js';
 import { compatCard, pillarOf, bizTips, RELS } from './people.js';
 import { attitudeReason, relationReason, colorReason as colorWhy } from './reason.js';
 
@@ -139,11 +139,12 @@ export function meetingAdvice(birth, event, person = null) {
 
   // 포인트 색: 기본은 오늘의 색(가장 적은 오행), 관성 날은 인성(살인상생).
   const resource = ELEMENTS[(STEM_ELEMENT[dm] + 4) % 5];
-  const color = group === '관성' ? resource : supportElement(chart);
+  const pick = colorPick(chart);
+  const color = group === '관성' ? resource : pick.element;
   const o = OUTFIT[color];
   const colorReason = group === '관성'
     ? `미팅 날이 ${god}(관성) 날이라, 압박을 받아 나를 살리는 인성 ${ELEMENT_KO[color]}(${o.name}) 색을 골랐어요`
-    : `내 사주에 ${ELEMENT_KO[color]}(${o.name}) 기운이 가장 적어서 채우는 색을 골랐어요`;
+    : colorWhy(ELEMENT_KO[color], o.name, pick.how).replace(/이에요\.$/, '을 골랐어요');
   const lines = ATTITUDE[group][meta.kind];
   const formalUp = group === '관성' && meta.dress !== 'formal' ? ' 오늘은 격식을 한 단계 올려도 좋아요.' : '';
 
@@ -162,7 +163,7 @@ export function meetingAdvice(birth, event, person = null) {
       card.timing = [card.timing, `${person.name}에게도 일정이 바뀌기 쉬운 날이에요. 전날 한 번 더 확인하세요.`].filter(Boolean).join(' ');
     }
   }
-  card.reasons = { attitude: attitudeReason(group), outfit: colorWhy(ELEMENT_KO[color], o.name, group === '관성'), timing: relationReason(rel, '미팅 시각과') };
+  card.reasons = { attitude: attitudeReason(group), outfit: colorWhy(ELEMENT_KO[color], o.name, group === '관성' ? true : pick.how), timing: relationReason(rel, '미팅 시각과') };
   card.why = {
     dayPillar: p.day.ko, dayHanja: p.day.hanja, tenGod: god, group,
     hourBranch: BRANCHES[p.hour.branch],

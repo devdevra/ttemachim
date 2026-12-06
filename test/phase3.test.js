@@ -21,7 +21,7 @@ test('조언 근거 한 줄: 다섯 묶음과 합·충마다 쉬운 말 문장�
     seen.add(m[1]);
     assert.equal(me.reasons.sub, relationReason(me.relation, '오늘과'));
     if (me.relation) assert.match(me.reasons.sub, me.relation === 'hap' ? /맞아서\(합\)/ : /부딪혀서\(충\)/);
-    assert.match(me.reasons.color, /가장 적어서/);
+    assert.match(me.reasons.color, /(가장 적어서 채우는|힘을 보태는|흘려보낼|온기를 더하는|열을 식히는) .+ 색이에요\.$/);
   }
   assert.equal(seen.size, 5); // 열흘이면 십신이 한 바퀴
   assert.equal(dayReason('재성'), "오늘은 나에게 '돈과 성과를 다루는 날(재성)'이라 그래요.");
@@ -37,7 +37,7 @@ test('미팅 카드 근거: 대화·옷·시간, 생일이 없으면 근거 없�
     assert.match(c.reasons.attitude, new RegExp(`\\(${c.why.group}\\)`));
     assert.equal(!!c.reasons.timing, !!c.why.relation);
     if (c.reasons.timing) timing++;
-    if (c.why.group === '관성') { pressured++; assert.match(c.reasons.outfit, /받쳐 주는/); } else assert.match(c.reasons.outfit, /가장 적어서/);
+    if (c.why.group === '관성') { pressured++; assert.match(c.reasons.outfit, /받쳐 주는/); } else assert.match(c.reasons.outfit, /(가장 적어서 채우는|힘을 보태는|흘려보낼|온기를 더하는|열을 식히는) .+ 색이에요\.$/);
   }
   assert.ok(timing > 0 && pressured > 0);
 });

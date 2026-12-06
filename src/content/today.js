@@ -41,6 +41,16 @@ export function supportElement(chart) {
   return tied.includes(resource) ? resource : tied[0];
 }
 
+/**
+ * 오늘의 색에 쓸 오행과 이유. 전체 명식이면 쓰임 기운(지장간·기운 세기 기준), 아니면 예전처럼 가장 적은 오행.
+ * @returns {{ element:string, how:string }}
+ */
+export function colorPick(chart) {
+  const u = chart.depth?.useful;
+  if (!u) return { element: supportElement(chart), how: 'thin' };
+  return { element: u.element, how: u.why === 'climate' ? (u.element === 'fire' ? 'climate-winter' : 'climate-summer') : u.why };
+}
+
 const dayNumber = date => Math.floor(Date.parse(`${date}T00:00:00Z`) / 864e5);
 
 /**
@@ -55,7 +65,7 @@ export function personalToday(birth, date) {
   const god = tenGod(chart.dayMaster.stem, day.stem);
   const t = THEMES[god];
   const rel = branchRelation(day.branch, natalDay.branch);
-  const color = supportElement(chart);
+  const pick = colorPick(chart), color = pick.element;
   const mood = rel === 'chung' ? 'caution' : t.mood;
   const sub = rel === 'chung' ? '일정이 바뀌기 쉬워요. 앞뒤로 여유 시간을 두세요.' : rel === 'hap' ? '사람과 잘 맞물리는 날이에요.' : null;
   return {
@@ -67,13 +77,13 @@ export function personalToday(birth, date) {
     relation: rel,
     color: { element: color, elementKo: ELEMENT_KO[color], hex: TIE_HEX[color], ...OUTFIT[color] },
     // 늘 보이는 근거 한 줄(쉬운 말). 자세한 풀이는 why.
-    reasons: { headline: dayReason(groupOfGod(god)), sub: relationReason(rel, '오늘과'), color: colorWhy(ELEMENT_KO[color], OUTFIT[color].name) },
+    reasons: { headline: dayReason(groupOfGod(god)), sub: relationReason(rel, '오늘과'), color: colorWhy(ELEMENT_KO[color], OUTFIT[color].name, pick.how) },
     why: {
       dayPillar: day.ko, dayHanja: day.hanja,
       dayMaster: `${chart.dayMaster.ko}${ELEMENT_KO[chart.dayMaster.element]}`,
       tenGod: god,
       relation: rel ? `오늘 ${BRANCHES[day.branch]}와 내 일지 ${BRANCHES[natalDay.branch]}가 ${rel === 'chung' ? '충' : '합'}` : null,
-      colorReason: `내 사주에 ${ELEMENT_KO[color]}(${OUTFIT[color].name}) 기운이 가장 적어요`
+      colorReason: colorWhy(ELEMENT_KO[color], OUTFIT[color].name, pick.how)
     }
   };
 }

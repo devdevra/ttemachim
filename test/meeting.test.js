@@ -59,7 +59,7 @@ test('미팅 카드: 관성 날은 인성 색, 다른 날은 오늘의 색, 충 
       assert.equal(c.kind, 'negotiation');
       assert.ok(ATTITUDE[c.why.group].negotiation.includes(c.attitude));
       if (c.why.group === '관성') { assert.equal(c.outfit.accent.element, 'earth'); assert.equal(c.mood, 'caution'); seenGwan = true; }
-      else { assert.equal(c.outfit.accent.element, 'wood'); seenOther = true; } // 원국 목·수 0, 인성 토는 1이라 목
+      else { assert.equal(c.outfit.accent.element, 'water'); seenOther = true; } // 금이 강한 사주(받침 많음): 흘려보낼 식상·재성·관성 중 가장 얇은 수
       if (c.why.relation?.includes('충')) { assert.match(c.timing, /15분/); assert.equal(c.mood, 'caution'); seenChung = true; }
     }
   }

@@ -12,6 +12,7 @@ import { lunarToSolar, lunarMonths, solarToLunar } from '../src/engine/lunar.js'
 import { holidayName } from '../src/content/holidays.js';
 import { natalChart } from '../src/engine/chart.js';
 import { personalToday, compatTaste } from '../src/content/today.js';
+import { flowLayers } from '../src/content/flow.js';
 import { meetingAdvice, dailyBriefing, birthFromProfile, kstParts, KINDS, DRESSES, KIND_KO as KIND_KO_SERVER } from '../src/content/meeting.js';
 import { buildStorySnapshot, pickPrimary, SAJU_VOICES, ACT_SCENES, weekStory } from '../src/content/story.js';
 import { compatCard, findTimes, dayPillarIndex, natalPillars, pillarOf, MAX_PEOPLE, cleanPersonInfo, infoTags, bizTips, RELS, ROLES, STYLES } from '../src/content/people.js';
@@ -394,6 +395,11 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
     'GET /api/chart': async ctx => {
       const birth = birthOf(ctx.profile);
       return birth ? [200, natalChart(birth)] : [404, { error: '생년월일을 먼저 넣어 주세요.' }];
+    },
+    // 오늘을 만든 네 겹(10년·올해·이번 달·오늘)과 "그래서" 한 줄
+    'GET /api/flow': async ctx => {
+      const birth = birthOf(ctx.profile);
+      return birth ? [200, flowLayers(birth, today())] : [404, { error: '생년월일을 먼저 넣어 주세요.' }];
     },
     'POST /api/profile': async (ctx, body) => {
       const r = cleanProfile(body);
