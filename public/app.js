@@ -24,6 +24,9 @@ const COLOR_KO = { wood: '청록', fire: '다홍', earth: '황토', metal: '은�
 /** 받침이 있으면 '이', 없으면 '가' */
 const iga = w => { const c = w.charCodeAt(w.length - 1) - 0xAC00; return c >= 0 && c < 11172 && c % 28 ? '이' : '가'; };
 const EL_KO = { wood: '목', fire: '화', earth: '토', metal: '금', water: '수' };
+const HANJA_EL = { wood: '木', fire: '火', earth: '土', metal: '金', water: '水' };
+const EL_PLAIN = { wood: '나무(목)', fire: '불(화)', earth: '흙(토)', metal: '쇠(금)', water: '물(수)' };
+const USEFUL_WHY = { support: '나를 받치는 힘이 적은 편이라 힘을 보태는 기운이에요.', release: '나를 받치는 힘이 많은 편이라 그 힘을 흘려보낼 기운이에요.', winter: '추운 달에 태어나 온기를 더하는 기운이에요.', summer: '더운 달에 태어나 열을 식히는 기운이에요.', thin: '가장 얇은 기운을 채워요.' };
 const EL_HEX = { wood: '#398477', fire: '#D75D47', earth: '#CC943E', metal: '#9AA1AD', water: '#315B9B' };
 let state = null;
 const mascot = createMascot({ hero: $('#mascot-hero'), chat: $('#mascot-chat') });
@@ -1048,13 +1051,33 @@ async function renderSaju() {
   $('#pf-cancel').hidden = !has;
   if (!has || editing) { fillForm(); return; }
   if (!chart) { try { chart = await api('/api/chart'); } catch (e) { $('#chart-summary').textContent = e.message; return; } }
-  const c = chart, dm = c.dayMaster;
-  const most = c.strongest.map(e => EL_KO[e]).join('·'), none = c.missing.map(e => EL_KO[e]).join('·');
-  $('#chart-summary').textContent = `${dm.ko}${EL_KO[dm.element]} 일간, ${most}${iga(most)} 많고 ${none ? `${none}${iga(none)} 없어요` : '오행이 모두 있어요'}`;
+  const c = chart, dm = c.dayMaster, dp = c.depth;
   const p = state.profile;
   const l = p.calendar === 'lunar' && p.lunar;
-  $('#chart-birth').textContent = l ? `음력 ${l.year}년 ${l.leap ? '윤' : ''}${l.month}월 ${l.day}일(양력 ${p.date})${p.time ? ` ${p.time}` : ' (시각 모름)'}` : `${p.date}${p.time ? ` ${p.time}` : ' (시각 모름)'} 양력 기준`;
+  const birthText = l ? `음력 ${l.year}년 ${l.leap ? '윤' : ''}${l.month}월 ${l.day}일(양력 ${p.date})${p.time ? ` ${p.time}` : ' (시각 모름)'}` : `${p.date}${p.time ? ` ${p.time}` : ' (시각 모름)'}`;
+  $('#chart-birth').textContent = `${dm.ko}${EL_KO[dm.element]}(${dm.hanja}${HANJA_EL[dm.element]}) 일간 · ${birthText} · 때마침 기준`;
+  // 요약: 기운 세기 한 문장, 가장 두터운 기운, 없는 기운(지장간에도 없을 때만). 점수는 보여 주지 않아요.
+  $('#chart-summary').textContent = dp.summary.headline;
+  $('#chart-thick').textContent = dp.summary.thick;
+  $('#chart-lack').hidden = !dp.summary.lack; $('#chart-lack').textContent = dp.summary.lack ?? '';
+  const lv = ['weak', 'balanced', 'strong'].indexOf(dp.strength);
+  [...$('#chart-meter').children].forEach((i, k) => i.classList.toggle('on', k === lv));
+  $('#chart-meter').setAttribute('aria-label', `기운 세기: ${['약함', '고름', '강함'][lv]}`);
+  $('#chart-color').textContent = `오늘의 색은 ${EL_PLAIN[dp.useful.element]} 기운에서 골라요. ${USEFUL_WHY[dp.useful.why === 'climate' ? (dp.useful.element === 'fire' ? 'winter' : 'summer') : dp.useful.why]}`;
+  // 겉+속 막대: 가장 두터운 기운을 100으로
+  const monthEl = c.pillars.find(x => x.key === 'month')?.branchElement;
+  const top = Math.max(...Object.values(dp.weights).map(w => w.total), 0.01);
+  $('#bars').replaceChildren(...['wood', 'fire', 'earth', 'metal', 'water'].map(e => {
+    const w = dp.weights[e], n = c.elements[e];
+    const outer = el('i', { class: 'b-out' }), inner = el('i', { class: 'b-in' });
+    outer.style.width = `${(w.outer / top) * 100}%`; inner.style.width = `${(w.inner / top) * 100}%`;
+    outer.style.background = inner.style.background = EL_HEX[e];
+    const parts = [e === monthEl ? '태어난 달' : n ? `겉 ${n}` : null, w.inner >= 0.1 ? '속 조금' : null].filter(Boolean);
+    const copy = parts.join(' · ') || '없음';
+    return el('li', { 'aria-label': `${EL_KO[e]}: ${copy}` }, el('b', { class: `b-name e-${e}`, 'aria-hidden': 'true' }, EL_KO[e]), el('span', { class: 'b-track', 'aria-hidden': 'true' }, outer, inner), el('span', { class: 'b-copy', 'aria-hidden': 'true' }, copy));
+  }));
   const LABEL = { hour: '시', day: '일', month: '월', year: '년' };
+  $('#pillars-peek').replaceChildren(...c.pillars.map(x => el('span', {}, x.hanja)));
   $('#pillars').replaceChildren(...c.pillars.map(x => el('div', { class: 'pcol', role: 'row' },
     el('span', { class: 'plabel', role: 'columnheader' }, `${LABEL[x.key]}주`),
     el('span', { class: 'pgod', role: 'cell' }, x.stemGod),
@@ -1062,16 +1085,11 @@ async function renderSaju() {
     el('span', { class: `pchar e-${x.branchElement}`, role: 'cell', 'aria-label': `${x.ko[1]} ${EL_KO[x.branchElement]}` }, el('b', {}, x.hanja[1]), el('small', {}, `${x.ko[1]}${EL_KO[x.branchElement]}`)),
     el('span', { class: 'pgod', role: 'cell' }, x.branchGod),
     el('span', { class: 'phidden muted', role: 'cell', title: '지장간' }, x.hidden.map(h => h.hanja).join(' ')))));
-  const max = Math.max(...Object.values(c.elements), 1);
-  $('#bars').replaceChildren(...['wood', 'fire', 'earth', 'metal', 'water'].map(e => {
-    const fill = el('span', { class: 'bar-fill' }); fill.style.width = `${(c.elements[e] / max) * 100}%`; fill.style.background = EL_HEX[e];
-    return el('li', {}, el('span', { class: 'bar-label' }, EL_KO[e]), el('span', { class: 'bar' }, fill), el('span', { class: 'bar-n' }, `${c.elements[e]}`));
-  }));
-  $('#radar').replaceChildren(radarSvg(c.elements));
   renderMonth();
   renderFortune();
+  renderFlowCard();
   const d = c.daeun;
-  $('#daeun-title').hidden = $('#daeun').hidden = !d;
+  $('#daeun-title').closest('details').hidden = !d;
   $('#daeun-note').textContent = d ? `${d.forward ? '순행' : '역행'}, ${d.start.date.slice(0, 7).replace('-', '년 ')}월부터 시작${d.approximate ? ' (시각을 몰라 정오 기준 근사)' : ''}` : '성별을 넣으면 대운을 볼 수 있어요.';
   if (d) {
     const year = Number(state.today.date.slice(0, 4));
@@ -1080,6 +1098,59 @@ async function renderSaju() {
       return el('li', { class: now ? 'now' : '', ...(now ? { 'aria-current': 'true' } : {}) }, el('b', {}, x.hanja), el('span', {}, x.ko), el('small', {}, `${x.startYear}년~`), el('small', { class: 'muted' }, x.tenGod));
     }));
   }
+}
+// 흐름 네 겹(GET /api/flow): 오늘 탭 "왜 그런가요"와 내 명식 "지금 나는 어디쯤"이 같은 답을 써요. 날짜가 바뀌면 다시 받아요.
+let flowCache = null;
+async function loadFlow() {
+  if (!state.profile) return null;
+  if (flowCache?.date === state.today.date) return flowCache;
+  try { flowCache = await api('/api/flow'); } catch { flowCache = null; }
+  return flowCache;
+}
+const chungTag = rel => rel === 'chung' ? el('em', { class: 'fl-tag' }, '내 일지와 충') : rel === 'hap' ? el('em', { class: 'fl-tag hap' }, '내 일지와 합') : null;
+const layerMeta = (l, d) => {
+  const md = x => `${Number(x.slice(5, 7))}/${Number(x.slice(8))}`;
+  if (l.key === 'decade') return `${l.from}~${l.to ?? ''} ${l.pillar} 대운 · ${l.god}`;
+  if (l.key === 'year') return `${l.sajuYear} ${l.pillar}년 · ${l.god}`;
+  if (l.key === 'month') return `${md(l.from)}부터 ${l.pillar}월 · ${l.god}`;
+  return `${l.pillar}일 · ${l.god}`;
+};
+async function renderWhy() {
+  const card = $('#why-card');
+  const f = await loadFlow();
+  card.hidden = !f;
+  if (!f) return;
+  $('#why-so').textContent = f.so;
+  $('#why-layers').replaceChildren(...f.layers.map(l => el('li', { class: 'wl' },
+    el('span', { class: 'wl-k' }, l.label),
+    el('span', { class: 'wl-m' }, el('b', {}, l.word), el('small', {}, layerMeta(l), chungTag(l.relation))),
+    el('span', { class: 'wl-h', 'aria-hidden': 'true' }, l.hanja))));
+  $('#why-fit').hidden = !f.fit; $('#why-fit').textContent = f.fit?.line ?? '';
+}
+$('#why-toggle').addEventListener('click', () => {
+  const open = $('#why-toggle').getAttribute('aria-expanded') !== 'true';
+  $('#why-toggle').setAttribute('aria-expanded', String(open));
+  $('#why-body').hidden = !open; $('#why-more').textContent = open ? '접기' : '펼치기';
+  if (open) mascot.react(flowCache?.aligned ? 'flowAligned' : 'flowCrossed');
+});
+$('#why-chart').addEventListener('click', () => { go('saju'); fxTab('chart'); });
+async function renderFlowCard() {
+  const f = await loadFlow(), card = $('#flow-card');
+  card.hidden = !f;
+  if (!f) return;
+  const dec = f.layers.find(l => l.key === 'decade');
+  $('#flow-decade').hidden = !dec; $('#fl-gender').hidden = !!dec;
+  if (dec && chart?.daeun) {
+    const list = chart.daeun.list, i = list.findIndex(x => x.startYear === dec.from);
+    const win = list.slice(Math.max(0, i - 2), Math.max(0, i - 2) + 5);
+    $('#fl-years').replaceChildren(...win.map(x => el('span', { class: x.startYear === dec.from ? 'now' : '', ...(x.startYear === dec.from ? { 'aria-current': 'true' } : {}) }, x.ko, x.startYear === dec.from ? el('small', {}, '지금') : null)));
+    $('#fl-word').textContent = `${dec.word}${dec.to ? ` · ${dec.to}년까지` : ''}`;
+    $('#fl-note').hidden = !dec.note; $('#fl-note').textContent = dec.note ?? '';
+  }
+  $('#fl-rail').replaceChildren(...f.layers.filter(l => l.key !== 'decade').map(l => el('li', {},
+    el('span', { class: 'fl-k' }, `${l.label} · ${l.pillar}`), el('b', {}, l.word),
+    el('small', {}, layerMeta(l), chungTag(l.relation)), l.note ? el('small', {}, l.note) : null)));
+  $('#fl-so').textContent = f.so;
 }
 // 생년월일 칸에 양력/음력 고르기를 붙입니다. 음력은 서버가 한국천문연구원 기준 표로 양력으로 바꿔요.
 const lunarCache = new Map();
@@ -1155,7 +1226,7 @@ $('#profile-form').addEventListener('submit', async e => {
   if (!$('#pf-consent').checked) { st.textContent = '동의에 체크해 주세요.'; st.className = 'status bad'; $('#pf-consent').focus(); return; }
   try {
     state = await api('/api/profile', { ...birthVal, time: f.timeKnown.value === 'yes' ? $('#pf-time').value : null, gender: f.gender.value || null, consent: true });
-    chart = null; editing = false; st.textContent = '';
+    chart = null; flowCache = null; editing = false; st.textContent = '';
     renderToday(); mascot.react('profileSaved'); await renderSaju();
   } catch (err) { st.textContent = err.message; st.className = 'status bad'; }
 });
@@ -1171,7 +1242,7 @@ $('#compat-form').addEventListener('submit', async e => {
 
 $('#mcp-copy').addEventListener('click', () => copy(state.mcp.url, $('#mcp-status'), '주소를 복사했어요.'));
 // 스토리 한 문장은 조금 늦게 와요. 처음 열 때는 최대 0.8초 기다렸다가 한 번에 보여 줘서 화면이 밀리지 않게 해요.
-async function refresh() { state = await api('/api/state'); calCache.clear(); renderToday(); renderMcp(); renderBriefing(); const sp = renderStory(); if (current === 'cal') renderCal(false); return Promise.race([sp, new Promise(r => setTimeout(r, 800))]); }
+async function refresh() { state = await api('/api/state'); calCache.clear(); renderToday(); renderWhy(); renderMcp(); renderBriefing(); const sp = renderStory(); if (current === 'cal') renderCal(false); return Promise.race([sp, new Promise(r => setTimeout(r, 800))]); }
 const reveal = () => document.body.classList.remove('booting');
 
 // 타로

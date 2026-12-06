@@ -1310,3 +1310,79 @@ body.typing #view-chat.start .cs-sub, body.typing #view-chat.start .cs-note { di
 .ne-actions .btn { min-height: 52px }
 .ne-actions .btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; margin-right: 6px; vertical-align: -3px }
 #search .pp-search { height: 52px }
+
+/* 사주 고도화(2026-12-06, Codex 시안 design/saju-depth/codex): 오늘을 만든 네 겹, 내 명식 새 요약, 지금 나는 어디쯤 */
+.why-card { display: flex; flex-direction: column; gap: 10px }
+.why-head { all: unset; cursor: pointer; display: flex; justify-content: space-between; align-items: center; min-height: 32px; gap: 12px }
+.why-head:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 8px }
+.why-k { font-size: 13px; font-weight: 800; color: var(--muted) }
+.why-more { font-size: 13px; font-weight: 700; color: var(--accent); white-space: nowrap }
+.why-so { margin: 0; background: var(--sage); border-radius: 16px; padding: 13px 15px; font-size: 14px; line-height: 1.55; font-weight: 600; word-break: keep-all }
+.why-body { display: flex; flex-direction: column; gap: 10px }
+.why-layers { list-style: none; margin: 0; padding: 0 }
+.wl { display: grid; grid-template-columns: 52px 1fr auto; gap: 8px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line-soft) }
+.wl:last-child { border-bottom: 0 }
+.wl-k { font-size: 11.5px; font-weight: 750; color: var(--faint) }
+.wl-m { display: flex; flex-direction: column; gap: 2px; padding-left: 12px; border-left: 2px dashed var(--line); min-width: 0 }
+.wl-m b { font-size: 16px; letter-spacing: -.03em; word-break: keep-all }
+.wl-m small, .fl-rail small { font-size: 12px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 6px; align-items: center }
+.wl-h { font: 400 20px/1 serif; color: var(--faint) }
+.fl-tag { font-style: normal; font-size: 11.5px; font-weight: 700; color: var(--mark); background: var(--mark-soft); padding: 2px 6px; border-radius: 8px }
+.fl-tag.hap { color: var(--ok); background: var(--ok-soft) }
+.why-fit { margin: 0; color: var(--muted) }
+.why-link { all: unset; cursor: pointer; align-self: flex-start; font-size: 13.5px; font-weight: 800; color: var(--accent); min-height: 32px; display: flex; align-items: center }
+.why-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px }
+
+.cz-sum { display: flex; flex-direction: column; gap: 4px }
+.cz-meta { margin: 0; font-size: 12.5px; font-weight: 700; color: var(--muted); word-break: keep-all }
+.cz-h { margin: 8px 0 2px; font: 750 25px/1.25 var(--display); letter-spacing: -.04em }
+.cz-line { margin: 0; font-size: 13.5px; font-weight: 700; color: var(--muted) }
+.cz-meter { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; margin-top: 14px }
+.cz-meter i { height: 8px; border-radius: 8px; background: var(--fill) }
+.cz-meter i.on { background: var(--accent) }
+.cz-ml { display: flex; justify-content: space-between; font-size: 11px; color: var(--faint) }
+.cz-color { margin: 8px 0 0; word-break: keep-all }
+.cz-t { font-size: 15.5px; font-weight: 800; margin: 0 0 6px }
+.bars2 { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px }
+.bars2 li { display: grid; grid-template-columns: 22px 1fr 92px; gap: 8px; align-items: center }
+.b-name { font-weight: 800 }
+.b-name.e-wood { color: var(--e-wood, #398477) } .b-name.e-fire { color: #D75D47 } .b-name.e-earth { color: #CC943E } .b-name.e-metal { color: #8C95A1 } .b-name.e-water { color: #315B9B }
+.b-track { height: 10px; border-radius: 7px; background: var(--fill); overflow: hidden; display: flex }
+.b-track i { display: block; height: 100% }
+.b-track .b-in { opacity: .35 }
+.b-copy { font-size: 11.5px; color: var(--muted); white-space: nowrap }
+.cz-legend { display: flex; gap: 12px; font-size: 11px; color: var(--muted); margin: 12px 0 4px }
+.cz-legend i { display: inline-block; width: 17px; height: 7px; border-radius: 4px; background: var(--accent); margin-right: 4px }
+.cz-legend i.pale { opacity: .35 }
+
+.flow-card { display: flex; flex-direction: column; gap: 6px }
+.fl-k { display: block; margin: 0; font-size: 12px; font-weight: 800; color: var(--muted) }
+.fl-years { display: flex; gap: 5px; margin: 8px 0 4px }
+.fl-years span { flex: 1; display: flex; flex-direction: column; align-items: center; padding: 9px 2px; border-radius: 10px; background: var(--fill); font-size: 12px; color: var(--faint) }
+.fl-years span.now { background: var(--accent); color: var(--on-accent); font-weight: 800 }
+.fl-years small { font-size: 10.5px }
+.fl-word { margin: 6px 0 0; font-size: 17px; font-weight: 800; letter-spacing: -.03em; word-break: keep-all }
+.fl-note { margin: 0; font-size: 12.5px; color: var(--muted) }
+.fl-rail { list-style: none; margin: 8px 0 4px 7px; padding: 0 0 0 17px; border-left: 2px dashed var(--line) }
+.fl-rail li { position: relative; display: flex; flex-direction: column; gap: 3px; padding: 8px 0 10px }
+.fl-rail li::before { content: ""; position: absolute; left: -25px; top: 13px; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); border: 3px solid var(--surface) }
+.fl-rail b { font-size: 16.5px; letter-spacing: -.03em }
+
+.pillars-fold { padding-bottom: 14px }
+.pillars-fold summary { list-style: none; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; min-height: 32px; cursor: pointer }
+.pillars-fold summary::-webkit-details-marker { display: none }
+.pf-k { font-size: 14.5px; font-weight: 800 }
+.pf-more { font-size: 13px; font-weight: 700; color: var(--muted) }
+.pf-more::after { content: "›"; display: inline-block; margin-left: 4px; transform: rotate(90deg); transition: transform var(--t-s) var(--e-out) }
+.pillars-fold[open] .pf-more::after { transform: rotate(-90deg) }
+.pf-peek { flex-basis: 100%; display: flex; justify-content: space-between; margin: 12px 4px 0; font: 400 18px/1 serif; color: var(--faint) }
+.pillars-fold[open] .pf-peek { display: none }
+.pillars-fold .pillars { box-shadow: none; margin-top: 8px; padding: 6px 0 0 }
+.daeun-fold summary { cursor: pointer; list-style: none }
+.daeun-fold summary::-webkit-details-marker { display: none }
+.daeun-fold summary h2 { display: inline }
+@media (prefers-reduced-motion: reduce) { .pf-more::after { transition: none } }
+.daeun-fold summary { display: flex; align-items: center; justify-content: space-between; min-height: 44px }
+.daeun-fold summary::after { content: "›"; font-size: 20px; color: var(--muted); transform: rotate(90deg); transition: transform var(--t-s) var(--e-out) }
+.daeun-fold[open] summary::after { transform: rotate(-90deg) }
+@media (prefers-reduced-motion: reduce) { .daeun-fold summary::after { transition: none } }

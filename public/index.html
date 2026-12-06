@@ -43,6 +43,15 @@
         <p class="story-line" id="story-line"></p>
         <button type="button" class="btn sm" id="story-act" hidden></button>
       </div>
+      <div class="card why-card" id="why-card" hidden>
+        <button type="button" class="why-head" id="why-toggle" aria-expanded="false" aria-controls="why-body"><span class="why-k">왜 그런가요 · 오늘을 만든 네 겹</span><span class="why-more" id="why-more">펼치기</span></button>
+        <p class="why-so" id="why-so"></p>
+        <div class="why-body" id="why-body" hidden>
+          <ol class="why-layers" id="why-layers" aria-label="넓은 것부터 오늘까지"></ol>
+          <p class="small why-fit" id="why-fit" hidden></p>
+          <button type="button" class="why-link" id="why-chart">내 명식에서 원리 보기 ›</button>
+        </div>
+      </div>
       <p class="small muted act-recall" id="act-recall" hidden></p>
       <div class="card act-card" id="act-card" hidden>
         <p class="eyebrow" id="act-k">오늘 한 가지</p>
@@ -458,13 +467,37 @@
         </div>
         </div>
         <div class="fx-pane" data-pane="chart" role="tabpanel" hidden>
-        <div class="card"><p class="card-title" id="chart-summary"></p><p class="muted small" id="chart-birth"></p></div>
-        <div class="pillars" id="pillars" role="table" aria-label="네 기둥"></div>
-        <div class="card"><h2>오행 분포</h2><p class="muted small">여덟 글자에 담긴 다섯 가지 기운</p><div class="radar" id="radar"></div>
-        <ul class="bars" id="bars"></ul></div>
-        <div class="block"><h2 id="daeun-title">대운</h2>
+        <div class="card cz-sum">
+          <p class="cz-meta" id="chart-birth"></p>
+          <p class="cz-h" id="chart-summary"></p>
+          <p class="cz-line" id="chart-thick"></p>
+          <p class="cz-line" id="chart-lack" hidden></p>
+          <div class="cz-meter" id="chart-meter" role="img"><i></i><i></i><i></i></div>
+          <div class="cz-ml" aria-hidden="true"><span>약함</span><span>고름</span><span>강함</span></div>
+          <p class="small muted cz-color" id="chart-color"></p>
+        </div>
+        <div class="card"><h2 class="cz-t">겉에 보이는 것과 지지 속에 숨은 것</h2>
+          <ul class="bars2" id="bars"></ul>
+          <p class="cz-legend" aria-hidden="true"><span><i></i>겉(천간·지지)</span><span><i class="pale"></i>속(지장간)</span></p>
+          <p class="small muted">태어난 달은 계절의 힘이라 두 배로 셌어요(때마침 기준).</p>
+        </div>
+        <div class="card flow-card" id="flow-card" hidden>
+          <p class="eyebrow">지금 나는 어디쯤</p>
+          <div id="flow-decade"><p class="fl-k">10년 흐름 · 대운</p>
+            <div class="fl-years" id="fl-years"></div>
+            <p class="fl-word" id="fl-word"></p>
+            <p class="fl-note" id="fl-note"></p></div>
+          <p class="small muted" id="fl-gender" hidden>성별을 넣으면 10년 흐름(대운)도 볼 수 있어요.</p>
+          <ol class="fl-rail" id="fl-rail"></ol>
+          <p class="why-so fl-so" id="fl-so"></p>
+        </div>
+        <details class="card pillars-fold" id="pillars-fold">
+          <summary><span class="pf-k">네 기둥</span><span class="pf-more">기둥 자세히 보기</span><span class="pf-peek" id="pillars-peek" aria-hidden="true"></span></summary>
+          <div class="pillars" id="pillars" role="table" aria-label="네 기둥"></div>
+        </details>
+        <details class="block daeun-fold"><summary><h2 id="daeun-title">대운 전체</h2></summary>
         <p class="muted small" id="daeun-note"></p>
-        <ol class="daeun" id="daeun"></ol></div>
+        <ol class="daeun" id="daeun"></ol></details>
         <button type="button" class="btn ghost" id="profile-edit">내 정보 고치기</button>
         </div>
       </div>
