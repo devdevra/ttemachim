@@ -31,6 +31,7 @@ import { createPlans, AI_LIMITS, MCP_PER_MINUTE } from './plans.js';
 import { createBilling, billingMode } from './billing.js';
 import { createCalendars } from './calendars.js';
 import { createPush, PushError } from './push.js';
+import { createFcm } from './fcm.js';
 import { createExport, ExportError } from './export.js';
 import { createMetrics, CLIENT_METRICS, metricsPage } from './metrics.js';
 import { createKakaoCal, KakaoCalError } from './kakaocal.js';
@@ -74,7 +75,7 @@ export function todayInfo(date) {
  * @param {typeof fetch} [opts.fetch] 소셜 로그인 서버 호출(테스트용).
  * @param {Function} [opts.pushSend] 알림 보내기(테스트용 web-push sendNotification 대체).
  */
-export async function createApp({ dataFile, today = () => kstToday(), ai = { kind: 'demo' }, providerFactory = createProvider, publicUrl, mcpToken, store = memoryStore(), ownerPassword, social: socialConfig = {}, secret, aiDailyLimit, aiLimits = AI_LIMITS, billing: billingConfig = {}, cronSecret, trustProxy = false, fetch: fetchImpl, pushSend, kmaKey, kmaEndpoint, clock = () => Date.now(), adminUids = [], twa = {} } = {}) {
+export async function createApp({ dataFile, today = () => kstToday(), ai = { kind: 'demo' }, providerFactory = createProvider, publicUrl, mcpToken, store = memoryStore(), ownerPassword, social: socialConfig = {}, secret, aiDailyLimit, aiLimits = AI_LIMITS, billing: billingConfig = {}, cronSecret, trustProxy = false, fetch: fetchImpl, pushSend, kmaKey, kmaEndpoint, clock = () => Date.now(), adminUids = [], twa = {}, fcm: fcmOpt, fcmKey } = {}) {
   const remote = !!store.persistent;
   const socialOn = Object.values(socialConfig).some(c => c?.clientId);
   const loginOn = !!ownerPassword || socialOn;
@@ -187,7 +188,7 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
   const safeWeather = async fn => { try { return await fn(); } catch { return null; } };
   // 휴대폰 알림. 예약 실행이 사람마다 일정·사주를 읽어 아침 브리핑과 미팅 전 알림을 만듭니다(AI 호출 없음).
   const push = createPush({
-    store, users, secret, publicUrl, send: pushSend,
+    store, users, secret, publicUrl, send: pushSend, fcm: fcmOpt ?? createFcm({ raw: fcmKey, fetch: fetchImpl }),
     async load(uid) {
       const ctx = await openUser(uid);
       const birth = birthOf(ctx.profile);
@@ -294,7 +295,8 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
   const routes = {
     'GET /api/push': async ctx => pushCall(() => push.status(ctx.uid)),
     'POST /api/push/subscribe': (ctx, body) => pushCall(() => push.subscribe(ctx.uid, body.subscription, body.label)),
-    'POST /api/push/unsubscribe': (ctx, body) => pushCall(() => push.unsubscribe(ctx.uid, body.endpoint)),
+    'POST /api/push/unsubscribe': (ctx, body) => pushCall(() => push.unsubscribe(ctx.uid, body.endpoint ?? body.token)),
+    'POST /api/push/native': (ctx, body) => pushCall(() => push.registerNative(ctx.uid, body.token, body.label)),
     'GET /api/weather': ctx => weatherCall(() => weather.status(ctx.uid)),
     'POST /api/weather': (ctx, body) => weatherCall(() => weather.setRegion(ctx.uid, body)),
     'POST /api/weather/clear': ctx => weatherCall(() => weather.clear(ctx.uid)),

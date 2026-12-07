@@ -1,12 +1,13 @@
-// 정기결제: 안드로이드 앱(TWA) 안 구글 플레이 결제 하나만 씁니다(제이크 결정 2026-12-07, 토스 제거).
+// 정기결제: 안드로이드 앱(Capacitor) 안 구글 플레이 결제 하나만 씁니다(제이크 결정 2026-12-07, 토스 제거).
 // 결제사와 이야기하는 곳은 이 파일뿐입니다.
 // 모드
-//   play  플레이 결제. PLAY_PACKAGE_NAME과 PLAY_SERVICE_ACCOUNT_JSON이 있을 때.
+//   play  플레이 결제. PLAY_PACKAGE_NAME(또는 ANDROID_PACKAGE_NAME)과 PLAY_SERVICE_ACCOUNT_JSON이 있을 때.
 //   fake  키 없이 흐름을 시험하는 가짜 플레이. TTEMACHIM_BILLING_FAKE=1이고 운영 배포가 아닐 때만.
 //   off   둘 다 아니면 구독 버튼 대신 '준비 중'.
+// 상품: 구독 상품 2개(월·연), 각각 기본 요금제 1개. 앱 플러그인은 상품 ID와 기본 요금제 ID를 함께 넘겨야 합니다.
 // 흐름(2026-12-07 공식 문서 기준)
-//   1. 앱 화면이 Digital Goods API + Payment Request로 구글 결제창을 띄움 → purchaseToken
-//      developer.chrome.com/docs/android/trusted-web-activity/receive-payments-play-billing
+//   1. 앱의 네이티브 결제 플러그인(@capgo/native-purchases, Play Billing Library)이 구글 결제창을 띄움 → purchaseToken.
+//      플러그인의 자동 승인은 끄고(autoAcknowledgePurchases:false) 서버가 확인한 뒤 승인합니다.
 //   2. 서버가 토큰을 구글에 직접 물어 상태를 확인(purchases.subscriptionsv2.get)하고, 3일 안에 승인(purchases.subscriptions.acknowledge).
 //      승인하지 않으면 구글이 환불하고 구독을 거둡니다.
 //   3. 갱신·해지·만료·환불은 실시간 개발자 알림(RTDN, Pub/Sub 푸시)으로 오고, 알림은 "바뀌었다"는 신호일 뿐이라 매번 구글에 다시 물어 상태를 고칩니다.
@@ -22,6 +23,7 @@ const SCOPE = 'https://www.googleapis.com/auth/androidpublisher';
 const SUBS = 'billing:subs';
 const DAY = 864e5;
 export const DEFAULT_PRODUCTS = { month: 'ttemachim_month', year: 'ttemachim_year' };
+export const DEFAULT_BASE_PLANS = { month: 'monthly', year: 'yearly' };
 
 export function billingMode({ play, fake, production }) {
   if (play?.packageName && play?.serviceAccount?.client_email && play?.serviceAccount?.private_key) return 'play';
@@ -62,6 +64,7 @@ export function planFromPlay(sub) {
 export function createBilling({ store, plans, mode, play = {}, secret, fetch: f = globalThis.fetch, now = () => Date.now(), log = console }) {
   const box = sealer(secret ?? 'local');
   const products = { ...DEFAULT_PRODUCTS, ...(play.products ?? {}) };
+  const basePlans = { ...DEFAULT_BASE_PLANS, ...(play.basePlans ?? {}) };
   const periodOf = id => Object.keys(products).find(k => products[k] === id) ?? null;
   const tokKey = token => `play:tok:${createHash('sha256').update(String(token)).digest('hex')}`;
   // 구글에 넘기는 계정 표시(64자 이하). 우리 사용자 번호를 그대로 보내지 않습니다.
@@ -126,10 +129,11 @@ export function createBilling({ store, plans, mode, play = {}, secret, fetch: f 
   return {
     mode,
     products,
+    basePlans,
     /** 화면에 보여 줄 구독 정보(토큰은 빼고). */
     async view(uid) {
       const p = await plans.get(uid), rec = await plans.raw(uid);
-      return { mode, prices: PRICES, products, packageName: play.packageName ?? null, status: p.status, paid: p.paid, always: !!p.always, period: rec.period ?? null, until: p.until, periodEnd: rec.periodEnd ?? null, autoRenew: rec.autoRenew ?? null, grace: !!rec.grace, pending: !!rec.pending, source: rec.source ?? null };
+      return { mode, prices: PRICES, products, basePlans, packageName: play.packageName ?? null, status: p.status, paid: p.paid, always: !!p.always, period: rec.period ?? null, until: p.until, periodEnd: rec.periodEnd ?? null, autoRenew: rec.autoRenew ?? null, grace: !!rec.grace, pending: !!rec.pending, source: rec.source ?? null };
     },
     /** 앱에서 결제를 마치거나 예전 구매를 되살릴 때: 토큰을 구글에 확인하고 이 사람에게 묶습니다. */
     async verify(uid, { purchaseToken, productId }) {

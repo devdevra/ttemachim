@@ -30,9 +30,10 @@ export function configFromEnv(env = process.env, { defaultUrl, vercel = false } 
     // TTEMACHIM_BILLING_FAKE=1은 운영 배포가 아닐 때만 가짜 결제.
     billing: {
       play: {
-        packageName: env.PLAY_PACKAGE_NAME || env.TWA_PACKAGE_NAME || undefined,
+        packageName: env.PLAY_PACKAGE_NAME || env.ANDROID_PACKAGE_NAME || env.TWA_PACKAGE_NAME || undefined,
         serviceAccount: parseServiceAccount(env.PLAY_SERVICE_ACCOUNT_JSON),
         products: { ...(env.PLAY_PRODUCT_MONTH ? { month: env.PLAY_PRODUCT_MONTH } : {}), ...(env.PLAY_PRODUCT_YEAR ? { year: env.PLAY_PRODUCT_YEAR } : {}) },
+        basePlans: { ...(env.PLAY_PLAN_MONTH ? { month: env.PLAY_PLAN_MONTH } : {}), ...(env.PLAY_PLAN_YEAR ? { year: env.PLAY_PLAN_YEAR } : {}) },
         rtdnToken: env.PLAY_RTDN_TOKEN || undefined
       },
       fake: env.TTEMACHIM_BILLING_FAKE === '1',
@@ -40,8 +41,10 @@ export function configFromEnv(env = process.env, { defaultUrl, vercel = false } 
       production: !!env.VERCEL || vercel
     },
     cronSecret: env.CRON_SECRET || undefined,
-    // 안드로이드 앱(TWA) 연결: 패키지 이름과 플레이 콘솔 '앱 서명 키'의 SHA-256 지문(여러 개면 쉼표로). 업로드 키 지문도 넣으면 내부 테스트 설치본도 주소창 없이 열립니다.
-    twa: { packageName: env.TWA_PACKAGE_NAME || undefined, fingerprints: (env.TWA_SHA256_FINGERPRINTS ?? '').split(',').map(s => s.trim().toUpperCase()).filter(s => /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/.test(s)) },
+    // 안드로이드 앱 연결(/.well-known/assetlinks.json): 패키지 이름과 플레이 콘솔 '앱 서명 키'의 SHA-256 지문(여러 개면 쉼표로). 업로드 키 지문도 넣으면 내부 테스트 설치본도 주소창 없이 열립니다.
+    // 안드로이드 앱 알림(FCM HTTP v1): Firebase 서비스 계정 키 JSON(또는 base64). 없으면 앱 알림 꺼짐.
+    fcmKey: env.FCM_SERVICE_ACCOUNT_JSON || undefined,
+    twa: { packageName: env.ANDROID_PACKAGE_NAME || env.TWA_PACKAGE_NAME || undefined, fingerprints: (env.ANDROID_SHA256_FINGERPRINTS ?? env.TWA_SHA256_FINGERPRINTS ?? '').split(',').map(s => s.trim().toUpperCase()).filter(s => /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/.test(s)) },
     // 날씨: 공공데이터포털 '기상청_단기예보 조회서비스' 인증키. 없으면 날씨 기능이 꺼집니다.
     kmaKey: env.KMA_SERVICE_KEY || undefined,
     ...(env.KMA_ENDPOINT ? { kmaEndpoint: env.KMA_ENDPOINT } : {}),
