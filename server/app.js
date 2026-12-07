@@ -585,8 +585,10 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
     const sso = (social?.enabled ?? []).map(p => ssoButton(p, `/auth/${p}?next=${escapeHtml(n)}`)).join('');
     const pw = auth?.passwordLogin ? `<form method="post" action="/login" class="auth-form"><input type="hidden" name="next" value="${escapeHtml(next)}"><label for="pw">운영자 비밀번호</label><input id="pw" name="password" type="password" autocomplete="current-password" required${sso ? '' : ' autofocus'}><button type="submit" class="btn${sso ? ' ghost' : ' primary'}">들어가기</button></form>` : '';
     res.writeHead(code, { ...PAGE_HEADERS, ...extraHeaders });
-    res.end(page('로그인', `<h1>때마침 시작하기</h1><p class="muted">마침이가 기다리고 있어요.</p>${error ? `<p class="auth-error" role="alert">${escapeHtml(error)}</p>` : ''}${sso ? `<div class="sso-list">${sso}</div><p class="small muted">이메일은 받지 않아요. 로그인 계정의 고유 번호만 써서 내 일정을 구분해요.</p>` : ''}${sso && pw ? `<details class="owner-login"><summary>운영자 로그인</summary>${pw}</details>` : pw}`));
+    res.end(page('로그인', `<h1>때마침 시작하기</h1><p class="muted">마침이가 기다리고 있어요.</p>${error ? `<p class="auth-error" role="alert">${escapeHtml(error)}</p>` : ''}${sso ? `<div class="sso-list">${sso}</div><p class="small muted">이메일은 받지 않아요. 로그인 계정의 고유 번호만 써서 내 일정을 구분해요.</p>` : ''}${sso && pw ? `<details class="owner-login"><summary>운영자 로그인</summary>${pw}</details>` : pw}<p class="auth-links"><a href="/about">때마침 소개</a> · <a href="/privacy">개인정보처리방침</a></p>`));
   };
+  // 로그인 없이 보는 공개 페이지(구글 OAuth 확인·플레이 콘솔이 요구하는 홈페이지와 개인정보처리방침)
+  const PAGE_ALIAS = { '/privacy': '/privacy.html', '/about': '/about.html' };
   const safeNext = n => (typeof n === 'string' && /^\/(?![\/\\])/.test(n) ? n : '/');
 
   /** 미팅 안내 링크 공개 페이지 GET/POST, 그리고 캘린더 파일(/s/<토큰>/ics) */
@@ -959,7 +961,7 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
       // 첫 화면: 로그인 안 했으면 로그인으로(배포에서는 CDN이 주므로 화면 쪽에서도 401을 보고 이동).
       if (auth && (url.pathname === '/' || url.pathname === '/index.html') && !(await currentUser(req))) return redirect('/login');
       if (req.method !== 'GET' && req.method !== 'HEAD') return send(405, { error: 'GET만 됩니다.' });
-      const rel = normalize(decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname)).replace(/^([/\\])+/, '');
+      const rel = normalize(decodeURIComponent(url.pathname === '/' ? '/index.html' : PAGE_ALIAS[url.pathname] ?? url.pathname)).replace(/^([/\\])+/, '');
       if (rel.startsWith('..')) return send(404, { error: '없는 파일입니다.' });
       const file = join(PUBLIC, rel);
       const data = await readFile(file).catch(() => null);

@@ -348,3 +348,20 @@ test('앱 로그인: 탈퇴하면 그 사람의 앱 열쇠가 모두 끝난다',
     assert.equal((await fetch(`${s.base}/api/billing`, { headers: h(b) })).status, 401);
   } finally { await s.close(); }
 });
+
+test('공개 페이지: 개인정보처리방침과 소개는 로그인 없이, 로그인 화면에서 링크', async () => {
+  let app;
+  const srv = createServer((req, res) => app.handle(req, res));
+  await new Promise(r => srv.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${srv.address().port}`;
+  app = await createApp({ today: () => '2026-12-07', publicUrl: base, ownerPassword: 'owner-pass-1234', secret: 'p'.repeat(32) });
+  try {
+    const pp = await fetch(`${base}/privacy`, { redirect: 'manual' });
+    assert.equal(pp.status, 200);
+    assert.match(await pp.text(), /개인정보처리방침[\s\S]*개인정보 보호책임자[\s\S]*국외 이전/);
+    const ab = await fetch(`${base}/about`, { redirect: 'manual' });
+    assert.equal(ab.status, 200);
+    assert.match(await ab.text(), /href="\/privacy"/);
+    assert.match(await (await fetch(`${base}/login`)).text(), /href="\/privacy"/);
+  } finally { srv.close(); }
+});
