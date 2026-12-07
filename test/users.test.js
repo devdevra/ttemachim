@@ -270,3 +270,81 @@ test('예전 배포 데이터(state 문서)는 운영자 계정으로 복사되�
     try { assert.equal(await again.app.users.get('owner'), null); } finally { await again.close(); }
   } finally { await s.close(); }
 });
+
+// 안드로이드 앱(Capacitor): 브라우저에서 로그인 → 한 번용 코드로 앱 복귀 → verifier로 열쇠 교환 → Bearer로 API
+test('앱 로그인: 브라우저 로그인 끝에 쿠키 대신 앱 주소, 코드+verifier로 열쇠, 교차 출처는 앱 주소만', async () => {
+  const s = await start({ ownerPassword: 'owner-pass-1234' });
+  try {
+    const verifier = 'v'.repeat(50);
+    const challenge = createHash('sha256').update(verifier).digest('base64url');
+    // 잘못된 challenge는 거절
+    assert.equal((await fetch(`${s.base}/auth/kakao?app=short`, { redirect: 'manual' })).status, 400);
+    const go = await fetch(`${s.base}/auth/kakao?app=${challenge}`, { redirect: 'manual' });
+    const to = new URL(go.headers.get('location'));
+    const back = await fetch(`${s.base}/auth/kakao/callback?code=abc&state=${to.searchParams.get('state')}`, { redirect: 'manual', headers: { cookie: cookieOf(go, 'tm_sso') } });
+    assert.equal(back.status, 200);
+    assert.equal(cookieOf(back, 'tm_session'), undefined, '앱 로그인은 브라우저에 세션 쿠키를 남기지 않음');
+    const html = await back.text();
+    const appUrl = /url=(ttemachim:\/\/auth\?code=[^"]+)"/.exec(html)?.[1];
+    assert.ok(appUrl, '앱으로 돌아가는 주소');
+    const code = new URL(appUrl.replace(/&amp;/g, '&')).searchParams.get('code');
+    const post = (p, b, h = {}) => fetch(s.base + p, { method: 'POST', headers: { 'content-type': 'application/json', 'x-ttemachim': '1', origin: 'https://localhost', ...h }, body: JSON.stringify(b) });
+    // verifier가 틀리면 실패하고 코드도 사라짐
+    assert.equal((await post('/api/app/session', { code, verifier: 'x'.repeat(50) })).status, 400);
+    assert.equal((await post('/api/app/session', { code, verifier })).status, 400);
+    // 다시 한 번(새 코드)
+    const go2 = await fetch(`${s.base}/auth/kakao?app=${challenge}`, { redirect: 'manual' });
+    const to2 = new URL(go2.headers.get('location'));
+    const html2 = await (await fetch(`${s.base}/auth/kakao/callback?code=abc&state=${to2.searchParams.get('state')}`, { redirect: 'manual', headers: { cookie: cookieOf(go2, 'tm_sso') } })).text();
+    const code2 = new URL(/url=(ttemachim:\/\/auth\?code=[^"]+)"/.exec(html2)[1]).searchParams.get('code');
+    const ok = await post('/api/app/session', { code: code2, verifier });
+    assert.equal(ok.status, 200);
+    assert.equal(ok.headers.get('access-control-allow-origin'), 'https://localhost');
+    const { token } = await ok.json();
+    assert.match(token, /^tma_/);
+    assert.equal((await post('/api/app/session', { code: code2, verifier })).status, 400, '코드는 한 번만');
+    // Bearer로 API
+    const auth = { authorization: `Bearer ${token}`, origin: 'https://localhost' };
+    const st = await fetch(`${s.base}/api/billing`, { headers: auth });
+    assert.equal(st.status, 200);
+    assert.equal(st.headers.get('access-control-allow-origin'), 'https://localhost');
+    assert.equal((await fetch(`${s.base}/api/billing`, { headers: { authorization: 'Bearer tma_' + 'z'.repeat(40) } })).status, 401);
+    // 미리 확인 요청(OPTIONS): 앱 주소만 허용
+    const pre = await fetch(`${s.base}/api/state`, { method: 'OPTIONS', headers: { origin: 'https://localhost', 'access-control-request-method': 'POST' } });
+    assert.equal(pre.status, 204);
+    assert.match(pre.headers.get('access-control-allow-headers'), /authorization/);
+    const evil = await fetch(`${s.base}/api/billing`, { headers: { ...auth, origin: 'https://evil.example' } });
+    assert.equal(evil.headers.get('access-control-allow-origin'), null);
+    // 로그인 방식 안내, 운영자 비밀번호로 열쇠
+    assert.deepEqual((await (await fetch(`${s.base}/api/app/login-options`)).json()).providers, ['google', 'kakao']);
+    assert.equal((await post('/api/app/password', { password: 'nope' })).status, 401);
+    const own = await post('/api/app/password', { password: 'owner-pass-1234' });
+    assert.match((await own.json()).token, /^tma_/);
+    // 로그아웃하면 그 열쇠만 끝
+    assert.equal((await post('/api/app/logout', {}, { authorization: `Bearer ${token}` })).status, 200);
+    assert.equal((await fetch(`${s.base}/api/billing`, { headers: auth })).status, 401);
+  } finally { await s.close(); }
+});
+
+test('앱 로그인: 탈퇴하면 그 사람의 앱 열쇠가 모두 끝난다', async () => {
+  const s = await start();
+  try {
+    const verifier = 'w'.repeat(60);
+    const challenge = createHash('sha256').update(verifier).digest('base64url');
+    const appLogin = async () => {
+      const go = await fetch(`${s.base}/auth/google?app=${challenge}`, { redirect: 'manual' });
+      const to = new URL(go.headers.get('location'));
+      s.idp.nonce = to.searchParams.get('nonce');
+      const html = await (await fetch(`${s.base}/auth/google/callback?code=abc&state=${to.searchParams.get('state')}`, { redirect: 'manual', headers: { cookie: cookieOf(go, 'tm_sso') } })).text();
+      const code = new URL(/url=(ttemachim:\/\/auth\?code=[^"]+)"/.exec(html)[1]).searchParams.get('code');
+      const r = await fetch(`${s.base}/api/app/session`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-ttemachim': '1' }, body: JSON.stringify({ code, verifier }) });
+      return (await r.json()).token;
+    };
+    const [a, b] = [await appLogin(), await appLogin()]; // 같은 사람, 기기 두 대
+    const h = t => ({ authorization: `Bearer ${t}`, 'content-type': 'application/json', 'x-ttemachim': '1' });
+    assert.equal((await fetch(`${s.base}/api/billing`, { headers: h(b) })).status, 200);
+    assert.equal((await fetch(`${s.base}/api/account/delete`, { method: 'POST', headers: h(a), body: JSON.stringify({ confirm: true }) })).status, 200);
+    assert.equal((await fetch(`${s.base}/api/billing`, { headers: h(a) })).status, 401);
+    assert.equal((await fetch(`${s.base}/api/billing`, { headers: h(b) })).status, 401);
+  } finally { await s.close(); }
+});

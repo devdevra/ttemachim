@@ -35,6 +35,7 @@ import { createExport, ExportError } from './export.js';
 import { createMetrics, CLIENT_METRICS, metricsPage } from './metrics.js';
 import { createKakaoCal, KakaoCalError } from './kakaocal.js';
 import { createSocialLogin, ssoButton } from './social.js';
+import { createAppAuth, APP_ORIGINS, isChallenge, backToApp } from './appauth.js';
 import { createOAuthServer, SCOPE } from './oauth.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -85,6 +86,7 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
   if (loginOn && !publicUrl) throw new Error('로그인을 켜려면 TTEMACHIM_PUBLIC_URL이 필요합니다.');
   const secure = !!publicUrl?.startsWith('https://');
   const auth = loginOn ? createAuth({ password: ownerPassword, secret, secure }) : null;
+  const appAuth = auth ? createAppAuth({ store }) : null;
   const social = auth ? createSocialLogin({ base: publicUrl, store, config: socialConfig, secure, ...(fetchImpl ? { fetch: fetchImpl } : {}) }) : null;
   const users = createUsers(store);
   const plans = createPlans(store, users);
@@ -143,7 +145,7 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
   /** 이 요청의 사용자 아이디. 로그인이 꺼져 있으면 'local', 로그인 안 했거나 탈퇴한 계정이면 null */
   async function currentUser(req) {
     if (!auth) return 'local';
-    const uid = auth.userFromRequest(req);
+    const uid = auth.userFromRequest(req) ?? await appAuth.userFromRequest(req);
     return uid && await users.get(uid) ? uid : null;
   }
 
@@ -542,10 +544,13 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
     'POST /api/billing/play/verify': async (ctx, body) => billingCall(() => billing.verify(ctx.uid, { purchaseToken: body.purchaseToken, productId: body.productId })),
     // 시험 모드(운영 배포가 아닐 때만): 구글 결제창 대신 가짜 구매를 만들고 바로 확인합니다.
     ...(billing._fake ? { 'POST /api/billing/fake-buy': async (ctx, body) => billingCall(async () => { const productId = billing.products[body.period === 'year' ? 'year' : 'month']; const token = `fake-${ctx.uid}-${Date.now()}`; billing._fake.buy(token, productId); return billing.verify(ctx.uid, { purchaseToken: token, productId }); }) } : {}),
+    // 앱 로그아웃: 이 기기의 열쇠만 지웁니다.
+    'POST /api/app/logout': async (ctx, body, res, url, req) => { if (appAuth && req) await appAuth.revoke(req); return [200, { ok: true }]; },
     'POST /api/account/delete': async (ctx, body, res) => {
       if (!auth) return [400, { error: '내 컴퓨터 모드에는 계정이 없어요.' }];
       if (body.confirm !== true) return [400, { error: '탈퇴를 확인해 주세요.' }];
       await billing.forget(ctx.uid);
+      await appAuth.revokeAll(ctx.uid);
       await push.forget(ctx.uid);
       await exporter.remove(ctx.uid);
       await count(() => metrics.forget(ctx.uid));
@@ -654,6 +659,34 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
     const send = (code, obj, headers = {}) => { res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers }); res.end(JSON.stringify(obj)); };
     const redirect = (to, headers = {}) => { res.writeHead(302, { location: to, 'cache-control': 'no-store', ...headers }); res.end(); };
     try {
+      // 안드로이드 앱(https://localhost)에서 오는 API 요청만 교차 출처로 열어 둡니다. 쿠키는 쓰지 않고 Bearer 열쇠만(credentials 없음).
+      const origin = req.headers.origin;
+      if (origin && APP_ORIGINS.has(origin) && url.pathname.startsWith('/api/')) {
+        res.setHeader('access-control-allow-origin', origin);
+        res.setHeader('vary', 'origin');
+        if (req.method === 'OPTIONS') { res.writeHead(204, { 'access-control-allow-methods': 'GET, POST', 'access-control-allow-headers': 'authorization, content-type, x-ttemachim', 'access-control-max-age': '600' }); return res.end(); }
+      }
+      // 앱 로그인 열쇠 받기(로그인 문 앞). 브라우저 로그인 끝에 받은 코드, 또는 운영자 비밀번호.
+      if ((url.pathname === '/api/app/session' || url.pathname === '/api/app/password') && req.method === 'POST' && appAuth) {
+        if (!/^application\/json/.test(req.headers['content-type'] ?? '') || req.headers['x-ttemachim'] !== '1') return send(403, { error: '허용되지 않은 요청입니다.' });
+        let raw = '';
+        for await (const chunk of req) { raw += chunk; if (raw.length > 4096) return send(413, { error: '요청이 너무 큽니다.' }); }
+        let b; try { b = JSON.parse(raw || '{}'); } catch { return send(400, { error: 'JSON 형식이 아닙니다.' }); }
+        if (url.pathname === '/api/app/session') {
+          if (!(await allowAttempt(store, clientIp(req), 'appsess', 30, 900))) return send(429, { error: '시도가 너무 많아요. 15분 뒤에 다시 해 주세요.' });
+          const token = await appAuth.exchange(b.code, b.verifier);
+          return token ? send(200, { token }) : send(400, { error: '로그인이 만료됐어요. 다시 시도해 주세요.' });
+        }
+        if (!auth.passwordLogin) return send(400, { error: '비밀번호 로그인은 꺼져 있어요.' });
+        if (!(await allowAttempt(store, clientIp(req), 'login', 10, 900))) return send(429, { error: '시도가 너무 많아요. 15분 뒤에 다시 해 주세요.' });
+        if (!auth.checkPassword(b.password)) return send(401, { error: '비밀번호가 맞지 않아요.' });
+        await users.ensure('owner', 'password');
+        return send(200, { token: await appAuth.issueToken('owner') });
+      }
+      // 앱이 쓸 수 있는 로그인 방식(로그인 문 앞, 비밀값 없음)
+      if (url.pathname === '/api/app/login-options' && req.method === 'GET') {
+        return send(200, { providers: social?.enabled ?? [], password: !!auth?.passwordLogin, base: publicUrl ?? null });
+      }
       if (oauth && await oauth.handle(req, res, url)) return;
       if (url.pathname === '/login') {
         if (!auth) return redirect('/');
@@ -677,7 +710,9 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
         const [, p, isCallback] = ssoPath;
         if (!isCallback) {
           if (!(await allowAttempt(store, clientIp(req), 'sso', 30, 900))) return loginPage(res, 429, '/', '시도가 너무 많아요. 15분 뒤에 다시 해 주세요.');
-          const go = await social.start(p, safeNext(url.searchParams.get('next')));
+          const app = url.searchParams.get('app');
+          if (app != null && !isChallenge(app)) return loginPage(res, 400, '/', '앱 로그인 요청이 올바르지 않아요. 앱에서 다시 시작해 주세요.');
+          const go = await social.start(p, safeNext(url.searchParams.get('next')), app);
           return go ? redirect(go.location, { 'set-cookie': go.cookie }) : loginPage(res, 404, '/', '쓸 수 없는 로그인 방식이에요.');
         }
         // 톡캘린더 연결도 카카오 로그인과 같은 돌아올 주소를 씁니다. state로 구분.
@@ -694,6 +729,12 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
         const r = await social.finish(p, req, url);
         if (r.error) return loginPage(res, 400, safeNext(r.next), r.error, { 'set-cookie': r.clear });
         const { uid } = await users.fromIdentity(r);
+        if (r.app) {
+          // 앱에서 시작한 로그인: 브라우저에는 쿠키를 남기지 않고 한 번용 코드로 앱에 돌려보냅니다.
+          const back = backToApp(await appAuth.issueCode(uid, r.app), escapeHtml);
+          res.writeHead(200, { ...PAGE_HEADERS, 'set-cookie': r.clear });
+          return res.end(page('앱으로 돌아가기', back.inner, back.head));
+        }
         return redirect(safeNext(r.next), { 'set-cookie': [auth.sessionCookie(uid), r.clear] });
       }
       if (url.pathname === '/logout' && req.method === 'POST') {
@@ -902,7 +943,7 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
         }
         const route = routes[`${req.method} ${url.pathname}`];
         if (!route) return send(404, { error: '없는 주소입니다.' });
-        const [code, obj] = await route(ctx, body, res, url);
+        const [code, obj] = await route(ctx, body, res, url, req);
         return send(code, obj);
       }
       // 첫 화면: 로그인 안 했으면 로그인으로(배포에서는 CDN이 주므로 화면 쪽에서도 401을 보고 이동).

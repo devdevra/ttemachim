@@ -72,11 +72,12 @@ export function createSocialLogin({ base, store, config = {}, secure, fetch: f =
     enabled,
     label: p => PROVIDERS[p]?.label,
     /** 로그인 시작: 이동할 주소와 심을 쿠키 */
-    async start(provider, next) {
+    /** app: 안드로이드 앱이 보낸 challenge(있으면 끝에 쿠키 대신 앱으로 돌려보냅니다. appauth.js) */
+    async start(provider, next, app = null) {
       if (!enabled.includes(provider)) return null;
       const P = PROVIDERS[provider], c = config[provider];
       const state = randomToken(), nonce = randomToken(), verifier = P.pkce ? randomToken(48) : null;
-      await store.set(`sso:${state}`, { provider, nonce, verifier, next }, TTL);
+      await store.set(`sso:${state}`, { provider, nonce, verifier, next, ...(app ? { app } : {}) }, TTL);
       const u = new URL(P.authorize);
       const q = { client_id: c.clientId, redirect_uri: callback(provider), response_type: 'code', state, nonce, ...(P.scope ? { scope: P.scope } : {}), ...(verifier ? { code_challenge: b64url(sha256(verifier)), code_challenge_method: 'S256' } : {}) };
       for (const [k, v] of Object.entries(q)) u.searchParams.set(k, v);
@@ -100,12 +101,12 @@ export function createSocialLogin({ base, store, config = {}, secure, fetch: f =
           const cl = jwtClaims(tok.id_token);
           const ok = cl && ['https://accounts.google.com', 'accounts.google.com'].includes(cl.iss) && (cl.aud === c.clientId || (Array.isArray(cl.aud) && cl.aud.includes(c.clientId))) && cl.exp * 1000 > Date.now() && cl.nonce === saved.nonce && cl.sub;
           if (!ok) return { error: 'Google 로그인 정보를 확인하지 못했어요.', clear };
-          return { provider, sub: String(cl.sub), name: cl.name ?? cl.given_name ?? null, next: saved.next, clear };
+          return { provider, sub: String(cl.sub), name: cl.name ?? cl.given_name ?? null, next: saved.next, app: saved.app ?? null, clear };
         }
         const r = await f(P.me, { headers: { authorization: `Bearer ${tok.access_token}` } });
         const me = await r.json().catch(() => ({}));
         if (!r.ok || me.id == null) return { error: '카카오 로그인 정보를 확인하지 못했어요.', clear };
-        return { provider, sub: String(me.id), name: me.kakao_account?.profile?.nickname ?? me.properties?.nickname ?? null, next: saved.next, clear };
+        return { provider, sub: String(me.id), name: me.kakao_account?.profile?.nickname ?? me.properties?.nickname ?? null, next: saved.next, app: saved.app ?? null, clear };
       } catch (e) {
         console.error(e);
         return { error: '로그인 서버와 연결하지 못했어요. 잠시 뒤에 다시 시도해 주세요.', clear };
