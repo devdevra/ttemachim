@@ -5,6 +5,7 @@ import { fourPillars, STEMS, BRANCHES, STEMS_KO, BRANCHES_KO } from '../engine/p
 import { natalChart, tenGod, elementCounts, ELEMENTS, ELEMENT_KO, STEM_ELEMENT, TEN_GODS } from '../engine/chart.js';
 import { branchRelation, supportElement, STEM_HAP, COMPAT, pairKey } from './today.js';
 import { GROUPS, KIND_KO } from './meeting.js';
+import { chartDepth, ELEMENT_PLAIN } from '../engine/depth.js';
 
 export const MAX_PEOPLE = 50;
 export const NOTE = '일간과 일지만 본 간단한 참고예요. 과학적 근거는 없어요.';
@@ -61,7 +62,64 @@ export function compatCard(birth, person) {
       other: `${STEMS_KO[other.stem]}${ELEMENT_KO[otherEl]} 일간, 일지 ${BRANCHES[other.branch]}`,
       stemHap: hap, branch: br
     },
+    roles: compatRoles(chart, me, other, person),
     note: NOTE
+  };
+}
+
+// 5단계: 궁합을 '누가 무엇을 맡으면 좋은지'로 보여 줍니다(점수 없음, 때마침 기준).
+export const ROLE = { wood: '기획과 새 길 열기', fire: '결정과 추진', earth: '조율과 약속 지키기', metal: '기준 세우기와 마무리', water: '정리와 숫자 검토' };
+const EL_HANJA = { wood: '목', fire: '화', earth: '토', metal: '금', water: '수' };
+const LEAD = ['나란히 가는 사이예요.', '내가 받쳐 주기 쉬운 사이예요.', '내가 이끌기 쉬운 사이예요.', '상대가 주도하기 쉬운 사이예요.', '상대가 나를 받쳐 주기 쉬운 사이예요.'];
+const STEM_CHUNG = new Set(['0-6', '1-7', '2-8', '3-9']);
+/** 받침이 있으면 a, 없으면 b(한글이 아니면 b) */
+export const josa = (word, a, b) => { const c = word.charCodeAt(word.length - 1) - 0xac00; return c >= 0 && c < 11172 && c % 28 ? a : b; };
+
+/**
+ * 역할 나누기. 상대 사주 전체를 알면 가장 두터운 기운, 일주만 알면 일간 오행으로 봅니다.
+ * @returns {{ basis, me:{hanja,label}, other:{hanja,label}, headline, theyGive:{element,text}, iGive:{element,text}, action, why }}
+ */
+export function compatRoles(chart, me, other, person) {
+  const name = person.name;
+  const myEl = ELEMENTS[STEM_ELEMENT[me.stem]], otherEl = ELEMENTS[STEM_ELEMENT[other.stem]];
+  const rel = (STEM_ELEMENT[other.stem] - STEM_ELEMENT[me.stem] + 5) % 5;
+  const mine = chart.depth;
+  let theirs = null;
+  if (person.natal) {
+    const at = i => (i == null ? null : pillarOf(i));
+    theirs = chartDepth({ year: at(person.natal.year), month: at(person.natal.month), day: at(person.natal.day), hour: at(person.natal.hour) });
+  }
+  // 상대가 채워 줄 것: 내 쓰임 기운이 상대에게 두터우면 그것, 아니면 상대의 가장 두터운 기운(일주만 알면 상대 일간 오행)
+  const give = theirs ? (theirs.thickest.includes(mine.useful.element) ? mine.useful.element : theirs.thickest[0]) : otherEl;
+  // 내가 채워 줄 것: 상대 쓰임 기운이 내게 두터우면 그것, 아니면 내 가장 두터운 기운 가운데 상대 것과 다른 것
+  const back = theirs && mine.thickest.includes(theirs.useful.element) && theirs.useful.element !== give ? theirs.useful.element
+    : mine.thickest.find(e => e !== give) ?? (myEl !== give ? myEl : mine.thickest[0]);
+  const hap = STEM_HAP.has(pairKey(me.stem, other.stem)), clash = STEM_CHUNG.has(pairKey(me.stem, other.stem));
+  const br = branchRelation(me.branch, other.branch);
+  const prefix = hap ? (rel === 2 || rel === 3 ? '서로 끌리지만 ' : '서로 끌리고 ') : clash ? '생각이 엇갈리기 쉽고 ' : '';
+  const ga = josa(name, '이', '가');
+  const ACTION = [
+    '처음에 맡을 일을 나눠 정하고 시작하세요.',
+    `${name}에게 필요한 자료를 내가 먼저 챙겨 가세요.`,
+    `방향은 내가 먼저 제안하되, ${name}의 의견을 한 번 더 물어보세요.`,
+    `조건은 내가 먼저 글로 정리해 가고, 결정은 그 자리에서 ${name}${ga} 하게 두세요.`,
+    `막히는 부분은 ${name}에게 먼저 조언을 구하세요.`
+  ];
+  const M = EL_HANJA[myEl], O = EL_HANJA[otherEl];
+  const flow = [`같은 ${M} 기운`, `${M}생${O}`, `${M}극${O}`, `${O}극${M}`, `${O}생${M}`][rel];
+  const why = [hap ? `${STEMS[other.stem]}${STEMS[me.stem]} 천간합` : clash ? `${STEMS[other.stem]}${STEMS[me.stem]} 천간충` : null, flow,
+    br === 'hap' ? `일지 ${BRANCHES[me.branch]}${BRANCHES[other.branch]} 육합` : br === 'chung' ? `일지 ${BRANCHES[me.branch]}${BRANCHES[other.branch]} 충` : null].filter(Boolean).join(', ');
+  const basis = !person.natal ? '일주만 알아요 · 일간·일지 두 글자로 봤어요'
+    : person.natal.hour == null ? '생일만 알아요 · 시각 없이 여섯 글자로 봤어요' : '네 기둥 여덟 글자로 봤어요';
+  return {
+    basis,
+    me: { hanja: STEMS[me.stem], label: `나 · ${STEMS_KO[me.stem]}${ELEMENT_KO[myEl]}` },
+    other: { hanja: STEMS[other.stem], label: `${name} · ${STEMS_KO[other.stem]}${ELEMENT_KO[otherEl]}` },
+    headline: prefix + LEAD[rel],
+    theyGive: { element: give, text: `${ELEMENT_PLAIN[give]} 기운이 ${theirs ? '두터워' : '중심이라'} ${ROLE[give]}` },
+    iGive: { element: back, text: `${ELEMENT_PLAIN[back]} 기운으로 ${ROLE[back]}` },
+    action: ACTION[rel] + (br === 'chung' ? ' 결론은 글로 남겨 두세요.' : ''),
+    why
   };
 }
 

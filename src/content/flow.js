@@ -5,6 +5,7 @@ import { fourPillars, solarMonthAt } from '../engine/pillars.js';
 import { natalChart, tenGod, STEM_ELEMENT, ELEMENTS } from '../engine/chart.js';
 import { groupOfGod, GROUP_PLAIN } from './reason.js';
 import { branchRelation } from './today.js';
+import { dayMarks } from '../engine/relations.js';
 
 // 큰 겹(10년·올해·이번 달)의 이름
 export const SPAN_WORD = {
@@ -72,6 +73,8 @@ export function flowLayers(birth, date) {
     date, layers, so,
     aligned: big.group === dy.group || (dec ? dec.group === yr.group : false),
     fit: dayFit(chart, now.day.stem),
+    // 4단계: 오늘 일진이 내 명식에 닿는 표시(귀인·삼합·공망·역마·도화·형, 많아야 두 개)
+    marks: dayMarks(Object.fromEntries(chart.pillars.map(x => [x.key, x])), now.day),
     needsGender: !d,
     basis: '때마침 기준'
   };

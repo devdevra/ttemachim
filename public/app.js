@@ -1084,7 +1084,9 @@ async function renderSaju() {
     el('span', { class: `pchar e-${x.stemElement}`, role: 'cell', 'aria-label': `${x.ko[0]} ${EL_KO[x.stemElement]}` }, el('b', {}, x.hanja[0]), el('small', {}, `${x.ko[0]}${EL_KO[x.stemElement]}`)),
     el('span', { class: `pchar e-${x.branchElement}`, role: 'cell', 'aria-label': `${x.ko[1]} ${EL_KO[x.branchElement]}` }, el('b', {}, x.hanja[1]), el('small', {}, `${x.ko[1]}${EL_KO[x.branchElement]}`)),
     el('span', { class: 'pgod', role: 'cell' }, x.branchGod),
-    el('span', { class: 'phidden muted', role: 'cell', title: '지장간' }, x.hidden.map(h => h.hanja).join(' ')))));
+    el('span', { class: 'phidden muted', role: 'cell', title: '지장간' }, x.hidden.map(h => h.hanja).join(' ')),
+    ...(c.relations?.stages[x.key] ? [el('span', { class: 'pstage', role: 'cell', title: `12운성 · ${c.relations.stages[x.key].plain}` }, c.relations.stages[x.key].stage)] : []))));
+  renderRelations(c);
   renderMonth();
   renderFortune();
   renderFlowCard();
@@ -1115,6 +1117,20 @@ const layerMeta = (l, d) => {
   if (l.key === 'month') return `${md(l.from)}부터 ${l.pillar}월 · ${l.god}`;
   return `${l.pillar}일 · ${l.god}`;
 };
+// 4단계: 기둥 사이 관계와 길신 네 가지(흉살은 쓰지 않아요)
+const POS_KO = { year: '연', month: '월', day: '일', hour: '시' };
+function renderRelations(c) {
+  const r = c.relations, card = $('#rel-card');
+  card.hidden = !r;
+  if (!r) return;
+  $('#gilsin').hidden = !r.gilsin.length;
+  $('#gilsin').replaceChildren(...r.gilsin.map(g => el('li', { class: 'gs' },
+    el('b', {}, g.name, el('small', {}, ` ${g.hanja} · ${g.where.map(k => POS_KO[k]).join('·')}`)), el('span', {}, g.line))));
+  $('#rel-list').replaceChildren(...(r.relations.length ? r.relations.map(x => el('li', { class: `rl t-${x.tone}` },
+    el('span', { class: 'rl-h', 'aria-hidden': 'true' }, x.hanja), el('span', { class: 'rl-m' }, el('b', {}, x.name), el('span', {}, x.line))))
+    : [el('li', { class: 'muted small' }, '기둥끼리 크게 묶이거나 부딪히는 곳이 없어요. 기운이 각자 자리를 지키는 편이에요.')]));
+  $('#rel-note').textContent = `공망 ${r.empty.map(e => e.hanja).join('')} · 좋은 표시는 네 가지만 보고, 겁주는 신살은 쓰지 않아요(때마침 기준).${c.hourKnown ? '' : ' 태어난 시각을 넣으면 시주까지 봐요.'}`;
+}
 async function renderWhy() {
   const card = $('#why-card');
   const f = await loadFlow();
@@ -1126,6 +1142,9 @@ async function renderWhy() {
     el('span', { class: 'wl-m' }, el('b', {}, l.word), el('small', {}, layerMeta(l), chungTag(l.relation))),
     el('span', { class: 'wl-h', 'aria-hidden': 'true' }, l.hanja))));
   $('#why-fit').hidden = !f.fit; $('#why-fit').textContent = f.fit?.line ?? '';
+  const marks = f.marks ?? [];
+  $('#why-marks').hidden = !marks.length;
+  $('#why-marks').replaceChildren(...marks.map(m => el('li', { class: `wm m-${m.key}` }, m.line)));
 }
 $('#why-toggle').addEventListener('click', () => {
   const open = $('#why-toggle').getAttribute('aria-expanded') !== 'true';
@@ -1821,7 +1840,19 @@ async function fillPerson(body, p) {
   const hist = [...h.upcoming.map(e => hrow(e, '예정')), ...h.past.map(e => hrow(e, '지남'))];
   // 궁합: 생일이 없으면 넣는 방법만 알려 줘요.
   let compat;
-  if (c.compat) compat = [el('ul', {}, ...c.compat.lines.map(l => el('li', {}, l))),
+  if (c.compat?.roles) {
+    const r = c.compat.roles;
+    compat = [el('p', { class: 'cr-basis' }, r.basis),
+      el('div', { class: 'cr-pair' }, el('span', { class: 'cr-p' }, el('b', {}, r.me.hanja), el('small', {}, r.me.label)), el('i', { 'aria-hidden': 'true' }, '×'), el('span', { class: 'cr-p' }, el('b', {}, r.other.hanja), el('small', {}, r.other.label))),
+      el('p', { class: 'cr-head' }, r.headline),
+      el('div', { class: 'cr-roles' },
+        el('div', { class: 'cr-box', 'data-el': r.theyGive.element }, el('p', { class: 'cr-k' }, `${c.name}${/[가-힣]$/.test(c.name) && (c.name.charCodeAt(c.name.length - 1) - 0xac00) % 28 ? '이' : '가'} 잘 채워 줄 것`), el('p', {}, r.theyGive.text)),
+        el('div', { class: 'cr-box', 'data-el': r.iGive.element }, el('p', { class: 'cr-k' }, '내가 채워 줄 것'), el('p', {}, r.iGive.text))),
+      el('p', { class: 'cr-act' }, r.action),
+      el('details', { class: 'why cr-why' }, el('summary', {}, `왜 그런가요 · ${r.why}`),
+        el('ul', {}, ...c.compat.lines.map(l => el('li', {}, l))),
+        el('p', { class: 'muted small' }, c.compat.why ? `${c.compat.why.me} · ${c.name} ${c.compat.why.other}. ${c.compat.note}` : c.compat.note))];
+  } else if (c.compat) compat = [el('ul', {}, ...c.compat.lines.map(l => el('li', {}, l))),
     el('p', { class: 'muted small' }, c.compat.why ? `${c.compat.why.me} · ${c.name} ${c.compat.why.other}. ${c.compat.note}` : c.compat.note)];
   else if (c.needsProfile) compat = [el('p', { class: 'muted small' }, '내 생년월일을 넣으면 사업 궁합을 볼 수 있어요.')];
   else compat = [el('p', { class: 'muted small' }, '생일을 모르면 사업 궁합은 빼고, 위 정보로 고른 팁만 보여 드려요. 미팅 안내에 \'사주로 미팅 조언 듣기\'를 넣으면 상대가 직접 생일을 알려 줄 수 있어요.')];

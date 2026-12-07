@@ -1386,3 +1386,37 @@ body.typing #view-chat.start .cs-sub, body.typing #view-chat.start .cs-note { di
 .daeun-fold summary::after { content: "›"; font-size: 20px; color: var(--muted); transform: rotate(90deg); transition: transform var(--t-s) var(--e-out) }
 .daeun-fold[open] summary::after { transform: rotate(-90deg) }
 @media (prefers-reduced-motion: reduce) { .daeun-fold summary::after { transition: none } }
+
+/* 4단계: 오늘 표시, 기둥끼리 주고받는 것, 12운성 */
+.why-marks { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px }
+.why-marks .wm { font-size: 14px; line-height: 1.5; padding: 8px 12px; border-radius: 12px; background: var(--fill) }
+.why-marks .m-guiin, .why-marks .m-samhap, .why-marks .m-dohwa { background: var(--sage) }
+.why-marks .m-empty, .why-marks .m-hyeong { background: var(--gold-soft); color: var(--gold-ink) }
+.rel-card .gs-list, .rel-card .rel-list { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 8px }
+.rel-card .gs { display: grid; gap: 2px; padding: 10px 12px; border-radius: 14px; background: var(--sage) }
+.rel-card .gs b { font-size: 15px }
+.rel-card .gs b small { font-weight: 500; color: var(--muted) }
+.rel-card .gs span { font-size: 14px; line-height: 1.5 }
+.rel-card .rl { display: grid; grid-template-columns: 52px 1fr; gap: 10px; align-items: start; padding: 8px 0; border-bottom: 1px solid var(--line-soft) }
+.rel-card .rl:last-child { border-bottom: 0 }
+.rel-card .rl-h { font-size: 18px; letter-spacing: 1px; color: var(--accent); text-align: center; padding-top: 1px }
+.rel-card .t-care .rl-h { color: var(--gold) }
+.rel-card .rl-m { display: grid; gap: 2px; font-size: 14px; line-height: 1.5 }
+.rel-card .rl-m b { font-size: 14px }
+.rel-card #rel-note { margin-top: 10px }
+.pstage { font-size: 12px; font-weight: 700; color: var(--accent); background: var(--soft); border-radius: 8px; padding: 2px 8px; margin-top: 2px }
+
+/* 5단계: 사람 상세 궁합 = 역할 나누기 */
+.cr-basis { font-size: 13px; font-weight: 500; color: var(--muted); margin: 4px 0 10px }
+.cr-pair { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 10px }
+.cr-pair > i { font-style: normal; font-size: 20px; color: var(--faint) }
+.cr-p { display: grid; justify-items: center; gap: 2px; padding: 12px 6px; border-radius: 18px; background: var(--fill) }
+.cr-p b { font-size: 34px; font-weight: 500; line-height: 1.1 }
+.cr-p small { font-size: 13px; color: var(--muted) }
+.cr-head { font-size: 19px; line-height: 1.45; font-weight: 600; margin: 14px 0 10px; text-wrap: pretty }
+.cr-roles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px }
+.cr-box { padding: 12px; border-radius: 16px; background: var(--fill) }
+.cr-box p { margin: 0; font-size: 14.5px; line-height: 1.5; font-weight: 600 }
+.cr-box .cr-k { font-size: 13px; font-weight: 700; color: var(--accent); margin-bottom: 6px }
+.cr-act { margin: 10px 0 0; padding: 12px 14px; border-radius: 16px; background: var(--sage); font-size: 15px; line-height: 1.55; font-weight: 600 }
+.cr-why ul { margin: 4px 0 6px; padding-left: 18px; font-size: 14px; line-height: 1.55 }
