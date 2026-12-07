@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- scripts/build-brand.mjs 에서 만든 파일입니다. 직접 고치지 말고 스크립트를 고쳐 주세요. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:pathData="M34,63a20,20 0 1,0 40,0a20,20 0 1,0 -40,0z" android:fillColor="#FFF7FBF0"/>
+    <path android:pathData="M47,27h14a7,7 0 0,1 7,7v5a7,7 0 0,1 -7,7h-14a7,7 0 0,1 -7,-7v-5a7,7 0 0,1 7,-7z" android:fillColor="#FF22385E"/>
+    <path android:pathData="M40,39h28v4h-28z" android:fillColor="#FFE8735A"/>
+    <path android:pathData="M50.15,34a3.85,3.85 0 1,0 7.7,0a3.85,3.85 0 1,0 -7.7,0z" android:fillColor="#FFE0B354"/>
+    <path android:pathData="M51.45,34a2.55,2.55 0 1,0 5.1,0a2.55,2.55 0 1,0 -5.1,0z" android:fillColor="#FFF7FBF0"/>
+    <path android:pathData="M25,46a29,5 0 1,0 58,0a29,5 0 1,0 -58,0z" android:fillColor="#FF22385E"/>
+    <path android:pathData="M45.5,61a2,2.7 0 1,0 4,0a2,2.7 0 1,0 -4,0z" android:fillColor="#FF152D32"/>
+    <path android:pathData="M58.5,61a2,2.7 0 1,0 4,0a2,2.7 0 1,0 -4,0z" android:fillColor="#FF152D32"/>
+    <path android:pathData="M49.5,67.5C52.5,70.17 55.5,70.17 58.5,67.5" android:strokeColor="#FF152D32" android:strokeWidth="2.2" android:strokeLineCap="round" android:fillColor="#00000000"/>
+    <path android:pathData="M40.5,66.5a3,1.8 0 1,0 6,0a3,1.8 0 1,0 -6,0z" android:fillColor="#D9F2A5A0"/>
+    <path android:pathData="M61.5,66.5a3,1.8 0 1,0 6,0a3,1.8 0 1,0 -6,0z" android:fillColor="#D9F2A5A0"/>
+</vector>

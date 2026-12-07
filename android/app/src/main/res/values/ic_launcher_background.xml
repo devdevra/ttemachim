@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- 때마침 딥 틸: 앱 아이콘 바탕, 스플래시 아이콘 원 -->
     <color name="ic_launcher_background">#09695D</color>
+    <!-- 앱 바탕(밝은): 스플래시 바탕과 웹뷰가 뜨기 전 창 바탕 -->
+    <color name="splash_background">#F5F7F4</color>
 </resources>
