@@ -71,8 +71,9 @@ test('소셜 로그인: 구글은 공식 주소·PKCE·nonce, 카카오는 사�
   const s = await start();
   try {
     const page = await (await fetch(`${s.base}/login`)).text();
-    assert.match(page, /Google로 시작하기/);
-    assert.match(page, /카카오로 시작하기/);
+    assert.match(page, /Google로 로그인/);
+    assert.match(page, /카카오 로그인/);
+    assert.match(page, /class="sso-logo"/); // 공식 로고가 들어간 버튼
     assert.doesNotMatch(page, /비밀번호/); // 운영자 비밀번호가 없으면 비밀번호 칸도 없다
 
     const g = await socialLogin(s, 'google', '/#today');

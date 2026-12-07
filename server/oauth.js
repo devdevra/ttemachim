@@ -9,6 +9,7 @@
 //  - 토큰은 무작위 문자열이고, 저장소에는 SHA-256 해시만 둡니다. 액세스 1시간, 리프레시 30일, 리프레시는 쓸 때마다 교체합니다.
 //  - 토큰은 이 서버의 /mcp에만 쓸 수 있습니다(audience 고정).
 import { b64url, sha256, sha256hex, randomToken, safeEqual, escapeHtml, page, PAGE_HEADERS, allowAttempt } from './auth.js';
+import { ssoButton } from './social.js';
 
 export const SCOPE = 'schedule';
 const ACCESS_TTL = 3600;
@@ -125,7 +126,7 @@ export function createOAuthServer({ base, auth, store, clientIp, users, social }
         ${loggedIn || auth.passwordLogin ? '<button type="submit" name="decision" value="allow" class="btn primary">허용</button>' : ''}
         <button type="submit" name="decision" value="deny" class="btn ghost" formnovalidate>거절</button>
       </form>
-      ${!loggedIn && social?.enabled.length ? `<p class="muted">먼저 때마침에 로그인해 주세요. 로그인하면 이 화면으로 돌아와요.</p><div class="sso-list">${social.enabled.map(p => `<a class="btn sso sso-${p}" href="/auth/${p}?next=${encodeURIComponent(back ?? '/')}">${p === 'kakao' ? '카카오로 로그인' : 'Google로 로그인'}</a>`).join('')}</div>` : ''}`);
+      ${!loggedIn && social?.enabled.length ? `<p class="muted">먼저 때마침에 로그인해 주세요. 로그인하면 이 화면으로 돌아와요.</p><div class="sso-list">${social.enabled.map(p => ssoButton(p, `/auth/${p}?next=${encodeURIComponent(back ?? '/')}`)).join('')}</div>` : ''}`);
   }
 
   async function authorizeGet(req, res, url) {

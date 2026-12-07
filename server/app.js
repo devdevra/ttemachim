@@ -34,7 +34,7 @@ import { createPush, PushError } from './push.js';
 import { createExport, ExportError } from './export.js';
 import { createMetrics, CLIENT_METRICS, metricsPage } from './metrics.js';
 import { createKakaoCal, KakaoCalError } from './kakaocal.js';
-import { createSocialLogin } from './social.js';
+import { createSocialLogin, ssoButton } from './social.js';
 import { createOAuthServer, SCOPE } from './oauth.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -73,7 +73,7 @@ export function todayInfo(date) {
  * @param {typeof fetch} [opts.fetch] 소셜 로그인 서버 호출(테스트용).
  * @param {Function} [opts.pushSend] 알림 보내기(테스트용 web-push sendNotification 대체).
  */
-export async function createApp({ dataFile, today = () => kstToday(), ai = { kind: 'demo' }, providerFactory = createProvider, publicUrl, mcpToken, store = memoryStore(), ownerPassword, social: socialConfig = {}, secret, aiDailyLimit, aiLimits = AI_LIMITS, billing: billingConfig = {}, cronSecret, trustProxy = false, fetch: fetchImpl, pushSend, kmaKey, kmaEndpoint, clock = () => Date.now(), adminUids = [] } = {}) {
+export async function createApp({ dataFile, today = () => kstToday(), ai = { kind: 'demo' }, providerFactory = createProvider, publicUrl, mcpToken, store = memoryStore(), ownerPassword, social: socialConfig = {}, secret, aiDailyLimit, aiLimits = AI_LIMITS, billing: billingConfig = {}, cronSecret, trustProxy = false, fetch: fetchImpl, pushSend, kmaKey, kmaEndpoint, clock = () => Date.now(), adminUids = [], twa = {} } = {}) {
   const remote = !!store.persistent;
   const socialOn = Object.values(socialConfig).some(c => c?.clientId);
   const loginOn = !!ownerPassword || socialOn;
@@ -576,7 +576,7 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
   const sameOrigin = req => { const o = req.headers.origin; return !o || o === 'null' || (publicUrl && o === new URL(publicUrl).origin) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(o); };
   const loginPage = (res, code, next, error, extraHeaders = {}) => {
     const n = encodeURIComponent(next);
-    const sso = (social?.enabled ?? []).map(p => `<a class="btn sso sso-${p}" href="/auth/${p}?next=${escapeHtml(n)}">${p === 'kakao' ? '카카오로 시작하기' : 'Google로 시작하기'}</a>`).join('');
+    const sso = (social?.enabled ?? []).map(p => ssoButton(p, `/auth/${p}?next=${escapeHtml(n)}`)).join('');
     const pw = auth?.passwordLogin ? `<form method="post" action="/login" class="auth-form"><input type="hidden" name="next" value="${escapeHtml(next)}"><label for="pw">운영자 비밀번호</label><input id="pw" name="password" type="password" autocomplete="current-password" required${sso ? '' : ' autofocus'}><button type="submit" class="btn${sso ? ' ghost' : ' primary'}">들어가기</button></form>` : '';
     res.writeHead(code, { ...PAGE_HEADERS, ...extraHeaders });
     res.end(page('로그인', `<h1>때마침 시작하기</h1><p class="muted">마침이가 기다리고 있어요.</p>${error ? `<p class="auth-error" role="alert">${escapeHtml(error)}</p>` : ''}${sso ? `<div class="sso-list">${sso}</div><p class="small muted">이메일은 받지 않아요. 로그인 계정의 고유 번호만 써서 내 일정을 구분해요.</p>` : ''}${sso && pw ? `<details class="owner-login"><summary>운영자 로그인</summary>${pw}</details>` : pw}`));
@@ -724,6 +724,14 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
         if (text == null) { res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'x-robots-tag': 'noindex' }); return res.end('없는 캘린더예요.'); }
         res.writeHead(200, { 'content-type': 'text/calendar; charset=utf-8', 'content-disposition': 'inline; filename="ttemachim.ics"', 'cache-control': 'private, max-age=300', 'x-robots-tag': 'noindex, nofollow', 'referrer-policy': 'no-referrer' });
         return res.end(req.method === 'HEAD' ? undefined : text);
+      }
+      // 안드로이드 앱(TWA)이 이 사이트의 주인임을 확인하는 파일. 패키지 이름과 앱 서명 지문(SHA-256)이 있을 때만 줍니다.
+      // 근거: developer.chrome.com/docs/android/trusted-web-activity (Digital Asset Links).
+      if (url.pathname === '/.well-known/assetlinks.json' && (req.method === 'GET' || req.method === 'HEAD')) {
+        const fps = twa.fingerprints ?? [];
+        if (!twa.packageName || !fps.length) return send(404, { error: '앱 연결 정보가 아직 없어요.' });
+        res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'public, max-age=3600', 'access-control-allow-origin': '*' });
+        return res.end(req.method === 'HEAD' ? undefined : JSON.stringify([{ relation: ['delegate_permission/common.handle_all_urls'], target: { namespace: 'android_app', package_name: twa.packageName, sha256_cert_fingerprints: fps } }]));
       }
       // 매일 결제 크론(Vercel Cron이 Authorization: Bearer <CRON_SECRET>을 보냄).
       // 알림 예약 실행: Vercel 크론(하루 한 번, /api/cron/notify-daily)과 5분 간격 외부 예약(QStash 등, /api/cron/notify).

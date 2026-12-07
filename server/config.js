@@ -33,6 +33,8 @@ export function configFromEnv(env = process.env, { defaultUrl, vercel = false } 
       production: !!env.VERCEL || vercel
     },
     cronSecret: env.CRON_SECRET || undefined,
+    // 안드로이드 앱(TWA) 연결: 패키지 이름과 플레이 콘솔 '앱 서명 키'의 SHA-256 지문(여러 개면 쉼표로). 업로드 키 지문도 넣으면 내부 테스트 설치본도 주소창 없이 열립니다.
+    twa: { packageName: env.TWA_PACKAGE_NAME || undefined, fingerprints: (env.TWA_SHA256_FINGERPRINTS ?? '').split(',').map(s => s.trim().toUpperCase()).filter(s => /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/.test(s)) },
     // 날씨: 공공데이터포털 '기상청_단기예보 조회서비스' 인증키. 없으면 날씨 기능이 꺼집니다.
     kmaKey: env.KMA_SERVICE_KEY || undefined,
     ...(env.KMA_ENDPOINT ? { kmaEndpoint: env.KMA_ENDPOINT } : {}),
