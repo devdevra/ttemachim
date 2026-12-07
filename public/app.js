@@ -1,9 +1,12 @@
 // 때마침 화면. 서버 API만 부르고, 키나 캘린더 쓰기 권한은 화면에 두지 않습니다.
 import { createMascot, can3D } from '/mascot.js';
 const $ = s => document.querySelector(s);
+// 안드로이드 앱(Capacitor) 안이면 native.js가 만든 연결층, 웹이면 null
+const NATIVE = window.ttmNative ?? null;
+const LOGIN_URL = NATIVE ? NATIVE.loginUrl : '/login';
 const api = async (path, body) => {
   const res = await fetch(path, body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json', 'x-ttemachim': '1' }, body: JSON.stringify(body) });
-  if (res.status === 401) { location.href = '/login'; throw new Error('로그인이 필요해요.'); }
+  if (res.status === 401) { NATIVE?.setToken(null); location.href = LOGIN_URL; throw new Error('로그인이 필요해요.'); }
   const data = await res.json().catch(() => ({ error: '응답을 읽지 못했어요.' }));
   if (!res.ok) throw Object.assign(new Error(data.error ?? '오류가 났어요.'), { data });
   return data;
@@ -712,37 +715,28 @@ function renderMcp() {
   }
 }
 // 유료 플랜: 안드로이드 앱(TWA) 안 구글 플레이 결제만 받습니다(2026-12-07 결정). 웹 브라우저에서는 앱을 안내합니다.
-// 근거: developer.chrome.com/docs/android/trusted-web-activity/receive-payments-play-billing (Digital Goods API + Payment Request)
+// 결제: 안드로이드 앱 안 구글 플레이 결제만(네이티브 플러그인). 웹에서는 앱 안내만 보여 줍니다.
 const WON = n => `${n.toLocaleString('ko-KR')}원`;
 const DATE_KO = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', year: 'numeric', month: 'long', day: 'numeric' });
 const dateKo = iso => DATE_KO.format(new Date(iso));
 const PERIOD_KO = { month: '1개월', year: '1년' };
-const PLAY_BILLING = 'https://play.google.com/billing';
 let plan = null;
-let playSvc; // undefined: 아직 안 봄, null: 앱 밖(쓸 수 없음)
 let playRestored = false;
-async function playService() {
-  if (playSvc !== undefined) return playSvc;
-  playSvc = null;
-  if ('getDigitalGoodsService' in window) { try { playSvc = await window.getDigitalGoodsService(PLAY_BILLING); } catch { playSvc = null; } }
-  return playSvc;
-}
+const PLAY = NATIVE?.billing ?? null;
+const playPlans = p => ({ month: { productId: p.products.month, basePlanId: p.basePlans?.month }, year: { productId: p.products.year, basePlanId: p.basePlans?.year } });
 const playManageUrl = p => `https://play.google.com/store/account/subscriptions?sku=${encodeURIComponent(p.products?.[p.period] ?? '')}&package=${encodeURIComponent(p.packageName ?? '')}`;
-const playPrice = d => { try { return new Intl.NumberFormat('ko-KR', { style: 'currency', currency: d.price.currency, maximumFractionDigits: 0 }).format(Number(d.price.value)); } catch { return null; } };
 /** 구글 결제창을 띄우고, 끝나면 서버가 구글에 확인·승인합니다. */
-async function buyPlay(svc, sku) {
-  const req = new PaymentRequest([{ supportedMethods: PLAY_BILLING, data: { sku } }], { total: { label: '때마침 유료 플랜', amount: { currency: 'KRW', value: '0' } } }); // 금액은 플레이 콘솔 가격이 쓰입니다.
-  let res;
-  try { res = await req.show(); } catch (e) { throw new Error(e?.name === 'AbortError' ? '결제를 취소했어요.' : '구글 결제창을 열지 못했어요. 앱을 최신으로 업데이트한 뒤 다시 시도해 주세요.'); }
-  try { await api('/api/billing/play/verify', { purchaseToken: res.details.purchaseToken, productId: sku }); await res.complete('success'); }
-  catch (e) { await res.complete('fail').catch(() => {}); throw e; }
+async function buyPlay(choice) {
+  const r = await PLAY.buy(choice);
+  if (!r.purchaseToken) throw new Error('구글 결제 정보를 받지 못했어요. 잠시 뒤 설정 화면을 다시 열어 주세요.');
+  await api('/api/billing/play/verify', r);
 }
 /** 앱을 다시 깔았거나 다른 기기일 때: 구글에 남은 구독을 이 계정에 다시 묶습니다(조용히, 한 번). */
-async function restorePlay(svc, p) {
+async function restorePlay(p) {
   if (playRestored) return false; playRestored = true;
   const ids = Object.values(p.products ?? {});
   let found = false;
-  try { for (const x of await svc.listPurchases()) if (ids.includes(x.itemId)) { try { await api('/api/billing/play/verify', { purchaseToken: x.purchaseToken, productId: x.itemId }); found = true; } catch {} } } catch {}
+  try { for (const x of await PLAY.owned()) if (ids.includes(x.productId)) { try { await api('/api/billing/play/verify', x); found = true; } catch {} } } catch {}
   return found;
 }
 async function renderPlan() {
@@ -756,13 +750,15 @@ async function renderPlan() {
     try { await fn(); await renderPlan(); renderMcpNote(); $('#plan-status').className = 'status good'; $('#plan-status').textContent = plan.paid ? '구독했어요. 이제 아래 AI 앱에서 때마침을 쓸 수 있어요.' : ''; }
     catch (e) { st.className = 'status bad'; st.textContent = e.message; }
   };
-  const manage = label => el('a', { class: 'btn ghost linkbtn', href: playManageUrl(plan), target: '_blank', rel: 'noopener' }, label);
+  const manage = label => PLAY
+    ? el('button', { type: 'button', class: 'btn ghost', onclick: () => PLAY.manage().catch(() => NATIVE.open(playManageUrl(plan))) }, label)
+    : el('a', { class: 'btn ghost linkbtn', href: playManageUrl(plan), target: '_blank', rel: 'noopener' }, label);
   if (plan.status === 'free') {
     $('#plan-title').textContent = plan.pending ? '구글 결제 확인을 기다리고 있어요' : '바깥 AI 앱에서 때마침 쓰기';
     $('#plan-desc').textContent = plan.pending ? '결제가 끝나면 자동으로 유료로 바뀌어요. 구글 플레이 구독 관리에서 상태를 볼 수 있어요.' : `ChatGPT, Claude, Cursor 같은 AI 앱에서 내 일정과 일진을 다루고, 마침이와 하루 ${50}번까지 대화할 수 있어요. 운세와 사주는 지금처럼 무료예요.`;
     if (plan.mode === 'off') { body.append(el('p', { class: 'muted small' }, '결제 준비 중이에요. 곧 열릴 거예요.')); return; }
-    const svc = await playService();
-    if (svc && await restorePlay(svc, plan)) return renderPlan().then(renderMcpNote);
+    const svc = PLAY && plan.mode === 'play' ? PLAY : null;
+    if (svc && await restorePlay(plan)) return renderPlan().then(renderMcpNote);
     if (!svc && plan.mode !== 'fake') {
       body.append(el('p', { class: 'small' }, '구독은 때마침 안드로이드 앱에서 구글 플레이로 할 수 있어요. 앱에서 같은 계정으로 로그인한 뒤 설정 > 유료 플랜에서 구독해 주세요.'));
       if (plan.packageName) body.append(el('a', { class: 'btn primary linkbtn', href: `https://play.google.com/store/apps/details?id=${encodeURIComponent(plan.packageName)}`, target: '_blank', rel: 'noopener' }, '플레이 스토어에서 앱 받기'));
@@ -770,7 +766,7 @@ async function renderPlan() {
     }
     // 가격은 플레이 콘솔 값을 그대로 보여 줍니다(못 받으면 기본 가격표).
     const price = { month: WON(plan.prices.month), year: WON(plan.prices.year) };
-    if (svc) { try { for (const d of await svc.getDetails(Object.values(plan.products))) { const k = Object.keys(plan.products).find(x => plan.products[x] === d.itemId); const v = playPrice(d); if (k && v) price[k] = v; } } catch {} }
+    if (svc) { try { Object.assign(price, await svc.prices(playPlans(plan))); } catch {} }
     const prices = el('div', { class: 'plan-prices' });
     for (const p of ['month', 'year']) {
       prices.append(el('button', { type: 'button', class: `plan-price${p === 'month' ? ' on' : ''}`, 'aria-pressed': String(p === 'month'), 'data-period': p, onclick: e => {
@@ -783,7 +779,7 @@ async function renderPlan() {
     const agree = el('input', { type: 'checkbox', id: 'plan-agree' });
     const pay = el('button', { type: 'button', class: 'btn primary', disabled: 'true', onclick: () => {
       const period = prices.querySelector('.plan-price.on').dataset.period;
-      act(() => svc ? buyPlay(svc, plan.products[period]) : api('/api/billing/fake-buy', { period }));
+      act(() => svc ? buyPlay(playPlans(plan)[period]) : api('/api/billing/fake-buy', { period }));
     } }, '동의하고 구글 플레이로 결제하기');
     agree.addEventListener('change', () => { pay.disabled = !agree.checked; });
     body.append(prices, terms, el('label', { class: 'check', for: 'plan-agree' }, agree, ' 위 내용을 확인했고 자동 갱신에 동의해요.'), pay);
@@ -880,8 +876,38 @@ const deviceLabel = () => {
 };
 function pushSay(text, cls = '') { const st = $('#push-status'); st.className = `status ${cls}`; st.textContent = text; }
 const opt = (v, label, cur) => { const o = el('option', { value: String(v) }, label); if (String(v) === String(cur)) o.selected = true; return o; };
+/** 안드로이드 앱: 웹 푸시 대신 FCM. 설정·시험·끄기는 웹과 같은 API를 씁니다. */
+async function renderNativePush(box) {
+  let r;
+  try { r = await api('/api/push'); } catch (e) { box.replaceChildren(el('p', { class: 'small bad' }, e.message || '알림 상태를 읽지 못했어요.')); return; }
+  if (!r.native) { box.replaceChildren(el('p', { class: 'small' }, '앱 알림을 준비하고 있어요. 곧 켤 수 있어요.')); return; }
+  const mine = r.devices.find(d => d.app && d.id === localStorage.getItem('ttm:push-id'));
+  const perm = await NATIVE.push.permission().catch(() => 'prompt');
+  if (!mine || perm !== 'granted') {
+    if (perm === 'denied') { box.replaceChildren(el('p', { class: 'small' }, '휴대폰 설정 > 애플리케이션 > 때마침 > 알림에서 허용한 뒤 이 화면을 다시 열어 주세요.')); return; }
+    const on = el('button', { type: 'button', class: 'btn primary', onclick: async () => {
+      on.disabled = true;
+      try {
+        const token = await NATIVE.push.register();
+        const st = await api('/api/push/native', { token, label: '안드로이드 앱' });
+        localStorage.setItem('ttm:push-id', st.devices.at(-1)?.id ?? '');
+        localStorage.setItem('ttm:push-token', token);
+        pushSay('알림을 켰어요. 시험 알림으로 확인해 보세요.', 'good');
+        await renderPush();
+      } catch (e) { pushSay(e.message || '알림을 켜지 못했어요.', 'bad'); on.disabled = false; }
+    } }, '이 기기에서 알림 켜기');
+    box.replaceChildren(el('div', { class: 'row' }, on), r.devices.length ? el('p', { class: 'muted small' }, `다른 기기 ${r.devices.length}대에서 알림을 받고 있어요.`) : null);
+    return;
+  }
+  return renderPushSettings(box, r, async () => {
+    await api('/api/push/unsubscribe', { token: localStorage.getItem('ttm:push-token') ?? '' });
+    await NATIVE.push.unregister();
+    localStorage.removeItem('ttm:push-id'); localStorage.removeItem('ttm:push-token');
+  });
+}
 async function renderPush() {
   const box = $('#push-body');
+  if (NATIVE?.push) return renderNativePush(box);
   if (isIOS && !standalone) {
     box.replaceChildren(el('p', { class: 'small' }, '아이폰은 때마침을 홈 화면에 추가해야 알림을 받을 수 있어요(iOS 16.4 이상).'),
       el('ol', { class: 'small steps' }, el('li', {}, 'Safari 아래쪽 공유 버튼을 누르세요.'), el('li', {}, "'홈 화면에 추가'를 누르세요."), el('li', {}, '홈 화면의 때마침 아이콘으로 열고, 여기서 알림을 켜세요.')));
@@ -912,6 +938,10 @@ async function renderPush() {
     box.replaceChildren(el('div', { class: 'row' }, on), r.devices.length ? el('p', { class: 'muted small' }, `다른 기기 ${r.devices.length}대에서 알림을 받고 있어요.`) : null);
     return;
   }
+  return renderPushSettings(box, r, async () => { await api('/api/push/unsubscribe', { endpoint: sub.endpoint }); await sub.unsubscribe(); });
+}
+/** 알림 설정 화면(웹·앱 공통). turnOff는 이 기기 알림 끄기 */
+function renderPushSettings(box, r, turnOff) {
   const s = r.settings;
   const save = async patch => { try { await api('/api/push/settings', patch); pushSay('저장했어요.', 'good'); } catch (e) { pushSay(e.message, 'bad'); } };
   const morning = el('input', { type: 'checkbox', id: 'push-morning', onchange: () => save({ morning: morning.checked }) }); morning.checked = s.morning;
@@ -927,7 +957,7 @@ async function renderPush() {
   } }, '시험 알림 보내기');
   const off = el('button', { type: 'button', class: 'btn sm danger-ghost', onclick: async () => {
     off.disabled = true;
-    try { await api('/api/push/unsubscribe', { endpoint: sub.endpoint }); await sub.unsubscribe(); pushSay('이 기기 알림을 껐어요.'); await renderPush(); }
+    try { await turnOff(); pushSay('이 기기 알림을 껐어요.'); await renderPush(); }
     catch (e) { pushSay(e.message, 'bad'); off.disabled = false; }
   } }, '이 기기 알림 끄기');
   box.replaceChildren(
@@ -945,6 +975,17 @@ async function renderPush() {
 // 카카오 톡캘린더에 바로 넣기
 function kakaoSay(text, cls = '') { const st = $('#kakao-status'); st.className = `status ${cls}`; st.textContent = text; }
 const KO_DT = iso => `${KO.format(new Date(iso))} ${KO_T.format(new Date(iso))}`;
+/** 카카오 동의 화면으로. 앱에서는 시스템 브라우저로 열고 ttemachim://kakaocal 로 돌아옵니다. */
+async function kakaoGo() {
+  const { location: to } = await api('/api/kakaocal/connect', { consent: true, app: !!NATIVE });
+  if (NATIVE) { kakaoSay('카카오 화면에서 동의를 마치면 이 화면으로 돌아와요.'); await NATIVE.open(to); }
+  else location.href = to;
+}
+NATIVE?.onAppUrl(u => {
+  if (u.host !== 'kakaocal') return;
+  const msg = u.searchParams.get('msg');
+  renderKakao().then(() => kakaoSay(msg === 'ok' ? '톡캘린더를 연결했어요.' : (msg || '연결하지 못했어요.'), msg === 'ok' ? 'good' : 'bad'));
+});
 async function renderKakao() {
   const card = $('#kakao-card'), box = $('#kakao-body');
   let r; try { r = await api('/api/kakaocal'); } catch { card.hidden = true; return; }
@@ -955,8 +996,9 @@ async function renderKakao() {
     const go = el('button', { type: 'button', class: 'btn primary', onclick: async () => {
       if (!consent.checked) { kakaoSay('안내를 확인하고 체크해 주세요.', 'bad'); consent.focus(); return; }
       go.disabled = true;
-      try { const { location: to } = await api('/api/kakaocal/connect', { consent: true }); location.href = to; }
-      catch (e) { kakaoSay(e.message, 'bad'); go.disabled = false; }
+      try { await kakaoGo(); }
+      catch (e) { kakaoSay(e.message, 'bad'); }
+      finally { go.disabled = false; }
     } }, '카카오로 연결하기');
     box.replaceChildren(
       el('label', { class: 'check' }, consent, el('span', {}, '때마침 일정의 제목과 시간이 카카오 톡캘린더에 저장되고, 그 뒤로는 카카오의 개인정보 처리방침을 따른다는 것을 확인했어요. 때마침은 톡캘린더의 다른 일정을 읽지 않아요.')),
@@ -971,7 +1013,7 @@ async function renderKakao() {
     catch (e) { kakaoSay(e.message, 'bad'); sync.disabled = false; }
   } }, '지금 맞추기');
   const reconnect = r.lastError ? el('button', { type: 'button', class: 'btn sm', onclick: async () => {
-    try { const { location: to } = await api('/api/kakaocal/connect', { consent: true }); location.href = to; } catch (e) { kakaoSay(e.message, 'bad'); }
+    try { await kakaoGo(); } catch (e) { kakaoSay(e.message, 'bad'); }
   } }, '다시 연결하기') : null;
   const keep = el('input', { type: 'checkbox', id: 'kakao-remove' });
   const off = el('button', { type: 'button', class: 'btn sm danger-ghost', onclick: async () => {
@@ -1047,7 +1089,7 @@ $('#delete-start').addEventListener('click', () => { $('#delete-confirm').hidden
 $('#delete-cancel').addEventListener('click', () => { $('#delete-confirm').hidden = true; $('#delete-start').hidden = false; });
 $('#delete-go').addEventListener('click', async () => {
   $('#delete-go').disabled = true;
-  try { await api('/api/account/delete', { confirm: true }); location.href = '/login'; }
+  try { await api('/api/account/delete', { confirm: true }); NATIVE?.setToken(null); location.href = LOGIN_URL; }
   catch (e) { $('#account-status').textContent = e.message; $('#delete-go').disabled = false; }
 });
 // 내 사주: 생년월일 입력과 명식
@@ -2188,6 +2230,7 @@ function openFromUrl(u) {
   return true;
 }
 navigator.serviceWorker?.addEventListener('message', e => { if (e.data?.type === 'open' && typeof e.data.url === 'string') openFromUrl(e.data.url); });
+NATIVE?.push?.onOpen(u => openFromUrl(u));
 
 // ───── 일정 찾기 ─────
 let srSeq = 0, srTimer = null;

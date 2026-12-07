@@ -175,18 +175,21 @@ export function createKakaoCal({ store, users, secret, config, base, fetch: f = 
     available,
     async status(uid) { return view(await read(uid)); },
     /** 연결 시작: 카카오 동의 화면 주소 */
-    async start(uid, consent) {
+    async start(uid, consent, { app = false } = {}) {
       if (!available) throw new KakaoCalError('카카오 연결이 아직 준비되지 않았어요.', 503);
       if (consent !== true) throw new KakaoCalError('안내를 확인하고 체크해 주세요.');
       const state = randomBytes(24).toString('base64url');
-      await store.set(`kcal:${state}`, { uid }, STATE_TTL);
+      await store.set(`kcal:${state}`, app ? { uid, app: true } : { uid }, STATE_TTL);
       const u = new URL(AUTHORIZE);
       for (const [k, v] of Object.entries({ client_id: config.clientId, redirect_uri: redirect(), response_type: 'code', scope: 'talk_calendar', state })) u.searchParams.set(k, v);
       return { location: u.toString() };
     },
     /** 이 state가 캘린더 연결용인지(카카오 로그인 콜백 주소를 같이 씀) */
     async claim(state) { return state ? store.take(`kcal:${state}`) : null; },
-    /** 동의 후 돌아왔을 때. sessionUid는 지금 로그인한 사람(시작한 사람과 같아야 함) */
+    /**
+     * 동의 후 돌아왔을 때. sessionUid는 지금 로그인한 사람(시작한 사람과 같아야 함).
+     * 앱에서 시작한 연결은 바깥 브라우저에 로그인이 없으므로, 앱 토큰으로 시작할 때 묶어 둔 사람(한 번용 state)을 씁니다.
+     */
     async finish(saved, sessionUid, url, events) {
       if (!saved || !sessionUid || saved.uid !== sessionUid) throw new KakaoCalError('연결 요청이 만료됐거나 다른 계정에서 시작됐어요. 다시 시도해 주세요.');
       if (url.searchParams.get('error')) throw new KakaoCalError('카카오 연결을 취소했어요.');

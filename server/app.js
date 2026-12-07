@@ -36,7 +36,7 @@ import { createExport, ExportError } from './export.js';
 import { createMetrics, CLIENT_METRICS, metricsPage } from './metrics.js';
 import { createKakaoCal, KakaoCalError } from './kakaocal.js';
 import { createSocialLogin, ssoButton } from './social.js';
-import { createAppAuth, APP_ORIGINS, isChallenge, backToApp } from './appauth.js';
+import { createAppAuth, APP_ORIGINS, APP_SCHEME, isChallenge, backToApp } from './appauth.js';
 import { createOAuthServer, SCOPE } from './oauth.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -311,7 +311,7 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
       if (st.connected && (!st.lastSyncAt || Date.now() - Date.parse(st.lastSyncAt) > 3600e3)) { await kakaocal.sync(ctx.uid, allEvents(ctx), 4000); return kakaocal.status(ctx.uid); }
       return st;
     }),
-    'POST /api/kakaocal/connect': (ctx, body) => kakaoCall(() => kakaocal.start(ctx.uid, body.consent)),
+    'POST /api/kakaocal/connect': (ctx, body) => kakaoCall(() => kakaocal.start(ctx.uid, body.consent, { app: body.app === true })),
     'POST /api/kakaocal/sync': ctx => kakaoCall(async () => { await kakaocal.sync(ctx.uid, allEvents(ctx), 6000); return kakaocal.status(ctx.uid); }),
     'POST /api/kakaocal/disconnect': (ctx, body) => kakaoCall(() => kakaocal.disconnect(ctx.uid, body.removeEvents === true)),
     'GET /api/calendars': async ctx => [200, { feeds: await calendars.list(ctx.uid) }],
@@ -721,10 +721,16 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
         if (p === 'kakao') {
           const saved = await kakaocal.claim(url.searchParams.get('state'));
           if (saved) {
-            const uid = await currentUser(req);
+            const uid = saved.app ? saved.uid : await currentUser(req);
             let msg = 'ok';
             try { const ctx = uid ? await openUser(uid) : null; await kakaocal.finish(saved, uid, url, ctx ? allEvents(ctx) : []); }
             catch (e) { msg = e instanceof KakaoCalError ? e.message : '카카오 연결을 마치지 못했어요. 다시 시도해 주세요.'; if (!(e instanceof KakaoCalError)) console.error('[kakaocal] finish', e?.message); }
+            if (saved.app) {
+              const to = `${APP_SCHEME}://kakaocal?msg=${encodeURIComponent(msg)}`;
+              const back = backToApp(to, escapeHtml, msg === 'ok' ? '톡캘린더를 연결했어요' : '연결하지 못했어요');
+              res.writeHead(302, { ...PAGE_HEADERS, location: to });
+              return res.end(page('앱으로 돌아가기', back.inner, back.head));
+            }
             return redirect(`/#kakaocal=${encodeURIComponent(msg)}`);
           }
         }
@@ -733,8 +739,10 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
         const { uid } = await users.fromIdentity(r);
         if (r.app) {
           // 앱에서 시작한 로그인: 브라우저에는 쿠키를 남기지 않고 한 번용 코드로 앱에 돌려보냅니다.
-          const back = backToApp(await appAuth.issueCode(uid, r.app), escapeHtml);
-          res.writeHead(200, { ...PAGE_HEADERS, 'set-cookie': r.clear });
+          // 사용자가 누른 로그인에서 이어지는 302라야 Chrome 맞춤 탭이 ttemachim:// 앱 주소로 넘겨 줍니다(본문은 넘어가지 않을 때 대비).
+          const to = await appAuth.issueCode(uid, r.app);
+          const back = backToApp(to, escapeHtml);
+          res.writeHead(302, { ...PAGE_HEADERS, location: to, 'set-cookie': r.clear });
           return res.end(page('앱으로 돌아가기', back.inner, back.head));
         }
         return redirect(safeNext(r.next), { 'set-cookie': [auth.sessionCookie(uid), r.clear] });

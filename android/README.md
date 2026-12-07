@@ -1,34 +1,35 @@
-# 때마침 안드로이드 앱(TWA)
+# 때마침 안드로이드 앱 (Capacitor)
 
-때마침 웹앱을 크롬 기반 TWA(Trusted Web Activity)로 감싼 APK·AAB를 만듭니다. 화면과 기능은 모두 https://ttemachim.vercel.app 에서 오므로, 웹을 배포하면 앱도 바로 바뀝니다.
+화면 파일(`public/`)을 앱 안에 담고, 서버 API(`https://ttemachim.vercel.app/api/...`)만 인터넷으로 부릅니다.
 
-## 왜 TWA인가
-- 구글은 앱 속 일반 웹뷰(WebView)에서 구글 로그인을 막습니다(403 disallowed_useragent). TWA는 휴대폰의 크롬이 그대로 여는 방식이라 지금 웹 로그인(구글·카카오)이 그대로 됩니다.
-- `fallbackType`은 반드시 `customtabs`로 둡니다. `webview`로 바꾸면 크롬이 없는 휴대폰에서 구글 로그인이 막힙니다.
-- 앱은 `https://ttemachim.vercel.app` 주소 전체를 앱 링크(autoVerify)로 받습니다. 카카오톡에서 로그인 확인 뒤 `/auth/kakao/callback`으로 돌아올 때 앱으로 돌아오게 하는 장치입니다(기기 시험으로 확인할 것).
+- 앱 ID(패키지 이름): `app.ttemachim.android` — 플레이 콘솔에 처음 올린 뒤에는 바꿀 수 없어요. 바꾸려면 첫 업로드 전에 `capacitor.config.json`의 `appId`와 `android/app/build.gradle`의 `namespace`·`applicationId`를 함께 고칩니다.
+- 로그인: 시스템 브라우저(맞춤 탭)에서 구글·카카오 로그인 → `ttemachim://auth?code=…`로 앱 복귀 → 앱 토큰.
+- 결제: 구글 플레이 결제(`@capgo/native-purchases`), 서버가 구매를 구글에 확인하고 승인.
+- 알림: Firebase Cloud Messaging(`@capacitor/push-notifications`). `android/app/google-services.json`이 있어야 켜집니다(저장소에는 넣지 않음).
 
-## 만들기
-1. JDK 17, Node 20 이상, `npm i -g @bubblewrap/cli`
-2. 이 폴더에서 `bubblewrap build` (처음이면 서명 키 `android.keystore`를 만들라고 묻습니다. 이 파일과 비밀번호는 저장소에 올리지 마세요.)
-3. 나온 `app-release-bundle.aab`를 플레이 콘솔 내부 테스트 트랙에 올립니다.
-4. 플레이 콘솔 > 설정 > 앱 무결성 > 앱 서명에서 'SHA-256 인증서 지문'을 복사해 Vercel 환경 변수에 넣습니다.
-   - `TWA_PACKAGE_NAME` = `app.vercel.ttemachim.twa` (아래 packageId와 같게)
-   - `TWA_SHA256_FINGERPRINTS` = 앱 서명 키 지문, 업로드 키 지문 (쉼표로)
-   - 그러면 https://ttemachim.vercel.app/.well-known/assetlinks.json 이 열리고 앱 위 주소창이 사라집니다.
+## 빌드
 
-## 정할 것
-- `packageId`는 플레이에 한 번 올리면 바꿀 수 없습니다. 지금 값은 Bubblewrap 기본 모양이고, 회사 도메인이 생기면 그에 맞춰 바꾸세요.
-- 주소를 자체 도메인으로 옮기면 `host`, `iconUrl`, `webManifestUrl`, `fullScopeUrl`을 함께 바꾸고 다시 빌드합니다.
+GitHub Actions의 **Android app** 워크플로가 만듭니다(이 환경과 대부분의 PC에 안드로이드 SDK가 없어도 됨).
+- PR마다: 시험용 APK(디버그 서명) → 실행 화면 Artifacts에서 내려받아 휴대폰에 설치.
+- 손으로 실행 + release: 플레이 스토어용 AAB(업로드 키 서명). 업로드 키와 Firebase 설정은 저장소 Secrets에 넣습니다(워크플로 파일 맨 위 설명).
 
-## 구글 플레이 결제(유료 플랜)
-때마침 유료 플랜은 이 앱 안 구글 플레이 결제로만 받습니다(2026-12-07 결정, 토스 제거). `features.playBilling`이 켜져 있어 웹 화면이 Digital Goods API로 구글 결제창을 엽니다.
+내 컴퓨터에서 만들 때(Node 24, JDK 21, Android Studio):
 
-1. 플레이 콘솔 > 수익 창출 > 구독에서 구독 두 개를 만듭니다. 각 구독에 자동 갱신 기본 요금제 하나씩.
-   - `ttemachim_month`: 1개월, 5,900원
-   - `ttemachim_year`: 1년, 59,000원
-   (다른 ID를 쓰면 Vercel에 `PLAY_PRODUCT_MONTH`, `PLAY_PRODUCT_YEAR`로 알려 주세요.)
-2. Google Cloud 콘솔에서 'Google Play Android Developer API'를 켜고 서비스 계정을 만들어 JSON 키를 받습니다. 플레이 콘솔 > 사용자 및 권한에서 그 서비스 계정 이메일을 초대하고 '재무 데이터 보기', '주문 및 구독 관리' 권한을 줍니다.
-   - Vercel `PLAY_SERVICE_ACCOUNT_JSON` = 받은 JSON 내용 그대로(또는 base64)
-   - Vercel `PLAY_PACKAGE_NAME` = packageId (없으면 `TWA_PACKAGE_NAME`을 씀)
-3. 실시간 개발자 알림: Google Cloud Pub/Sub에 주제를 만들고 `google-play-developer-notifications@system.gserviceaccount.com`에 게시 권한을 줍니다. 푸시 구독의 엔드포인트를 `https://ttemachim.vercel.app/api/billing/play/rtdn?token=<임의의 긴 값>`으로 하고, 같은 값을 Vercel `PLAY_RTDN_TOKEN`에 넣습니다. 플레이 콘솔 > 수익 창출 설정에 그 주제 이름을 넣고 '테스트 알림 보내기'로 확인합니다.
-4. 플레이 콘솔 > 설정 > 라이선스 테스트에 시험할 구글 계정을 넣으면 실제 돈이 나가지 않습니다.
+```
+npm ci
+npx cap sync android
+npx cap open android   # Android Studio에서 실행
+```
+
+화면 파일을 고친 뒤에는 `npx cap sync android`를 다시 실행해야 앱에 반영됩니다.
+
+## 서버 환경 변수(Vercel)
+
+| 이름 | 용도 |
+|---|---|
+| `ANDROID_PACKAGE_NAME` | `app.ttemachim.android` (결제 확인, assetlinks) |
+| `PLAY_SERVICE_ACCOUNT_JSON` | 플레이 콘솔 API 권한을 준 서비스 계정 키 |
+| `PLAY_RTDN_TOKEN` | 실시간 개발자 알림(Pub/Sub 푸시) 주소의 `?token=` 비밀값 |
+| `FCM_SERVICE_ACCOUNT_JSON` | Firebase 프로젝트 서비스 계정 키(앱 알림 보내기) |
+| `PLAY_PRODUCT_MONTH` / `PLAY_PRODUCT_YEAR` | 구독 상품 ID(기본 `ttemachim_month` / `ttemachim_year`) |
+| `PLAY_PLAN_MONTH` / `PLAY_PLAN_YEAR` | 각 상품의 기본 요금제 ID(기본 `monthly` / `yearly`) |

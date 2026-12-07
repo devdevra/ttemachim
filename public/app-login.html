@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>로그인 · 때마침</title>
+<meta name="theme-color" content="#F7F8F4">
+<link rel="stylesheet" href="/pretendard.css"><link rel="stylesheet" href="/wanted-sans.css">
+<link rel="stylesheet" href="/style.css">
+<script src="/native.js"></script>
+<script type="module" src="/app-login.js"></script>
+</head>
+<body class="auth-body">
+<main class="auth-card" id="login">
+  <img src="/assets/machimi.webp" alt="" width="96" height="96" class="auth-face">
+  <h1>때마침 시작하기</h1>
+  <p class="muted">마침이가 기다리고 있어요.</p>
+  <p class="auth-error" role="alert" id="login-error" hidden></p>
+  <div class="sso-list" id="sso-list"></div>
+  <p class="small muted" id="sso-note" hidden>이메일은 받지 않아요. 로그인 계정의 고유 번호만 써서 내 일정을 구분해요.</p>
+  <details class="owner-login" id="owner-login" hidden>
+    <summary>운영자 로그인</summary>
+    <form class="auth-form" id="pw-form"><label for="pw">운영자 비밀번호</label><input id="pw" name="password" type="password" autocomplete="current-password" required><button type="submit" class="btn ghost">들어가기</button></form>
+  </details>
+  <p class="small muted" id="login-wait">잠시만요…</p>
+</main>
+</body>
+</html>

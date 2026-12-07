@@ -282,12 +282,12 @@ test('앱 로그인: 브라우저 로그인 끝에 쿠키 대신 앱 주소, 코
     const go = await fetch(`${s.base}/auth/kakao?app=${challenge}`, { redirect: 'manual' });
     const to = new URL(go.headers.get('location'));
     const back = await fetch(`${s.base}/auth/kakao/callback?code=abc&state=${to.searchParams.get('state')}`, { redirect: 'manual', headers: { cookie: cookieOf(go, 'tm_sso') } });
-    assert.equal(back.status, 200);
+    assert.equal(back.status, 302);
     assert.equal(cookieOf(back, 'tm_session'), undefined, '앱 로그인은 브라우저에 세션 쿠키를 남기지 않음');
-    const html = await back.text();
-    const appUrl = /url=(ttemachim:\/\/auth\?code=[^"]+)"/.exec(html)?.[1];
-    assert.ok(appUrl, '앱으로 돌아가는 주소');
-    const code = new URL(appUrl.replace(/&amp;/g, '&')).searchParams.get('code');
+    const appUrl = back.headers.get('location');
+    assert.match(appUrl, /^ttemachim:\/\/auth\?code=/, '앱으로 돌아가는 주소');
+    assert.match(await back.text(), /앱으로 돌아가기/);
+    const code = new URL(appUrl).searchParams.get('code');
     const post = (p, b, h = {}) => fetch(s.base + p, { method: 'POST', headers: { 'content-type': 'application/json', 'x-ttemachim': '1', origin: 'https://localhost', ...h }, body: JSON.stringify(b) });
     // verifier가 틀리면 실패하고 코드도 사라짐
     assert.equal((await post('/api/app/session', { code, verifier: 'x'.repeat(50) })).status, 400);
@@ -295,8 +295,8 @@ test('앱 로그인: 브라우저 로그인 끝에 쿠키 대신 앱 주소, 코
     // 다시 한 번(새 코드)
     const go2 = await fetch(`${s.base}/auth/kakao?app=${challenge}`, { redirect: 'manual' });
     const to2 = new URL(go2.headers.get('location'));
-    const html2 = await (await fetch(`${s.base}/auth/kakao/callback?code=abc&state=${to2.searchParams.get('state')}`, { redirect: 'manual', headers: { cookie: cookieOf(go2, 'tm_sso') } })).text();
-    const code2 = new URL(/url=(ttemachim:\/\/auth\?code=[^"]+)"/.exec(html2)[1]).searchParams.get('code');
+    const back2 = await fetch(`${s.base}/auth/kakao/callback?code=abc&state=${to2.searchParams.get('state')}`, { redirect: 'manual', headers: { cookie: cookieOf(go2, 'tm_sso') } });
+    const code2 = new URL(back2.headers.get('location')).searchParams.get('code');
     const ok = await post('/api/app/session', { code: code2, verifier });
     assert.equal(ok.status, 200);
     assert.equal(ok.headers.get('access-control-allow-origin'), 'https://localhost');

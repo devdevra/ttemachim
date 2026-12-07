@@ -67,10 +67,10 @@ export function createAppAuth({ store, now = () => Date.now() }) {
 }
 
 /** 브라우저에서 앱으로 돌아가는 화면. 자동으로 넘어가고(meta refresh, 스크립트 없음), 안 되면 버튼을 누릅니다. */
-export function backToApp(location, escapeHtml) {
+export function backToApp(location, escapeHtml, title = '로그인했어요') {
   const u = escapeHtml(location);
   return {
     head: `<meta http-equiv="refresh" content="0;url=${u}">`,
-    inner: `<h1>로그인했어요</h1><p class="muted">때마침 앱으로 돌아가요. 자동으로 넘어가지 않으면 아래 버튼을 눌러 주세요.</p><a class="btn primary" href="${u}">앱으로 돌아가기</a>`
+    inner: `<h1>${escapeHtml(title)}</h1><p class="muted">때마침 앱으로 돌아가요. 자동으로 넘어가지 않으면 아래 버튼을 눌러 주세요.</p><a class="btn primary" href="${u}">앱으로 돌아가기</a>`
   };
 }

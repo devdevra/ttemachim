@@ -4,8 +4,13 @@ node_modules/
 .data/
 android/*.keystore
 android/*.jks
-android/app/
-android/build/
-android/*.aab
-android/*.apk
-android/.gradle/
+# 안드로이드(Capacitor): 화면 파일은 npx cap sync가 public/에서 복사, 열쇠·파이어베이스 설정은 저장소에 넣지 않음
+android/app/src/main/assets/public/
+android/app/src/main/assets/capacitor.config.json
+android/app/src/main/assets/capacitor.plugins.json
+android/app/google-services.json
+android/keystore.properties
+*.keystore
+*.jks
+*.apk
+*.aab
