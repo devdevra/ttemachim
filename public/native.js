@@ -15,6 +15,9 @@
   const onLogin = location.pathname === LOGIN;
   if (!token && !onLogin) { location.replace(LOGIN); return; }
 
+  // 앱을 켤 때 한 번: 마침이 인사 스플래시(Lottie). 시스템 스플래시 바로 뒤에 같은 자리에서 이어집니다.
+  { const s = document.createElement('script'); s.src = '/splash.js'; document.head.appendChild(s); }
+
   // 서버 API 부르기: '/api/...'만 서버 주소로 보내고 앱 토큰을 붙입니다. 화면 파일(/assets 등)은 기기 안에서.
   const origFetch = window.fetch.bind(window);
   window.fetch = (input, init = {}) => {
