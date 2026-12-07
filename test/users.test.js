@@ -180,7 +180,7 @@ test('MCP: 토큰은 허락한 사람의 일정만 연다', async () => {
     assert.match(blocked.content[0].text, /유료 플랜/);
     assert.equal((await api(s, aCookie).get('/api/state')).body.pending.length, 0);
     // 가짜 결제로 구독하면 바로 열린다
-    const sub = await api(s, aCookie).post('/api/billing/start', { period: 'month' });
+    const sub = await api(s, aCookie).post('/api/billing/fake-buy', { period: 'month' });
     assert.equal(sub.status, 200);
     assert.equal(sub.body.status, 'active');
     await c.callTool({ name: 'propose_event', arguments: { title: 'A의 미팅', durationMinutes: 30, options: [{ start: '2026-12-01T14:00:00+09:00', reason: '빈 시간' }] } });
@@ -240,15 +240,16 @@ test('플랜별 AI 한도와 결제 API: 무료 1번, 유료 2번, 크론은 비
     const over = await a.post('/api/chat', { text: '2' });
     assert.equal(over.status, 429);
     assert.match(over.body.error, /유료 플랜은 하루 2번/);
-    assert.equal((await a.post('/api/billing/start', { period: 'week' })).status, 400);
-    assert.equal((await a.post('/api/billing/start', { period: 'month' })).body.paid, true);
+    assert.equal((await a.post('/api/billing/play/verify', { purchaseToken: '', productId: 'ttemachim_month' })).status, 400);
+    assert.equal((await a.post('/api/billing/fake-buy', { period: 'month' })).body.paid, true);
     assert.equal((await a.post('/api/chat', { text: '3' })).status, 429); // 오늘 이미 2번(1번은 막힌 시도)
-    assert.equal((await a.post('/api/billing/cancel', {})).body.status, 'canceled');
+    // 토스 시절 주소는 없다
+    assert.equal((await a.post('/api/billing/start', { period: 'month' })).status, 404);
     assert.equal((await fetch(`${s.base}/api/cron/billing`)).status, 401);
     const cron = await fetch(`${s.base}/api/cron/billing`, { headers: { authorization: 'Bearer cron-1' } });
-    assert.deepEqual(await cron.json(), { charged: 0, failed: 0, ended: 0 });
-    // 웹훅은 보안 키가 없으면 없는 주소
-    assert.equal((await fetch(`${s.base}/api/billing/webhook`, { method: 'POST', body: '{}' })).status, 404);
+    assert.deepEqual(await cron.json(), { checked: 0, ended: 0, failed: 0 });
+    // 플레이 알림은 비밀값이 없으면 받지 않는다
+    assert.equal((await fetch(`${s.base}/api/billing/play/rtdn`, { method: 'POST', body: '{}' })).status, 401);
   } finally { await s.close(); }
 });
 

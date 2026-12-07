@@ -711,89 +711,97 @@ function renderMcp() {
       el('div', { class: 'integ-body' }, el('p', { class: 'muted small' }, it.steps), actions, st))));
   }
 }
-// 유료 플랜(5단계): 고지·동의 한 번으로 가입, 확인 한 번으로 해지. 가입과 해지 모두 이 카드에서.
+// 유료 플랜: 안드로이드 앱(TWA) 안 구글 플레이 결제만 받습니다(2026-12-07 결정). 웹 브라우저에서는 앱을 안내합니다.
+// 근거: developer.chrome.com/docs/android/trusted-web-activity/receive-payments-play-billing (Digital Goods API + Payment Request)
 const WON = n => `${n.toLocaleString('ko-KR')}원`;
 const DATE_KO = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', year: 'numeric', month: 'long', day: 'numeric' });
 const dateKo = iso => DATE_KO.format(new Date(iso));
 const PERIOD_KO = { month: '1개월', year: '1년' };
+const PLAY_BILLING = 'https://play.google.com/billing';
 let plan = null;
+let playSvc; // undefined: 아직 안 봄, null: 앱 밖(쓸 수 없음)
+let playRestored = false;
+async function playService() {
+  if (playSvc !== undefined) return playSvc;
+  playSvc = null;
+  if ('getDigitalGoodsService' in window) { try { playSvc = await window.getDigitalGoodsService(PLAY_BILLING); } catch { playSvc = null; } }
+  return playSvc;
+}
+const playManageUrl = p => `https://play.google.com/store/account/subscriptions?sku=${encodeURIComponent(p.products?.[p.period] ?? '')}&package=${encodeURIComponent(p.packageName ?? '')}`;
+const playPrice = d => { try { return new Intl.NumberFormat('ko-KR', { style: 'currency', currency: d.price.currency, maximumFractionDigits: 0 }).format(Number(d.price.value)); } catch { return null; } };
+/** 구글 결제창을 띄우고, 끝나면 서버가 구글에 확인·승인합니다. */
+async function buyPlay(svc, sku) {
+  const req = new PaymentRequest([{ supportedMethods: PLAY_BILLING, data: { sku } }], { total: { label: '때마침 유료 플랜', amount: { currency: 'KRW', value: '0' } } }); // 금액은 플레이 콘솔 가격이 쓰입니다.
+  let res;
+  try { res = await req.show(); } catch (e) { throw new Error(e?.name === 'AbortError' ? '결제를 취소했어요.' : '구글 결제창을 열지 못했어요. 앱을 최신으로 업데이트한 뒤 다시 시도해 주세요.'); }
+  try { await api('/api/billing/play/verify', { purchaseToken: res.details.purchaseToken, productId: sku }); await res.complete('success'); }
+  catch (e) { await res.complete('fail').catch(() => {}); throw e; }
+}
+/** 앱을 다시 깔았거나 다른 기기일 때: 구글에 남은 구독을 이 계정에 다시 묶습니다(조용히, 한 번). */
+async function restorePlay(svc, p) {
+  if (playRestored) return false; playRestored = true;
+  const ids = Object.values(p.products ?? {});
+  let found = false;
+  try { for (const x of await svc.listPurchases()) if (ids.includes(x.itemId)) { try { await api('/api/billing/play/verify', { purchaseToken: x.purchaseToken, productId: x.itemId }); found = true; } catch {} } } catch {}
+  return found;
+}
 async function renderPlan() {
   const card = $('#plan-card'), body = $('#plan-body'), st = $('#plan-status');
   try { plan = await api('/api/billing'); } catch { card.hidden = true; return; }
   card.hidden = !state.login || plan.always;
   if (card.hidden) return;
   body.replaceChildren(); st.textContent = '';
-  const act = async (path, payload, done) => {
+  const act = async fn => {
     st.className = 'status'; st.textContent = '처리 중이에요…';
-    try { const r = await api(path, payload); if (done) return done(r); await renderPlan(); renderMcpNote(); }
+    try { await fn(); await renderPlan(); renderMcpNote(); $('#plan-status').className = 'status good'; $('#plan-status').textContent = plan.paid ? '구독했어요. 이제 아래 AI 앱에서 때마침을 쓸 수 있어요.' : ''; }
     catch (e) { st.className = 'status bad'; st.textContent = e.message; }
   };
+  const manage = label => el('a', { class: 'btn ghost linkbtn', href: playManageUrl(plan), target: '_blank', rel: 'noopener' }, label);
   if (plan.status === 'free') {
-    $('#plan-title').textContent = '바깥 AI 앱에서 때마침 쓰기';
-    $('#plan-desc').textContent = `ChatGPT, Claude, Cursor 같은 AI 앱에서 내 일정과 일진을 다루고, 마침이와 하루 ${50}번까지 대화할 수 있어요. 운세와 사주는 지금처럼 무료예요.`;
+    $('#plan-title').textContent = plan.pending ? '구글 결제 확인을 기다리고 있어요' : '바깥 AI 앱에서 때마침 쓰기';
+    $('#plan-desc').textContent = plan.pending ? '결제가 끝나면 자동으로 유료로 바뀌어요. 구글 플레이 구독 관리에서 상태를 볼 수 있어요.' : `ChatGPT, Claude, Cursor 같은 AI 앱에서 내 일정과 일진을 다루고, 마침이와 하루 ${50}번까지 대화할 수 있어요. 운세와 사주는 지금처럼 무료예요.`;
     if (plan.mode === 'off') { body.append(el('p', { class: 'muted small' }, '결제 준비 중이에요. 곧 열릴 거예요.')); return; }
+    const svc = await playService();
+    if (svc && await restorePlay(svc, plan)) return renderPlan().then(renderMcpNote);
+    if (!svc && plan.mode !== 'fake') {
+      body.append(el('p', { class: 'small' }, '구독은 때마침 안드로이드 앱에서 구글 플레이로 할 수 있어요. 앱에서 같은 계정으로 로그인한 뒤 설정 > 유료 플랜에서 구독해 주세요.'));
+      if (plan.packageName) body.append(el('a', { class: 'btn primary linkbtn', href: `https://play.google.com/store/apps/details?id=${encodeURIComponent(plan.packageName)}`, target: '_blank', rel: 'noopener' }, '플레이 스토어에서 앱 받기'));
+      return;
+    }
+    // 가격은 플레이 콘솔 값을 그대로 보여 줍니다(못 받으면 기본 가격표).
+    const price = { month: WON(plan.prices.month), year: WON(plan.prices.year) };
+    if (svc) { try { for (const d of await svc.getDetails(Object.values(plan.products))) { const k = Object.keys(plan.products).find(x => plan.products[x] === d.itemId); const v = playPrice(d); if (k && v) price[k] = v; } } catch {} }
     const prices = el('div', { class: 'plan-prices' });
     for (const p of ['month', 'year']) {
       prices.append(el('button', { type: 'button', class: `plan-price${p === 'month' ? ' on' : ''}`, 'aria-pressed': String(p === 'month'), 'data-period': p, onclick: e => {
         prices.querySelectorAll('.plan-price').forEach(b => { const on = b === e.currentTarget; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
         terms.textContent = termsText(p);
-      } }, el('span', { class: 'pp-amt' }, WON(plan.prices[p])), el('span', { class: 'pp-per' }, p === 'month' ? '매달' : `매년 · 한 달 ${WON(Math.round(plan.prices.year / 12 / 10) * 10)}꼴`)));
+      } }, el('span', { class: 'pp-amt' }, price[p]), el('span', { class: 'pp-per' }, p === 'month' ? '매달' : `매년 · 한 달 ${WON(Math.round(plan.prices.year / 12 / 10) * 10)}꼴`)));
     }
-    const termsText = p => {
-      const next = new Date(); if (p === 'month') next.setMonth(next.getMonth() + 1); else next.setFullYear(next.getFullYear() + 1);
-      return `오늘 ${WON(plan.prices[p])}을 결제하고, ${p === 'month' ? '매달' : '매년'} 같은 날 자동으로 결제해요. 다음 결제일은 ${dateKo(next.toISOString())}이에요. 이 카드에서 언제든 해지할 수 있고, 해지해도 이번 기간 끝까지 쓸 수 있어요. 결제 후 7일 안에 AI 앱 연동을 한 번도 쓰지 않았다면 전액 환불해 드려요.`;
-    };
+    const termsText = p => `구글 플레이로 ${price[p]}을 결제하고, ${p === 'month' ? '매달' : '매년'} 같은 날 자동으로 갱신돼요. 해지는 구글 플레이 > 결제 및 정기 결제에서 언제든 할 수 있고, 해지해도 이번 기간 끝까지 쓸 수 있어요. 결제 후 7일 안에 AI 앱 연동을 한 번도 쓰지 않았다면 전액 환불해 드려요.`;
     const terms = el('p', { class: 'small plan-terms' }, termsText('month'));
     const agree = el('input', { type: 'checkbox', id: 'plan-agree' });
     const pay = el('button', { type: 'button', class: 'btn primary', disabled: 'true', onclick: () => {
       const period = prices.querySelector('.plan-price.on').dataset.period;
-      act('/api/billing/start', { period }, r => r.clientKey ? openToss(r) : renderPlan().then(renderMcpNote));
-    } }, '동의하고 결제하기');
+      act(() => svc ? buyPlay(svc, plan.products[period]) : api('/api/billing/fake-buy', { period }));
+    } }, '동의하고 구글 플레이로 결제하기');
     agree.addEventListener('change', () => { pay.disabled = !agree.checked; });
-    body.append(prices, terms, el('label', { class: 'check', for: 'plan-agree' }, agree, ' 위 내용을 확인했고 자동결제에 동의해요.'), pay);
+    body.append(prices, terms, el('label', { class: 'check', for: 'plan-agree' }, agree, ' 위 내용을 확인했고 자동 갱신에 동의해요.'), pay);
     if (plan.mode === 'fake') body.append(el('p', { class: 'muted small' }, '시험 모드예요. 실제로 결제되지 않아요.'));
     return;
   }
   const until = plan.until ? dateKo(plan.until) : '';
-  const card4 = plan.card?.last4 ? ` · 카드 끝 ${plan.card.last4}` : '';
   if (plan.status === 'active') {
     $('#plan-title').textContent = '유료 플랜 이용 중';
-    $('#plan-desc').textContent = `${PERIOD_KO[plan.period] ?? ''} ${WON(plan.prices[plan.period] ?? 0)} · 다음 결제 ${plan.periodEnd ? dateKo(plan.periodEnd) : ''}${card4}`;
-    const confirmBox = el('div', { class: 'delete-confirm', hidden: 'true' },
-      el('p', { class: 'small' }, `해지하면 다음 결제가 되지 않고, ${plan.periodEnd ? dateKo(plan.periodEnd) : '이번 기간 끝'}까지는 계속 쓸 수 있어요.`),
-      el('div', { class: 'row' }, el('button', { type: 'button', class: 'btn ghost', onclick: () => { confirmBox.hidden = true; start.hidden = false; } }, '취소'),
-        el('button', { type: 'button', class: 'btn danger-solid', onclick: () => act('/api/billing/cancel', {}) }, '해지하기')));
-    const start = el('button', { type: 'button', class: 'btn ghost', onclick: () => { confirmBox.hidden = false; start.hidden = true; } }, '해지하기');
-    body.append(start, confirmBox);
+    $('#plan-desc').textContent = plan.grace
+      ? `구글 플레이에서 결제가 되지 않아 다시 시도하는 중이에요. 그동안은 계속 쓸 수 있어요. 구글 플레이에서 결제 수단을 확인해 주세요.`
+      : `${PERIOD_KO[plan.period] ?? ''} · 다음 결제 ${plan.periodEnd ? dateKo(plan.periodEnd) : ''} · 구글 플레이`;
+    body.append(manage('구글 플레이에서 구독 관리·해지'));
   } else if (plan.status === 'canceled') {
     $('#plan-title').textContent = '해지 예정';
-    $('#plan-desc').textContent = `${until}까지 유료 기능을 쓸 수 있어요. 그 뒤로는 자동결제가 되지 않아요.`;
-    body.append(el('button', { type: 'button', class: 'btn primary', onclick: () => act('/api/billing/resume', {}) }, '계속 쓰기'));
-  } else if (plan.status === 'past_due') {
-    $('#plan-title').textContent = '카드 결제가 안 됐어요';
-    $('#plan-desc').textContent = `${until}까지 다시 결제되지 않으면 무료로 바뀌어요. 매일 한 번 다시 시도해요. 카드를 바꾸려면 해지한 뒤 새 카드로 구독해 주세요.`;
-    body.append(el('button', { type: 'button', class: 'btn ghost', onclick: () => act('/api/billing/cancel', {}) }, '해지하기'));
+    $('#plan-desc').textContent = `${until}까지 유료 기능을 쓸 수 있어요. 계속 쓰려면 구글 플레이 구독 관리에서 다시 구독을 눌러 주세요.`;
+    body.append(manage('구글 플레이에서 다시 구독'));
   }
-}
-const TOSS_SDK = 'https://js.tosspayments.com/v2/standard';
-async function openToss(r) {
-  if (!window.TossPayments) await new Promise((ok, no) => document.head.append(el('script', { src: TOSS_SDK, onload: ok, onerror: () => no(new Error('결제창을 불러오지 못했어요.')) })));
-  const back = `${location.origin}/?billing=`;
-  await window.TossPayments(r.clientKey).payment({ customerKey: r.customerKey }).requestBillingAuth({ method: 'CARD', successUrl: `${back}success`, failUrl: `${back}fail` });
-}
-/** 카드 등록 창에서 돌아왔을 때: 성공이면 서버에서 빌링키 발급과 첫 결제. */
-async function billingReturn() {
-  const q = new URLSearchParams(location.search), r = q.get('billing');
-  if (!r) return false;
-  history.replaceState(null, '', '/');
-  startNav('settings');
-  const st = $('#plan-status');
-  if (r === 'success') {
-    st.className = 'status'; st.textContent = '결제하는 중이에요…';
-    try { await api('/api/billing/confirm', { authKey: q.get('authKey'), customerKey: q.get('customerKey') }); await renderPlan(); renderMcpNote(); st.textContent = '구독했어요. 이제 아래 AI 앱에서 때마침을 쓸 수 있어요.'; }
-    catch (e) { await renderPlan(); st.className = 'status bad'; st.textContent = e.message; }
-  } else { await renderPlan(); st.className = 'status bad'; st.textContent = q.get('message') ?? '카드 등록을 마치지 못했어요.'; }
-  return true;
 }
 function renderMcpNote() {
   const free = plan && !plan.paid;
@@ -2227,7 +2235,6 @@ refresh().then(async () => {
   later(() => renderKakao());
   later(() => renderWeather());
   later(() => api('/api/calendars/sync-stale', {}).then(r => { if (r.synced) refresh(); }).catch(() => {}));
-  if (await billingReturn()) return;
   let v = 'today'; try { v = localStorage.getItem('ttemachim:view') || v; } catch {}
   if (kakaoReturn()) v = 'settings';
   const h = location.hash.slice(1); if (VIEWS.includes(h)) v = h;

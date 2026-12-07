@@ -67,8 +67,8 @@ export function todayInfo(date) {
  * @param {string} [opts.secret] 세션 서명용 비밀값(32자 이상).
  * @param {number} [opts.aiDailyLimit] 무료·유료 구분 없이 하루 AI 대화 횟수를 하나로 고정(체험 모드는 제한 없음).
  * @param {{free:number, paid:number}} [opts.aiLimits] 플랜별 하루 AI 대화 횟수.
- * @param {{toss?:{clientKey,secretKey,webhookSecret}, fake?:boolean, production?:boolean}} [opts.billing] 결제(billing.js).
- * @param {string} [opts.cronSecret] 매일 결제 크론(/api/cron/billing)이 보내는 Bearer 값.
+ * @param {{play?:{packageName,serviceAccount,products,rtdnToken}, fake?:boolean, production?:boolean}} [opts.billing] 결제(billing.js, 구글 플레이 하나).
+ * @param {string} [opts.cronSecret] 매일 크론(/api/cron/billing: 기간 지난 플레이 구독 다시 확인)이 보내는 Bearer 값.
  * @param {boolean} [opts.trustProxy] 앞단 프록시(Vercel)가 넣은 x-real-ip/x-forwarded-for를 믿을지.
  * @param {typeof fetch} [opts.fetch] 소셜 로그인 서버 호출(테스트용).
  * @param {Function} [opts.pushSend] 알림 보내기(테스트용 web-push sendNotification 대체).
@@ -89,7 +89,7 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
   const users = createUsers(store);
   const plans = createPlans(store, users);
   const calendars = createCalendars({ users, secret, fetch: fetchImpl, today });
-  const billing = createBilling({ store, plans, mode: billingMode(billingConfig), toss: billingConfig.toss ?? {}, secret, fetch: fetchImpl });
+  const billing = createBilling({ store, plans, mode: billingMode(billingConfig), play: billingConfig.play ?? {}, secret, fetch: fetchImpl });
   const limits = typeof aiDailyLimit === 'number' ? { free: aiDailyLimit, paid: aiDailyLimit } : aiLimits;
   const clientIp = req => (trustProxy ? (req.headers['x-real-ip'] ?? String(req.headers['x-forwarded-for'] ?? '').split(',')[0].trim()) : '') || req.socket?.remoteAddress || 'unknown';
   const oauth = auth ? createOAuthServer({ base: publicUrl, auth, store, clientIp, users, social }) : null;
@@ -537,12 +537,11 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
       const birth = birthOf(ctx.profile);
       return [200, { person: personView(birth, person), compat: birth && person.pillar != null ? compatCard(birth, person) : null }];
     },
-    // 유료 플랜(5단계). 해지는 확인 한 번으로 끝나고(화면), 가입한 같은 화면에서 합니다.
+    // 유료 플랜: 안드로이드 앱 안 구글 플레이 결제만. 가입은 앱에서 구글 결제창으로, 해지는 구글 플레이 구독 관리에서.
     'GET /api/billing': async ctx => [200, await billing.view(ctx.uid)],
-    'POST /api/billing/start': async (ctx, body) => billingCall(() => billing.start(ctx.uid, body.period)),
-    'POST /api/billing/confirm': async (ctx, body) => billingCall(() => billing.confirm(ctx.uid, { authKey: String(body.authKey ?? ''), customerKey: String(body.customerKey ?? '') })),
-    'POST /api/billing/cancel': async ctx => billingCall(() => billing.cancel(ctx.uid)),
-    'POST /api/billing/resume': async ctx => billingCall(() => billing.resume(ctx.uid)),
+    'POST /api/billing/play/verify': async (ctx, body) => billingCall(() => billing.verify(ctx.uid, { purchaseToken: body.purchaseToken, productId: body.productId })),
+    // 시험 모드(운영 배포가 아닐 때만): 구글 결제창 대신 가짜 구매를 만들고 바로 확인합니다.
+    ...(billing._fake ? { 'POST /api/billing/fake-buy': async (ctx, body) => billingCall(async () => { const productId = billing.products[body.period === 'year' ? 'year' : 'month']; const token = `fake-${ctx.uid}-${Date.now()}`; billing._fake.buy(token, productId); return billing.verify(ctx.uid, { purchaseToken: token, productId }); }) } : {}),
     'POST /api/account/delete': async (ctx, body, res) => {
       if (!auth) return [400, { error: '내 컴퓨터 모드에는 계정이 없어요.' }];
       if (body.confirm !== true) return [400, { error: '탈퇴를 확인해 주세요.' }];
@@ -733,7 +732,7 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
         res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'public, max-age=3600', 'access-control-allow-origin': '*' });
         return res.end(req.method === 'HEAD' ? undefined : JSON.stringify([{ relation: ['delegate_permission/common.handle_all_urls'], target: { namespace: 'android_app', package_name: twa.packageName, sha256_cert_fingerprints: fps } }]));
       }
-      // 매일 결제 크론(Vercel Cron이 Authorization: Bearer <CRON_SECRET>을 보냄).
+      // 매일 결제 크론(Vercel Cron이 Authorization: Bearer <CRON_SECRET>을 보냄): 기간이 지난 플레이 구독을 다시 확인.
       // 알림 예약 실행: Vercel 크론(하루 한 번, /api/cron/notify-daily)과 5분 간격 외부 예약(QStash 등, /api/cron/notify).
       if (url.pathname === '/api/cron/notify' || url.pathname === '/api/cron/notify-daily') {
         if (!cronSecret || req.headers.authorization !== `Bearer ${cronSecret}`) return send(401, { error: '권한이 없어요.' });
@@ -743,12 +742,12 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
         if (!cronSecret || req.headers.authorization !== `Bearer ${cronSecret}`) return send(401, { error: '권한이 없어요.' });
         return send(200, await billing.runDaily());
       }
-      // 토스페이먼츠 웹훅(로그인 없이 오므로 서명으로 확인).
-      if (url.pathname === '/api/billing/webhook' && req.method === 'POST') {
+      // 구글 플레이 실시간 개발자 알림(Pub/Sub 푸시, 로그인 없이 옴). 주소의 ?token=으로 확인하고 상태는 구글에 다시 물어 고칩니다.
+      if (url.pathname === '/api/billing/play/rtdn' && req.method === 'POST') {
         let raw = '';
         for await (const chunk of req) { raw += chunk; if (raw.length > 16384) return send(413, { error: '요청이 너무 큽니다.' }); }
-        const r = await billing.webhook(raw, req.headers);
-        return send(r.status, { ok: r.ok });
+        const r = await billing.rtdn(raw, url.searchParams.get('token'));
+        return send(r.status, { ok: r.status === 200 });
       }
       if (url.pathname.startsWith('/api/')) {
         // 로그인 문: 앱 API는 로그인한 사람만, 자기 저장 공간만.
@@ -914,7 +913,7 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
       const file = join(PUBLIC, rel);
       const data = await readFile(file).catch(() => null);
       if (!data) return send(404, { error: '없는 파일입니다.' });
-      res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'self'; script-src 'self' https://js.tosspayments.com; connect-src 'self' blob: https://*.tosspayments.com; frame-src https://*.tosspayments.com; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:" });
+      res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'self'; script-src 'self'; connect-src 'self' blob:; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:" });
       res.end(req.method === 'HEAD' ? undefined : data);
     } catch (err) {
       console.error(err);

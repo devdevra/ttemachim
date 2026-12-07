@@ -3,6 +3,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { storeFromEnv } from './store.js';
 import { SERVICE_MODEL } from '../src/ai/claude.js';
+import { parseServiceAccount } from './billing.js';
 
 export function configFromEnv(env = process.env, { defaultUrl, vercel = false } = {}) {
   const store = storeFromEnv(env);
@@ -25,9 +26,15 @@ export function configFromEnv(env = process.env, { defaultUrl, vercel = false } 
     },
     ...(env.TTEMACHIM_AI_DAILY_LIMIT ? { aiDailyLimit: Number(env.TTEMACHIM_AI_DAILY_LIMIT) } : {}),
     aiLimits: { free: Number(env.TTEMACHIM_AI_FREE_LIMIT || 10), paid: Number(env.TTEMACHIM_AI_PAID_LIMIT || 50) },
-    // 결제: 토스페이먼츠 키가 있으면 실제 자동결제, 없으면 꺼짐. TTEMACHIM_BILLING_FAKE=1은 운영 배포가 아닐 때만 가짜 결제.
+    // 결제: 안드로이드 앱 안 구글 플레이 결제만(제이크 결정 2026-12-07). 패키지 이름과 서비스 계정 키가 있으면 켜지고, 없으면 꺼짐.
+    // TTEMACHIM_BILLING_FAKE=1은 운영 배포가 아닐 때만 가짜 결제.
     billing: {
-      ...(env.TOSS_SECRET_KEY ? { toss: { clientKey: env.TOSS_CLIENT_KEY, secretKey: env.TOSS_SECRET_KEY, webhookSecret: env.TOSS_WEBHOOK_SECRET || undefined } } : {}),
+      play: {
+        packageName: env.PLAY_PACKAGE_NAME || env.TWA_PACKAGE_NAME || undefined,
+        serviceAccount: parseServiceAccount(env.PLAY_SERVICE_ACCOUNT_JSON),
+        products: { ...(env.PLAY_PRODUCT_MONTH ? { month: env.PLAY_PRODUCT_MONTH } : {}), ...(env.PLAY_PRODUCT_YEAR ? { year: env.PLAY_PRODUCT_YEAR } : {}) },
+        rtdnToken: env.PLAY_RTDN_TOKEN || undefined
+      },
       fake: env.TTEMACHIM_BILLING_FAKE === '1',
       // Vercel의 미리보기도 운영과 같은 Redis를 쓰므로 Vercel 위에서는 가짜 결제를 막습니다.
       production: !!env.VERCEL || vercel
