@@ -471,8 +471,12 @@ function goCard(id) {
 /** 대화가 비어 있으면 마침이가 먼저 할 수 있는 일을 말해요 */
 function chatIntro() {
   if ($('#log').children.length) return;
-  bubble('bot intro', '안녕하세요, 마침이예요. 미팅 시간을 잡아 드리고, 그 자리에 맞는 옷차림과 태도를 알려 드려요. 제가 고른 시간 후보를 보시고 승인하셔야 캘린더에 들어가요. 아래 버튼으로 시작해 보세요.');
+  bubble('bot intro', introText());
 }
+const basicChat = () => state?.chatMode === 'basic';
+const introText = () => (basicChat()
+  ? '안녕하세요, 기본 마침이예요. 일정 보기·넣기·옮기기·지우기를 도와드려요. "내일 오후 3시 김대표 미팅 추가"처럼 말해 보세요. 바꾸기 전에는 꼭 한 번 확인받아요.'
+  : '안녕하세요, 마침이예요. 미팅 시간을 잡아 드리고, 그 자리에 맞는 옷차림과 태도를 알려 드려요. 제가 고른 시간 후보를 보시고 승인하셔야 캘린더에 들어가요. 아래 버튼으로 시작해 보세요.');
 
 function scrollLog() { const l = $('#log'); l.scrollTop = l.scrollHeight; }
 function bubble(cls, text) { const b = el('div', { class: `bubble ${cls}` }, text); $('#log').append(b); scrollLog(); return b; }
@@ -605,6 +609,43 @@ const BLOCKS = {
       b.goodMonths.length ? el('div', { class: 'ab-free' }, el('span', { class: 'small muted' }, '미팅 잡기 좋은 달'), el('div', { class: 'ab-chips' }, ...b.goodMonths.map(m => el('span', { class: 'ab-chip' }, m)))) : null,
       el('button', { type: 'button', class: 'link-btn small', 'data-go': 'saju' }, '운세 탭에서 자세히'));
   },
+  // 기본 마침이 확인 카드: 누르면 서버가 들고 있던 내용 그대로 실행해요.
+  confirm(b) {
+    const head = { create: '이렇게 넣을까요?', move: '이렇게 옮길까요?', update: '제목을 바꿀까요?', delete: '이 일정을 지울까요?' }[b.action];
+    const cta = { create: '넣기', move: '옮기기', update: '바꾸기', delete: '지우기' }[b.action];
+    const many = b.items.length > 1;
+    const st = el('p', { class: 'status', role: 'status' });
+    const card = el('div', { class: `card ab ab-confirm a-${b.action}` });
+    const lock = on => card.querySelectorAll('button').forEach(x => (x.disabled = on));
+    const run = async (option, cancel = false) => {
+      lock(true); st.className = 'status'; st.textContent = '';
+      try {
+        const r = await api('/api/chat/confirm', { id: b.id, option, ...(cancel ? { cancel: true } : {}) });
+        card.querySelector('.ab-acts')?.remove(); card.querySelectorAll('.ab-pick').forEach(x => x.remove());
+        st.className = `status${cancel ? '' : ' good'}`; st.textContent = r.reply;
+        if (!cancel) {
+          mascot.react('approved'); navigator.vibrate?.(12); await refresh();
+          if (r.undo) toast(`'${r.event.title}' 일정을 지웠어요.`, async () => { await api('/api/events/restore', { id: r.event.id }); await refresh(); toast('일정을 되살렸어요.'); });
+        }
+      } catch (err) { st.className = 'status bad'; st.textContent = err.message; lock(false); }
+    };
+    const row = it => {
+      const s0 = it.to?.start ?? it.start, e0 = it.to?.end ?? it.end;
+      return [
+        el('span', { class: 'ab-time' }, `${dLabel(dateOf(s0))} ${timeSpan(s0, e0)}`),
+        el('span', { class: 'ab-title' }, it.newTitle ? `${it.title} → ${it.newTitle}` : it.title),
+        it.to ? el('span', { class: 'ab-sub' }, `지금 ${dLabel(dateOf(it.start))} ${tLabel(it.start)}`) : null,
+        it.conflicts?.length ? el('span', { class: 'ab-sub warn' }, `'${it.conflicts[0]}'${it.conflicts.length > 1 ? ` 외 ${it.conflicts.length - 1}건` : ''}과 겹쳐요`) : null
+      ];
+    };
+    card.append(blockHead(many ? '어느 일정인가요?' : head, '기본 마침이'));
+    if (many) card.append(el('ul', { class: 'ab-items' }, ...b.items.map((it, i) => el('li', {}, el('button', { type: 'button', class: 'ab-ev ab-pick', onclick: () => run(i) }, ...row(it), el('span', { class: 'tag gold' }, `${cta} ›`))))));
+    else card.append(el('div', { class: 'ab-ev' }, ...row(b.items[0])));
+    card.append(el('div', { class: 'row ab-acts' },
+      many ? null : el('button', { type: 'button', class: `btn ${b.action === 'delete' ? 'danger-solid' : 'primary'}`, onclick: () => run(0) }, cta),
+      el('button', { type: 'button', class: 'btn ghost', onclick: () => run(0, true) }, '취소')), st);
+    return card;
+  },
   pending(b) {
     const verb = { create: '고르기', move: '옮길 시간 고르기', cancel: '취소 확인' };
     return el('div', { class: 'card ab ab-pending' }, blockHead('승인을 기다리는 일정', `${b.items.length}건`),
@@ -636,6 +677,10 @@ async function say(text) {
     const head = r.reply ? botBubble(r.reply) : null;
     renderBlocks(r.blocks);
     for (const p of r.proposals) approvalCard(p);
+    if (r.call) $('#log').append(el('a', { class: 'btn primary linkbtn call-btn', href: `tel:${r.call}` }, `${r.call} 전화하기`));
+    if (r.chips?.length) $('#log').append(el('div', { class: 'reply-chips' }, ...r.chips.map(t => el('button', { type: 'button', class: 'chip', 'data-say': t }, t))));
+    if (r.upsell) $('#log').append(el('p', { class: 'small muted upsell' }, '빈 시간 찾기·미팅 준비·궁합 맞춘 시간은 똑똑한 마침이(유료)가 해요. ', el('button', { type: 'button', class: 'link-btn small', 'data-card': 'plan-card' }, '플랜 보기')));
+    scrollLog();
     // 답이 길면 맨 아래 대신 답의 첫 줄이 보이게 멈춰요(카드를 위에서부터 읽도록).
     if (head) { const l = $('#log'); const top = l.scrollTop + head.getBoundingClientRect().top - l.getBoundingClientRect().top - 8; if (top < l.scrollTop) l.scrollTop = top; }
     mascot.react(r.proposals.length ? 'chatProposal' : 'chatReply');
@@ -659,10 +704,10 @@ ${app}에서 직접 연결할 수 있으면 연결하고, 연결되면 오늘 �
 const INTEGRATIONS = url => [
   { id: 'chatgpt', name: 'ChatGPT', letter: 'G', open: 'https://chatgpt.com/',
     connect: { href: 'https://chatgpt.com/plugins', cta: '플러그인 화면 열기' },
-    steps: '플러그인 화면에서 + > Add custom MCP server를 누르고 주소를 붙여 넣고, 인증은 OAuth로 고르세요. 웹에서만 됩니다.' },
+    steps: '플러그인 화면에서 + > Add custom MCP server를 누르고 주소를 붙여 넣고, 인증은 OAuth로 고르세요. 위의 "내 MCP 주소"(유료)를 넣을 때는 인증을 No authentication으로 고르세요. 웹에서만 됩니다.' },
   { id: 'claude', name: 'Claude', icon: '/assets/icons/claude.svg', open: p => `https://claude.ai/new?q=${encodeURIComponent(p)}`,
     connect: { href: 'https://claude.ai/customize/connectors', cta: '커넥터 화면 열기' },
-    steps: '커넥터 화면에서 + Add > 커스텀 커넥터를 고르고 주소를 붙여 넣으세요. 무료 플랜은 커스텀 커넥터 1개까지예요.' },
+    steps: '커넥터 화면에서 + Add > 커스텀 커넥터를 고르고 주소를 붙여 넣으세요. "내 MCP 주소"(유료)를 넣으면 로그인 창 없이 바로 연결돼요. Claude 무료 플랜은 커스텀 커넥터 1개까지예요.' },
   { id: 'pickle', name: '피클', letter: '피', open: 'https://pickle.com/',
     steps: '프롬프트를 피클 채팅에 붙여 넣으세요. 피클은 MCP 연동을 준비 중이라고 밝혔고, 아직 바깥 MCP 주소를 직접 넣는 방법은 공개되지 않았어요.' },
   { id: 'vooy', name: 'vooy', letter: 'V', open: 'https://app.vooy.com/',
@@ -799,7 +844,51 @@ async function renderPlan() {
     body.append(manage('구글 플레이에서 다시 구독'));
   }
 }
+// 개인 MCP 주소(유료): 로그인 창 없이 주소만 붙여 넣는 주소. 주소 안의 열쇠가 비밀번호예요.
+const AGO = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+async function renderMcpKey() {
+  const box = $('#mcp-key');
+  if (!state.login) { box.hidden = true; return; }
+  let k; try { k = await api('/api/mcp-key'); } catch { box.hidden = true; return; }
+  box.hidden = false;
+  const st = el('p', { class: 'status', role: 'status' });
+  const act = fn => async () => { st.className = 'status'; st.textContent = ''; try { await fn(); } catch (e) { st.className = 'status bad'; st.textContent = e.message; } };
+  const head = el('p', { class: 'mk-t' }, '내 MCP 주소', el('span', { class: `tag${k.paid ? ' gold' : ''}` }, k.paid ? '유료' : '유료 전용'));
+  if (!k.paid && !k.url) {
+    box.replaceChildren(head, el('p', { class: 'muted small' }, '유료 플랜이면 로그인 창 없이 주소만 붙여 넣어 연결하는 내 전용 주소를 받을 수 있어요.'), el('button', { type: 'button', class: 'link-btn small', 'data-card': 'plan-card' }, '플랜 보기'));
+    return;
+  }
+  if (!k.url) {
+    const agree = el('input', { type: 'checkbox', id: 'mk-agree' });
+    const make = el('button', { type: 'button', class: 'btn primary', disabled: true, onclick: act(async () => { await api('/api/mcp-key', { consent: agree.checked }); await renderMcpKey(); }) }, '내 주소 만들기');
+    agree.addEventListener('change', () => { make.disabled = !agree.checked; });
+    box.replaceChildren(head,
+      el('p', { class: 'muted small' }, 'ChatGPT·Claude에서 인증을 "없음"으로 두고 이 주소만 붙여 넣으면 연결돼요. 주소 안에 내 전용 열쇠가 들어 있어서, 주소를 아는 사람은 내 일정을 보고 일정 후보를 올릴 수 있어요.'),
+      el('label', { class: 'check', for: 'mk-agree' }, agree, ' 주소를 비밀번호처럼 나만 보관할게요.'), make, st);
+    return;
+  }
+  const field = el('code', { class: 'mk-url' }, k.url);
+  const copyBtn = el('button', { type: 'button', class: 'btn sm primary', onclick: () => copy(k.url, st, '주소를 복사했어요. AI 앱에서 인증은 "없음"으로 고르세요.') }, '주소 복사');
+  const reset = el('button', { type: 'button', class: 'btn sm', onclick: act(async () => {
+    if (reset.dataset.confirm !== '1') { reset.dataset.confirm = '1'; reset.textContent = '한 번 더 누르면 예전 주소는 바로 막혀요'; return; }
+    await api('/api/mcp-key/reset', {}); await renderMcpKey(); $('#mcp-key .status').textContent = '새 주소를 만들었어요. AI 앱에 새 주소를 다시 넣어 주세요.';
+  }) }, '새로 만들기');
+  const off = el('button', { type: 'button', class: 'btn sm danger-ghost', onclick: act(async () => {
+    if (off.dataset.confirm !== '1') { off.dataset.confirm = '1'; off.textContent = '한 번 더 누르면 이 주소로 연결이 끊겨요'; return; }
+    await api('/api/mcp-key/delete', {}); await renderMcpKey();
+  }) }, '끄기');
+  box.replaceChildren(...[head,
+    !k.paid ? el('p', { class: 'small bad' }, '유료 플랜이 끝나 이 주소는 멈춰 있어요. 다시 구독하면 같은 주소로 이어져요.') : null,
+    el('div', { class: 'copyrow' }, field, copyBtn),
+    el('p', { class: 'muted small' }, k.lastUsedAt ? `마지막 연결 ${AGO.format(new Date(k.lastUsedAt))}` : '아직 연결한 적이 없어요.'),
+    el('p', { class: 'muted small' }, '비밀번호처럼 다뤄 주세요. 채팅·캡처로 남에게 보이면 새로 만들기를 눌러 바꾸세요. 일정은 바로 바뀌지 않고, AI가 올린 후보를 여기서 승인해야 들어가요.'),
+    el('details', { class: 'mk-more' }, el('summary', { class: 'small' }, '헤더로 넣는 앱(Claude Code·Cursor)'),
+      el('p', { class: 'muted small' }, `주소 ${k.endpoint} 에 헤더 Authorization: ${k.header.replace(/(tmk_.{4}).*/, '$1…')} 를 넣으면 같은 열쇠로 붙어요. 이 방법이 기록에 덜 남아 더 안전해요.`),
+      el('button', { type: 'button', class: 'btn sm', onclick: () => copy(`claude mcp add --transport http ttemachim ${k.endpoint} --header "Authorization: ${k.header}"`, st, 'Claude Code 명령을 복사했어요.') }, 'Claude Code 명령 복사')),
+    el('div', { class: 'row' }, reset, off), st].filter(Boolean));
+}
 function renderMcpNote() {
+  renderMcpKey();
   const free = plan && !plan.paid;
   $('#mcp-box').classList.toggle('locked', free);
   let note = $('#mcp-lock');
@@ -2171,6 +2260,21 @@ $('#ne-form').addEventListener('submit', async ev => {
 
 // ───── 마침이 빠른 버튼: 상황에 맞게 최대 세 개(규칙으로 고름) ─────
 function renderQuick() {
+  // 무료(기본 마침이): 규칙으로 알아듣는 말만 버튼으로
+  const basic = basicChat();
+  $('#view-chat').classList.toggle('basic', basic);
+  $('.chat-sub').textContent = basic ? '기본 마침이 · 일정 도우미' : '똑똑한 마침이 · 일정 비서';
+  $('#chat-start .cs-h').textContent = basic ? '어떤 일정을 볼까요?' : '어떤 미팅을 준비할까요?';
+  $('#chat-start .cs-sub').innerHTML = basic ? '일정 보기·넣기·옮기기·지우기를<br>말 한마디로 도와드려요.' : '빈 시간을 찾고, 만날 상대에 맞춰<br>미팅을 준비해 드려요.';
+  $('#chat-start .cs-note').textContent = basic ? '바꾸는 일은 확인 카드를 누르셔야 들어가요.' : '마침이가 고른 시간은 승인하셔야 캘린더에 들어가요.';
+  const intro = $('#log .bubble.intro'); if (intro) intro.textContent = introText();
+  if (basic) {
+    const list = [['오늘 일정', '오늘 일정'], ['이번 주 일정', '이번 주 일정'], ['다음 일정', '다음 일정'], ['일정 넣는 법', '마침이는 뭐 할 수 있어?']];
+    $('#quick').replaceChildren(...list.slice(0, 3).map(([label, text]) => el('button', { type: 'button', class: 'chip', 'data-say': text }, label)));
+    $('#cs-list').replaceChildren(...list.map(([label, text]) => el('li', {}, el('button', { type: 'button', class: 'cs-row', 'data-say': text },
+      svg('M4 7h16M4 7v12h16V7M4 7V5h16v2M8 3v4M16 3v4', 'cs-ic'), el('span', {}, label), svg('M7 17 17 7M9 7h8v8', 'cs-go')))));
+    return;
+  }
   const now = Date.now(), today = state.today.date, hour = Number(timeOf(new Date(now).toISOString()).slice(0, 2));
   const mine = state.events.filter(e => !e.allDay && e.busy !== false);
   const todays = mine.filter(e => dateOf(e.start) === today);

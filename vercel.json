@@ -26,6 +26,10 @@
       "destination": "/api/index"
     },
     {
+      "source": "/mcp/k/:key",
+      "destination": "/api/index"
+    },
+    {
       "source": "/admin/:path*",
       "destination": "/api/index"
     },

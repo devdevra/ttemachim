@@ -6,6 +6,9 @@ import { dirname, extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createSchedule } from '../src/assistant/proposals.js';
 import { chatTurn } from '../src/assistant/agent.js';
+import { ruleTurn } from '../src/assistant/rulebot.js';
+import { eventsBlock } from '../src/assistant/blocks.js';
+import { randomUUID } from 'node:crypto';
 import { createProvider } from '../src/ai/index.js';
 import { fourPillars } from '../src/engine/pillars.js';
 import { lunarToSolar, lunarMonths, solarToLunar } from '../src/engine/lunar.js';
@@ -24,6 +27,7 @@ import { yearlyFortune, fortuneYearFor } from '../src/content/fortune.js';
 import { monthFlow } from '../src/content/month.js';
 import { createWeather, WeatherError } from './weather.js';
 import { createMcpHandler } from './mcp.js';
+import { createMcpKeys, McpKeyError } from './mcpkeys.js';
 import { memoryStore } from './store.js';
 import { createAuth, allowAttempt, escapeHtml, page, PAGE_HEADERS } from './auth.js';
 import { createUsers } from './users.js';
@@ -226,6 +230,12 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
     try { return [200, await fn()]; }
     catch (e) { if (e instanceof KakaoCalError) return [e.status, { error: e.message }]; console.error('[kakaocal]', e?.name ?? '', e?.message ?? ''); return [500, { error: '톡캘린더 연결을 처리하지 못했어요.' }]; }
   };
+  // 개인 MCP 주소(유료)
+  const mcpKeys = createMcpKeys({ store, users, plans, secret });
+  const keyCall = async fn => {
+    try { return [200, await fn()]; }
+    catch (e) { if (e instanceof McpKeyError) return [e.status, { error: e.message }]; console.error('[mcpkey]', e?.name ?? '', e?.message ?? ''); return [500, { error: '개인 MCP 주소를 처리하지 못했어요.' }]; }
+  };
   const baseOf = res => publicUrl ?? `http://${res?.req?.headers?.host ?? 'localhost'}`;
   const exportCall = async fn => {
     try { return [200, await fn()]; }
@@ -292,7 +302,54 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
     try { return [200, await fn()]; }
     catch (e) { if (e instanceof calendars.CalendarError) return [e.status, { error: e.message }]; console.error('[calendar]', e?.name ?? '', e?.message ?? ''); return [500, { error: '캘린더를 처리하지 못했어요.' }]; }
   };
+  // ── 기본 마침이(무료, 규칙만) ──
+  // 앞에서 물어본 것(시각·제목)과 확인 카드의 내용은 서버가 10분 동안 들고 있어요. 버튼을 누르면 서버가 그대로 실행해요.
+  const RULE_TTL = 600;
+  const ruleKey = (uid, k) => `rule:${k}:${uid}`;
+  async function basicChat(ctx, text, note = '') {
+    if ((await store.incr(`rate:rule:${ctx.uid}:${Math.floor(Date.now() / 60000)}`, 120)) > 20) return [429, { error: '1분에 20번까지 보낼 수 있어요. 잠시 뒤에 다시 보내 주세요.' }];
+    const ask = await store.get(ruleKey(ctx.uid, 'ask'));
+    const r = ruleTurn({ text, schedule: ctx.schedule, today: today(), now: clock(), ask, eventsBlock });
+    if (r.ask) await store.set(ruleKey(ctx.uid, 'ask'), r.ask, RULE_TTL); else if (ask) await store.del(ruleKey(ctx.uid, 'ask'));
+    const blocks = [...r.blocks];
+    if (r.draft) {
+      const id = randomUUID();
+      await store.set(ruleKey(ctx.uid, 'draft'), { ...r.draft, id }, RULE_TTL);
+      blocks.unshift({ type: 'confirm', id, action: r.draft.action, items: r.draft.options });
+    }
+    await count(() => metrics.bump('chat_basic'));
+    return [200, { reply: note ? `${note}\n\n${r.reply}` : r.reply, proposals: [], blocks, chips: r.chips, mode: 'basic', ...(r.upsell ? { upsell: true } : {}), ...(r.call ? { call: r.call } : {}) }];
+  }
+  async function basicConfirm(ctx, body) {
+    const draft = await store.get(ruleKey(ctx.uid, 'draft'));
+    if (!draft || draft.id !== body.id) return [410, { error: '시간이 지난 카드예요. 다시 말해 주세요.' }];
+    if (body.cancel === true) { await store.del(ruleKey(ctx.uid, 'draft')); return [200, { reply: '그대로 두었어요.', done: 'cancel' }]; }
+    const i = Number.isInteger(body.option) ? body.option : 0;
+    const o = draft.options[i];
+    if (!o) return [400, { error: '고를 수 없는 일정이에요.' }];
+    try {
+      let out;
+      if (draft.action === 'create') {
+        const r = ctx.schedule.create({ title: o.title, start: o.start, durationMinutes: draft.durationMinutes });
+        out = { reply: `${o.title}, 넣었어요.`, event: r.event };
+      } else if (draft.action === 'move') {
+        const e = ctx.schedule.update(o.id, { start: o.to.start, durationMinutes: o.durationMinutes });
+        out = { reply: `${e.title}, 옮겼어요.`, event: e };
+      } else if (draft.action === 'update') {
+        const e = ctx.schedule.update(o.id, { title: o.newTitle });
+        out = { reply: `제목을 '${e.title}'로 바꿨어요.`, event: e };
+      } else if (draft.action === 'delete') {
+        const e = ctx.schedule.remove(o.id, 'one');
+        await store.set(`undo:${ctx.uid}:${e.id}`, e, 600);
+        out = { reply: `${e.title}, 지웠어요.`, event: e, undo: true };
+      } else return [400, { error: '알 수 없는 카드예요.' }];
+      await store.del(ruleKey(ctx.uid, 'draft'));
+      await ctx.persist();
+      return [200, { ...out, done: draft.action }];
+    } catch (err) { return [err.code === 'imported' ? 409 : 400, { error: err.message }]; }
+  }
   const routes = {
+    'POST /api/chat/confirm': (ctx, body) => basicConfirm(ctx, body),
     'GET /api/push': async ctx => pushCall(() => push.status(ctx.uid)),
     'POST /api/push/subscribe': (ctx, body) => pushCall(() => push.subscribe(ctx.uid, body.subscription, body.label)),
     'POST /api/push/unsubscribe': (ctx, body) => pushCall(() => push.unsubscribe(ctx.uid, body.endpoint ?? body.token)),
@@ -306,6 +363,10 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
     'POST /api/export': (ctx, body, res) => exportCall(() => exporter.create(ctx.uid, baseOf(res), body.consent)),
     'POST /api/export/reset': (ctx, body, res) => exportCall(() => exporter.reset(ctx.uid, baseOf(res))),
     'POST /api/export/delete': ctx => exportCall(() => exporter.remove(ctx.uid)),
+    'GET /api/mcp-key': (ctx, body, res) => keyCall(() => mcpKeys.status(ctx.uid, baseOf(res))),
+    'POST /api/mcp-key': (ctx, body, res) => keyCall(() => mcpKeys.create(ctx.uid, baseOf(res), body.consent)),
+    'POST /api/mcp-key/reset': (ctx, body, res) => keyCall(() => mcpKeys.reset(ctx.uid, baseOf(res))),
+    'POST /api/mcp-key/delete': ctx => keyCall(() => mcpKeys.remove(ctx.uid)),
     'GET /api/kakaocal': ctx => kakaoCall(async () => {
       const st = await kakaocal.status(ctx.uid);
       if (st.connected && (!st.lastSyncAt || Date.now() - Date.parse(st.lastSyncAt) > 3600e3)) { await kakaocal.sync(ctx.uid, allEvents(ctx), 4000); return kakaocal.status(ctx.uid); }
@@ -318,7 +379,7 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
     'POST /api/calendars': (ctx, body) => calCall(() => calendars.addUrl(ctx, { url: body.url, consent: body.consent })),
     'POST /api/calendars/file': (ctx, body) => calCall(() => calendars.addFile(ctx, { text: body.text, name: body.name, consent: body.consent })),
     'POST /api/calendars/sync-stale': ctx => calCall(() => calendars.syncStale(ctx)),
-    'GET /api/state': async ctx => [200, { ...stateOf(ctx, await users.get(ctx.uid)), setup: await setupOf(ctx) }],
+    'GET /api/state': async ctx => [200, { ...stateOf(ctx, await users.get(ctx.uid)), setup: await setupOf(ctx), chatMode: (await plans.isPaid(ctx.uid)) ? 'smart' : 'basic' }],
     // 일정 탭: 날짜 범위의 일정과 날마다의 일진. 좋은 날·주의 날 표시는 '오늘의 결'과 같은 규칙(내 일지와 합이면 good, 충이면 caution)입니다.
     'GET /api/calendar': async (ctx, body, res, url) => {
       const from = url.searchParams.get('from') ?? today();
@@ -362,6 +423,9 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
     'POST /api/chat': async (ctx, body) => {
       const text = typeof body.text === 'string' ? body.text.trim() : '';
       if (!text || text.length > 2000) return [400, { error: '보낼 말을 2,000자 안으로 적어 주세요.' }];
+      // 무료는 기본 마침이(규칙, 모델 0번). 유료는 똑똑한 마침이(모델), 하루 한도를 넘으면 기본 마침이로 이어서.
+      const paid = await plans.isPaid(ctx.uid);
+      if (!paid) return basicChat(ctx, text);
       // 한 사람이 동시에 두 번 보내면 기록이 엉키므로 사람별로 잠급니다(함수 인스턴스가 달라도 저장소로 막힘).
       const lock = `lock:chat:${ctx.uid}`;
       if ((await store.incr(lock, 90)) > 1) return [409, { error: '앞의 말에 답하는 중이에요. 잠시 뒤에 다시 보내 주세요.' }];
@@ -370,8 +434,8 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
         if (providerCfg.kind !== 'demo' && limit > 0) {
           const used = await store.incr(users.key(ctx.uid, `usage:ai:${today()}`), 2 * 86400);
           if (used > limit) {
-            const paid = await plans.isPaid(ctx.uid);
-            return [429, { error: `오늘은 마침이와 ${limit}번 대화해서 쉬는 중이에요. 내일 다시 만나요.${paid ? '' : ` 유료 플랜은 하루 ${limits.paid}번까지 대화할 수 있어요.`}`, code: 'daily_limit' }];
+            await store.del(lock);
+            return basicChat(ctx, text, `오늘 똑똑한 마침이와 ${limit}번 대화해서 지금은 기본 마침이가 이어서 도와드려요. 일정 보기·넣기·옮기기·지우기는 계속 돼요.`);
           }
         }
         const r = await chatTurn({ provider, schedule: ctx.schedule, history: ctx.history, userText: text, today: today(), birth: birthOf(ctx.profile), people: ctx.people, uid: ctx.uid });
@@ -388,7 +452,7 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
         const starts = r.messages.map((m, i) => (m.role === 'user' ? i : -1)).filter(i => i >= 0);
         ctx.history = r.messages.slice(starts.length > 6 ? starts[starts.length - 6] : 0);
         await ctx.persist();
-        return [200, { reply: r.reply, proposals: r.proposals, blocks: r.blocks, stop: r.stop }];
+        return [200, { reply: r.reply, proposals: r.proposals, blocks: r.blocks, stop: r.stop, mode: 'smart' }];
       } catch (err) {
         // 원인을 운영 로그에서 볼 수 있게 남깁니다. 사용자 말과 키는 남기지 않습니다.
         console.error('[chat] AI 호출 실패', JSON.stringify({ code: err.code ?? 'unknown', status: err.status ?? null, requestId: err.requestId ?? null, message: String(err.message ?? err).slice(0, 500) }));
@@ -555,6 +619,7 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
       await appAuth.revokeAll(ctx.uid);
       await push.forget(ctx.uid);
       await exporter.remove(ctx.uid);
+      await mcpKeys.remove(ctx.uid);
       await count(() => metrics.forget(ctx.uid));
       const u = await users.remove(ctx.uid);
       if (u?.provider === 'kakao') await social.unlink('kakao', u.sub);
@@ -566,6 +631,7 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
   // MCP 토큰의 주인 찾기: OAuth 토큰이면 그 토큰을 허락한 사람, 고정 토큰이면 운영자(로그인이 없으면 local).
   const mcp = createMcpHandler({
     open: openUser, today, appUrl: publicUrl ?? 'http://127.0.0.1:8787',
+    resolveKey: token => mcpKeys.resolve(token),
     // 도구를 부를 때마다 플랜과 분당 횟수를 확인합니다. 연결과 도구 목록은 무료도 열어 둡니다.
     gate: async uid => {
       if (!(await plans.isPaid(uid))) return `때마침 MCP 연동은 유료 플랜에서 쓸 수 있어요. 때마침 앱의 연동 탭에서 구독할 수 있어요: ${publicUrl ?? 'http://127.0.0.1:8787'}/#settings`;
@@ -763,6 +829,9 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
         return res.end(metricsPage(await metrics.table(days), days));
       }
       if (url.pathname === '/mcp') return mcp(req, res);
+      // 개인 MCP 주소(유료). 주소의 열쇠가 곧 비밀번호라 기록에 주소를 남기지 않습니다.
+      const keyPath = /^\/mcp\/k\/([^/]{1,64})$/.exec(url.pathname);
+      if (keyPath) { res.setHeader('x-robots-tag', 'noindex, nofollow'); res.setHeader('referrer-policy', 'no-referrer'); res.setHeader('cache-control', 'no-store'); return mcp(req, res, keyPath[1]); }
       // 구독 캘린더(구글·애플·아웃룩이 로그인 없이 가져감). 주소의 토큰이 곧 열쇠라 기록에 주소를 남기지 않습니다.
       // 미팅 안내 링크(로그인 없이 상대가 여는 한 장). 스크립트 없이 폼만 써요.
       const sp = /^\/s\/([A-Za-z0-9_-]{24})(?:\/(ics|gcal))?$/.exec(url.pathname);

@@ -16,7 +16,7 @@ export function toolRuns(messages) {
     .map(r => ({ name: calls.get(r.id).name, input: calls.get(r.id).input ?? {}, output: r.output }));
 }
 
-function eventsBlock(run, pending) {
+export function eventsBlock(run, pending = []) {
   const from = Date.parse(run.input.from), to = Date.parse(run.input.to);
   if (Number.isNaN(from) || Number.isNaN(to) || to <= from) return null;
   const pick = e => ({ id: e.id, title: e.title, start: e.start, end: e.end, ...(e.allDay ? { allDay: true } : {}), ...(e.counterpart ? { counterpart: e.counterpart } : {}), ...(e.busy === false ? { free: true } : {}) });
