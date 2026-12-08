@@ -1474,7 +1474,8 @@ const reveal = () => document.body.classList.remove('booting');
 // 타로
 // 나전 타로 그림: 작은 그림 /assets/tarot/<id>.webp(300px), 큰 그림 /assets/tarot/lg/<id>.webp(840px),
 // 3D는 공통 카드 모델 /assets/tarot/card.glb에 큰 그림을 끼워 씀. 오늘 탭은 뒷면 세 장 중 하나를 고르면 뽑기 화면에서 3D로 뽑혀요.
-const tarotSrc = (id, lg) => `/assets/tarot/${lg ? 'lg/' : ''}${encodeURIComponent(id)}.webp`;
+// 앱(안드로이드)에는 큰 그림(lg, 79장 약 27MB)을 넣지 않고 서버에서 받아요(뽑은 카드만, 한 번에 1~3장). vercel.json이 CORS를 열어 3D 텍스처로도 씀.
+const tarotSrc = (id, lg) => `${lg && NATIVE ? NATIVE.base : ''}/assets/tarot/${lg ? 'lg/' : ''}${encodeURIComponent(id)}.webp`;
 const tarotArt = (c, kicker) => el('button', { type: 'button', class: `tarot-art press${c.reversed ? ' rev' : ''}`, 'aria-label': `${c.ko} 카드 크게 보기`, onclick: () => openTarotView(c, { kicker }) },
   el('img', { src: tarotSrc(c.id), alt: '', width: '300', height: '514', loading: 'lazy', decoding: 'async' }));
 const tarotFace = c => el('div', { class: `tarot-card face${c.reversed ? ' rev' : ''}` },
