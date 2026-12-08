@@ -8,7 +8,9 @@
     "start": "node server/index.js",
     "gen:lunar": "node scripts/gen-lunar.mjs",
     "build:machimi": "node scripts/build-machimi.mjs",
-    "build:tarot3d": "node scripts/build-tarot3d.mjs"
+    "build:tarot3d": "node scripts/build-tarot3d.mjs",
+    "capacitor:copy:after": "node scripts/android-trim.mjs",
+    "capacitor:sync:after": "node scripts/android-trim.mjs"
   },
   "devDependencies": {
     "@capacitor/cli": "^9.1.0",
