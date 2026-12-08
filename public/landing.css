@@ -1,0 +1,150 @@
+/* 때마침 소개 랜딩 (초안) — 앱과 같은 색·글꼴 */
+:root {
+  --bg: #F7F8F4; --surface: #FFFFFF; --fill: #EEF2EC; --soft: #E1EFE4; --fg: #18332B; --muted: #556B61; --faint: #7E9187; --line: #DCE4DC;
+  --accent: #095D49; --on-accent: #FFFFFF; --mint: #BCE7AC; --sage: #E3EDCD; --gold: #A9781F; --gold-soft: #FBF1DB;
+  --display: 'Wanted Sans Variable', 'Pretendard Variable', sans-serif; --body: 'Pretendard Variable', system-ui, sans-serif;
+  --r: 20px; --wrap: 1080px;
+}
+* { box-sizing: border-box }
+html { scroll-behavior: smooth }
+body.lp { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--body); font-size: 16px; line-height: 1.65; -webkit-font-smoothing: antialiased; word-break: keep-all; overflow-wrap: anywhere }
+a { color: var(--accent) }
+img { display: block; max-width: 100% }
+h1, h2, h3 { font-family: var(--display); letter-spacing: -0.02em; margin: 0 }
+h1 { font-size: clamp(36px, 10vw, 60px); line-height: 1.15; font-weight: 700 }
+h2 { font-size: clamp(25px, 6.4vw, 36px); line-height: 1.3; font-weight: 700 }
+h3 { font-size: 18px; line-height: 1.4; font-weight: 650 }
+.eyebrow { margin: 0 0 10px; color: var(--accent); font-weight: 600; font-size: 14px }
+.lead { font-size: 17px; color: var(--muted); margin: 16px 0 0 }
+.lead-s { color: var(--muted); margin: 12px 0 0 }
+.note { color: var(--faint); font-size: 14px; margin: 14px 0 0 }
+.fine { color: var(--faint); font-size: 13px; margin: 12px 0 0 }
+
+.lp-top { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; justify-content: space-between; padding: 12px 20px; padding-top: max(12px, env(safe-area-inset-top)); background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(10px); border-bottom: 1px solid transparent }
+.lp-brand { display: flex; align-items: center; gap: 8px; text-decoration: none; color: var(--fg); font-family: var(--display); font-weight: 700; font-size: 18px }
+.lp-login { text-decoration: none; font-weight: 600; font-size: 15px; padding: 8px 4px }
+
+.btn { display: inline-flex; align-items: center; justify-content: center; min-height: 52px; padding: 0 22px; border-radius: 14px; font-weight: 650; font-size: 16px; text-decoration: none; transition: transform 140ms cubic-bezier(.23,1,.32,1), background 200ms }
+.btn:active { transform: scale(.97) }
+.btn.primary { background: var(--accent); color: var(--on-accent) }
+.btn.ghost { background: var(--fill); color: var(--fg) }
+.cta-row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 24px }
+.cta-row .btn { flex: 1 1 180px }
+.cta-row.center { justify-content: center }
+
+/* 영상 자리 */
+.vslot { position: relative; overflow: hidden; border-radius: var(--r); background: radial-gradient(circle at 50% 46%, rgba(9,93,73,.14), rgba(9,93,73,0) 62%), var(--fill) }
+.vslot.v916 { aspect-ratio: 9 / 16 }
+.vslot.v11 { aspect-ratio: 1 / 1 }
+.vslot > img, .vslot > video { width: 100%; height: 100%; object-fit: cover }
+.vslot.v11 > img { object-fit: contain; padding: 12% }
+.draft-tag { position: absolute; left: 10px; top: 10px; padding: 3px 8px; border-radius: 8px; background: rgba(24,51,43,.78); color: #fff; font-size: 11.5px; font-weight: 600 }
+
+main { overflow: hidden }
+.sec { max-width: var(--wrap); margin: 0 auto; padding: 72px 20px }
+
+/* 1 첫 화면 */
+.hero { max-width: var(--wrap); margin: 0 auto; padding: 8px 20px 40px }
+.hero-media .vslot { aspect-ratio: auto; height: 44vh; min-height: 280px; background: #F7F8F4 }
+.hero-copy h1 { font-size: clamp(34px, 9vw, 60px) }
+.hero-copy { margin-top: 16px }
+@media (max-width: 899px) { .hero .lead { font-size: 16px; margin-top: 10px } .hero .eyebrow { margin-bottom: 6px } .hero .cta-row { margin-top: 18px } }
+
+/* 2 */
+.worries h2 { margin-bottom: 24px }
+.worry-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px }
+.worry-list li { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 18px 18px 16px }
+.worry-list .q { display: block; font-family: var(--display); font-weight: 650; font-size: 18px }
+.worry-list .a { display: block; color: var(--muted); margin-top: 4px; font-size: 15px }
+
+/* 3 하루 */
+.day h2 { margin-bottom: 24px }
+.scenes { display: grid; grid-auto-flow: column; grid-auto-columns: 78%; gap: 14px; overflow-x: auto; scroll-snap-type: x mandatory; margin: 0 -20px; padding: 0 20px 8px; scrollbar-width: none }
+.scenes::-webkit-scrollbar { display: none }
+.scene { scroll-snap-align: start; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 12px 12px 18px }
+.scene .when { margin: 14px 4px 2px; color: var(--accent); font-weight: 600; font-size: 13.5px }
+.scene h3, .scene p:last-child { margin-left: 4px; margin-right: 4px }
+.scene p:last-child { color: var(--muted); font-size: 15px; margin-top: 6px; margin-bottom: 0 }
+
+/* 4~7 기능 */
+.feature, .ai { display: grid; gap: 28px }
+.feature-media .vslot { max-width: 420px }
+.mock.card { margin-top: 20px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 6px 18px }
+.mrow { display: grid; grid-template-columns: 56px 1fr; gap: 12px; padding: 14px 0; border-bottom: 1px solid var(--line) }
+.mrow:last-child { border-bottom: 0 }
+.mk { color: var(--muted); font-weight: 650; font-size: 14px; padding-top: 1px }
+.mv small { display: block; color: var(--faint); font-size: 13px; margin-top: 4px }
+.ties { list-style: none; display: flex; gap: 8px; padding: 0; margin: 18px 0 0 }
+.ties li { display: flex; align-items: center; gap: 6px; padding: 6px 10px 6px 8px; border-radius: 999px; background: var(--surface); border: 1px solid var(--line); font-size: 13.5px; font-weight: 600 }
+.t-wood{--c:#398477}.t-fire{--c:#D75D47}.t-earth{--c:#CC943E}.t-metal{--c:#D2D6DD}.t-water{--c:#315B9B}
+.ties li::before { content: ''; width: 14px; height: 14px; border-radius: 50%; background: var(--c); box-shadow: inset 0 0 0 1px rgba(0,0,0,.08) }
+.slots { padding: 16px 18px }
+.mtitle { margin: 0 0 10px; font-weight: 650 }
+.slot { display: flex; justify-content: space-between; gap: 10px; padding: 12px 14px; border-radius: 12px; background: var(--fill); margin-top: 8px; font-size: 15px }
+.slot span { color: var(--muted); font-size: 14px; text-align: right }
+.slot.best { background: var(--sage); box-shadow: inset 0 0 0 1.5px var(--accent) }
+
+.free-grid { display: grid; grid-template-columns: 1fr; gap: 14px; margin-top: 24px }
+.free-grid .vslot { max-width: 420px }
+.cards3 { display: flex; gap: 10px }
+.cards3 img { flex: 1; min-width: 0; border-radius: 10px; aspect-ratio: 2 / 3.4; object-fit: cover; box-shadow: 0 6px 18px rgba(24,51,43,.12) }
+.chips { list-style: none; padding: 0; margin: 20px 0 0; display: flex; flex-wrap: wrap; gap: 8px }
+.chips li { padding: 7px 12px; border-radius: 999px; background: var(--surface); border: 1px solid var(--line); font-size: 14px }
+
+.asks { list-style: none; padding: 0; margin: 20px 0 0; display: grid; gap: 8px }
+.asks li { background: var(--surface); border: 1px solid var(--line); border-radius: 14px 14px 14px 4px; padding: 11px 14px; font-size: 15px; width: fit-content; max-width: 100% }
+
+/* 8 요금 */
+.plans { display: grid; gap: 14px; margin-top: 24px }
+.plan { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 22px }
+.plan.pro { border: 2px solid var(--accent) }
+.plan .amt { font-family: var(--display); font-size: 26px; font-weight: 700; margin: 6px 0 12px }
+.plan .amt small { font-size: 15px; color: var(--muted); font-weight: 500 }
+.plan ul { margin: 0; padding-left: 18px; color: var(--fg) }
+.plan li { margin: 6px 0; font-size: 15px }
+
+/* 9 추천 */
+.steps { list-style: none; counter-reset: s; padding: 0; margin: 24px 0 0; display: grid; gap: 12px }
+.steps li { counter-increment: s; position: relative; padding: 16px 16px 16px 58px; background: var(--surface); border: 1px solid var(--line); border-radius: 16px }
+.steps li::before { content: counter(s); position: absolute; left: 16px; top: 15px; width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: #fff; display: grid; place-items: center; font-weight: 700; font-size: 14px }
+.steps b { display: block; font-size: 16.5px }
+.steps span { color: var(--muted); font-size: 15px }
+
+/* 10 */
+.trust-list { margin: 20px 0 0; padding-left: 18px }
+.trust-list li { margin: 8px 0 }
+.faq-h { margin-top: 44px }
+.faq { margin-top: 12px; border-top: 1px solid var(--line) }
+.faq details { border-bottom: 1px solid var(--line) }
+.faq summary { cursor: pointer; list-style: none; padding: 16px 28px 16px 0; font-weight: 600; position: relative }
+.faq summary::-webkit-details-marker { display: none }
+.faq summary::after { content: '+'; position: absolute; right: 2px; top: 13px; font-size: 22px; color: var(--muted); font-weight: 400 }
+.faq details[open] summary::after { content: '−' }
+.faq details p { margin: 0 0 16px; color: var(--muted) }
+
+/* 11 */
+.outro { text-align: center; padding-bottom: 120px }
+.outro .vslot { width: 200px; margin: 0 auto 28px }
+.outro .vslot > img { object-fit: contain; padding: 18% 8% }
+
+.lp-foot { border-top: 1px solid var(--line); padding: 28px 20px calc(96px + env(safe-area-inset-bottom)); text-align: center; color: var(--faint); font-size: 13px }
+.lp-foot p { margin: 4px 0 }
+
+.sticky-cta { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); background: linear-gradient(to top, var(--bg) 70%, transparent); transform: translateY(110%); transition: transform 300ms cubic-bezier(.23,1,.32,1) }
+.sticky-cta .btn { width: 100% }
+.sticky-cta.on { transform: none }
+
+@media (min-width: 900px) {
+  .hero { display: grid; grid-template-columns: 1.1fr 0.9fr; gap: 56px; align-items: center; padding-top: 32px; padding-bottom: 72px }
+  .hero-copy { order: -1; margin: 0 }
+  .hero-media .vslot { height: auto; max-height: none; aspect-ratio: 9 / 16; max-width: 400px; margin-left: auto }
+  .worry-list { grid-template-columns: repeat(3, 1fr) }
+  .scenes { grid-auto-flow: row; grid-template-columns: repeat(4, 1fr); overflow: visible; margin: 0; padding: 0 }
+  .feature, .ai { grid-template-columns: 1fr 1fr; align-items: center; gap: 56px }
+  .feature.flip .feature-media { order: 2 }
+  .free-grid { grid-template-columns: 1fr 1fr; align-items: center }
+  .plans { grid-template-columns: 1fr 1fr }
+  .steps { grid-template-columns: repeat(3, 1fr) }
+  .sticky-cta { display: none }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto } .btn, .sticky-cta { transition: none } }
