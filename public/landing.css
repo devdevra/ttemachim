@@ -3,7 +3,7 @@
   --bg: #F7F8F4; --surface: #FFFFFF; --fill: #EEF2EC; --soft: #E1EFE4; --fg: #18332B; --muted: #556B61; --faint: #7E9187; --line: #DCE4DC;
   --accent: #095D49; --on-accent: #FFFFFF; --mint: #BCE7AC; --sage: #E3EDCD; --gold: #A9781F; --gold-soft: #FBF1DB;
   --display: 'Wanted Sans Variable', 'Pretendard Variable', sans-serif; --body: 'Pretendard Variable', system-ui, sans-serif;
-  --r: 20px; --wrap: 1080px;
+  --r: 20px; --ink: #0F2B25; --cream: #F3F1E8; --wrap: 1080px;
 }
 * { box-sizing: border-box }
 html { scroll-behavior: smooth }
@@ -43,19 +43,54 @@ h3 { font-size: 18px; line-height: 1.4; font-weight: 650 }
 main { overflow: hidden }
 .sec { max-width: var(--wrap); margin: 0 auto; padding: 72px 20px }
 
-/* 1 첫 화면 */
-.hero { max-width: var(--wrap); margin: 0 auto; padding: 8px 20px 40px }
-.hero-media .vslot { aspect-ratio: auto; height: 44vh; min-height: 280px; background: #F7F8F4 }
-.hero-copy h1 { font-size: clamp(34px, 9vw, 60px) }
-.hero-copy { margin-top: 16px }
-@media (max-width: 899px) { .hero .lead { font-size: 16px; margin-top: 10px } .hero .eyebrow { margin-bottom: 6px } .hero .cta-row { margin-top: 18px } }
+/* 1 첫 화면: 어두운 띠 + 보고서 카드 */
+.hero-band { background: var(--ink); color: var(--cream) }
+.hero { max-width: var(--wrap); margin: 0 auto; padding: 28px 20px 48px; display: grid; gap: 32px }
+.hero .eyebrow { color: var(--mint) }
+.hero .lead { color: rgba(243,241,232,.78) }
+.hero .fine { color: rgba(243,241,232,.55) }
+.hero .btn.primary { background: var(--cream); color: var(--ink) }
+.hero .btn.ghost { background: rgba(255,255,255,.08); color: var(--cream); box-shadow: inset 0 0 0 1px rgba(255,255,255,.18) }
+.lp-top { background: var(--ink) !important; }
+.lp-brand { color: var(--cream) !important } .lp-login { color: var(--mint) !important }
+
+.brief { background: var(--surface); color: var(--fg); border-radius: 18px; padding: 18px 18px 16px; box-shadow: 0 20px 50px rgba(0,0,0,.28); font-variant-numeric: tabular-nums }
+.brief-head { display: flex; gap: 10px; align-items: center; padding-bottom: 12px; border-bottom: 1px solid var(--line) }
+.brief-head img { width: 40px; height: 40px; border-radius: 50%; background: var(--fill) }
+.brief-head b { display: block; font-size: 16px }
+.brief-head span { display: block; font-size: 12.5px; color: var(--faint) }
+.brief-sum { margin: 12px 0 6px; font-weight: 600 }
+.agenda { list-style: none; padding: 0; margin: 0 }
+.agenda li { display: grid; grid-template-columns: 52px 1fr; gap: 10px; padding: 11px 0; border-top: 1px solid var(--line) }
+.agenda li:first-child { border-top: 0 }
+.agenda time { font-weight: 650; color: var(--muted); font-size: 14.5px; padding-top: 1px }
+.agenda b { display: block; font-size: 15px }
+.agenda span { display: block; font-size: 13px; color: var(--faint) }
+.agenda li.key { background: var(--sage); margin: 4px -10px; padding: 12px 10px; border-radius: 12px; border-top: 0 }
+.agenda li.key time { color: var(--accent) }
+.agenda li.key + li { border-top: 0 }
+.agenda dl { display: grid; grid-template-columns: 48px 1fr; gap: 4px 8px; margin: 10px 0 0; font-size: 13.5px }
+.agenda dt { color: var(--muted); font-weight: 600 }
+.agenda dd { margin: 0 }
+.brief-why { margin: 10px 0 0; padding-top: 12px; border-top: 1px dashed var(--line); font-size: 13.5px; color: var(--muted) }
+.brief-why b { color: var(--accent); margin-right: 6px }
+
+/* 2 비서가 맡는 일 */
+.duties { display: grid; gap: 28px }
+.duties-media .vslot { max-width: 300px; margin: 0 auto }
+.duties-copy h2 { margin-bottom: 20px }
+.duty-table { width: 100%; border-collapse: collapse; font-size: 14.5px; background: var(--surface); border-radius: 16px; overflow: hidden; box-shadow: inset 0 0 0 1px var(--line) }
+.duty-table th, .duty-table td { text-align: left; padding: 12px 12px; border-top: 1px solid var(--line); vertical-align: top }
+.duty-table thead th { border-top: 0; font-size: 12.5px; color: var(--faint); font-weight: 600; background: var(--fill) }
+.duty-table tbody th { font-weight: 650; white-space: nowrap }
+.duty-table td:nth-child(2) { color: var(--accent); font-weight: 600; white-space: nowrap }
+
+.rules { list-style: none; counter-reset: r; padding: 0; margin: 20px 0 0; display: grid; gap: 10px }
+.rules li { counter-increment: r; position: relative; padding: 14px 16px 14px 52px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; color: var(--muted); font-size: 15px }
+.rules li::before { content: counter(r, decimal-leading-zero); position: absolute; left: 16px; top: 14px; font-family: var(--display); font-weight: 700; color: var(--accent) }
+.rules b { display: block; color: var(--fg); font-size: 16px }
 
 /* 2 */
-.worries h2 { margin-bottom: 24px }
-.worry-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px }
-.worry-list li { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 18px 18px 16px }
-.worry-list .q { display: block; font-family: var(--display); font-weight: 650; font-size: 18px }
-.worry-list .a { display: block; color: var(--muted); margin-top: 4px; font-size: 15px }
 
 /* 3 하루 */
 .day h2 { margin-bottom: 24px }
@@ -135,10 +170,8 @@ main { overflow: hidden }
 .sticky-cta.on { transform: none }
 
 @media (min-width: 900px) {
-  .hero { display: grid; grid-template-columns: 1.1fr 0.9fr; gap: 56px; align-items: center; padding-top: 32px; padding-bottom: 72px }
-  .hero-copy { order: -1; margin: 0 }
-  .hero-media .vslot { height: auto; max-height: none; aspect-ratio: 9 / 16; max-width: 400px; margin-left: auto }
-  .worry-list { grid-template-columns: repeat(3, 1fr) }
+  .hero { grid-template-columns: 1fr 440px; gap: 64px; align-items: center; padding-top: 56px; padding-bottom: 88px }
+  .duties { grid-template-columns: 320px 1fr; gap: 64px; align-items: center }
   .scenes { grid-auto-flow: row; grid-template-columns: repeat(4, 1fr); overflow: visible; margin: 0; padding: 0 }
   .feature, .ai { grid-template-columns: 1fr 1fr; align-items: center; gap: 56px }
   .feature.flip .feature-media { order: 2 }
