@@ -10,10 +10,6 @@
       "destination": "/about.html"
     },
     {
-      "source": "/landing",
-      "destination": "/landing.html"
-    },
-    {
       "source": "/cal/:path*",
       "destination": "/api/index"
     },
