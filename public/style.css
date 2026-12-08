@@ -1481,7 +1481,6 @@ body.typing #view-chat.start .cs-sub, body.typing #view-chat.start .cs-note { di
 /* 7일 무료 체험 안내 */
 .trial-note { margin: 0 0 10px; padding: 10px 12px; border-radius: 12px; background: var(--sage-50, #eef4ea); font-size: 14px }
 .trial-note b { color: var(--accent, #0b5e4a) }
-.agent-box { margin: 10px 0 0; padding: 10px 12px; border-radius: 12px; background: var(--surface-2, #F1F4F1) } .agent-box .row { margin-top: 6px }
 /* 프리런칭 링크·운영자 화면 */
 .auth-card .pre-list { margin: 0; padding-left: 20px; display: grid; gap: 4px; text-align: left }
 .auth-card .pre-link { word-break: break-all; user-select: all }

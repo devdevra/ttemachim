@@ -733,31 +733,6 @@ ${PROMPT_DONT}
 
 [아침 확인 — 예약 기능이 있을 때만]
 예약 작업을 만들 수 있으면 평일 아침 8시에 get_daily_briefing을 받아 세 줄로 알려 줘. 없으면 이 단계는 건너뛰어.`;
-// MCP가 없는 AI 비서(피클·vooy·Instinct): 전용 주소(/a/<열쇠>)를 웹으로 열어 읽고, 그 화면의 칸으로 일정 후보를 올려요.
-const chatAgentPrompt = (agentUrl, app) => `${PROMPT_HEAD}
-
-[연결 정보]
-- 때마침 전용 주소: ${agentUrl}
-- 로그인 없이 열려. 주소 안에 내 전용 열쇠가 들어 있어. 이 주소는 비밀번호야. 답변·요약·공유에 다시 쓰지 마.
-- 화면 대신 글로 읽고 싶으면 주소 뒤에 ?format=text 를 붙여.
-
-[이 주소에서 할 수 있는 일]
-- 읽기: 오늘 일진과 일정, 이번 주 일정, 등록된 사람과 궁합 맞춘 시간, 승인 대기 후보
-- 일정 후보 올리기: 화면 아래 "일정 후보 올리기" 칸(추가·옮기기·취소). 하루 20개까지.
-
-[쓰는 법]
-1. 내 일정이나 시간을 물으면 먼저 이 주소를 다시 열어 최신 내용을 읽어.
-2. 일진·궁합 근거는 화면에 적힌 것만 써. 지어내지 마.
-3. 일정을 잡거나 바꾸라고 하면 후보 올리기 칸을 채워 보내고 "때마침 앱에서 승인하면 들어가요"라고 말해. 승인 전에는 잡혔다고 말하지 마.
-4. 식당 예약이나 전화처럼 ${app}가 잘하는 일은 때마침에서 읽은 시간·장소를 써서 네가 해.
-
-${PROMPT_DONT}
-
-[첫 연결 보고 — 한 번만]
-이 주소를 열고 ① 연결 성공 여부(못 열면 그 이유) ② 오늘 일진 한 줄 ③ 이번 주 일정 개수와 가장 가까운 일정 ④ 나에게 맡기면 좋을 일 하나를 알려 줘.
-
-[아침 확인 — 예약 기능이 있을 때만]
-매일 아침 8시에 이 주소를 다시 열어 오늘 일정과 일진을 세 줄로 알려 줘. 예약 기능이 없으면 건너뛰어.`;
 // Claude 커스텀 커넥터 설치 링크: 추가 창이 이름·주소가 채워진 채 열리고, 사용자가 확인해야 추가됩니다.
 //  claude.com/docs/connectors/building/directory-vs-custom (2026-12-08 확인)
 const claudeAddLink = url => `https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=${encodeURIComponent('때마침')}&connectorUrl=${encodeURIComponent(url)}`;
@@ -775,11 +750,11 @@ const INTEGRATIONS = (url, personal) => [
       ? '누르면 Claude 커넥터 추가 창이 내 주소가 채워진 채로 열려요. 내용을 보고 추가를 누르면 로그인 없이 연결돼요. Claude 무료 플랜은 커스텀 커넥터 1개까지예요.'
       : '누르면 Claude 커넥터 추가 창이 주소가 채워진 채로 열려요. 추가를 누르고 때마침 계정으로 한 번 허용하세요. Claude 무료 플랜은 커스텀 커넥터 1개까지예요.' },
   { id: 'pickle', name: '피클', letter: '피', open: 'https://pickle.com/ko', app: true, chat: true, cta: '피클에 연결하기',
-    steps: '누르면 연결 글이 복사되고 피클이 열려요. 피클 채팅에 붙여 넣으면 피클이 아래 전용 주소를 열어 내 일정과 일진을 읽고, "미팅 잡아 줘"라고 하면 일정 후보를 올려요. 일정은 때마침에서 승인해야 들어가요.' },
+    steps: '누르면 내 MCP 주소가 든 연결 글이 복사되고 피클이 열려요. 피클 채팅에 붙여 넣어 보내세요. 일정은 때마침에서 승인해야 들어가요.' },
   { id: 'vooy', name: 'vooy', letter: 'V', open: 'https://app.vooy.com/', app: true, chat: true, cta: 'vooy에 연결하기',
-    steps: '누르면 연결 글이 복사되고 vooy가 열려요. vooy 채팅에 붙여 넣으세요. 피클과 같은 전용 주소를 써요.' },
+    steps: '누르면 내 MCP 주소가 든 연결 글이 복사되고 vooy가 열려요. vooy 채팅에 붙여 넣으세요.' },
   { id: 'instinct', name: 'Instinct', letter: 'I', open: 'https://instinct.com/', app: true, chat: true, cta: 'Instinct에 연결하기',
-    steps: '누르면 연결 글이 복사되고 Instinct가 열려요. Instinct에 보내세요. 피클과 같은 전용 주소를 써요.' },
+    steps: '누르면 내 MCP 주소가 든 연결 글이 복사되고 Instinct가 열려요. Instinct에 보내세요.' },
   { id: 'cursor', name: 'Cursor', icon: '/assets/icons/cursor.svg',
     connect: { href: `cursor://anysphere.cursor-deeplink/mcp/install?name=ttemachim&config=${encodeURIComponent(b64(JSON.stringify({ url })))}`, cta: 'Cursor에 설치', noCopy: true },
     steps: 'Cursor가 설치된 컴퓨터에서 누르면 설치 화면이 열려요.' },
@@ -813,39 +788,6 @@ function renderMcp() {
 }
 // 개인 MCP 주소가 있고 유료면 그 주소로, 아니면 OAuth 주소로 연동 카드를 그립니다. 주소를 만들거나 바꾸면 다시 그려요.
 let mcpKey = null;
-let agentKey = null;
-// 피클·vooy·Instinct 전용 주소(유료): 웹으로 열어 읽고 일정 후보만 올리는 주소. MCP 주소와 열쇠가 따로예요.
-async function loadAgentKey() {
-  if (!state.login) return;
-  try { agentKey = await api('/api/agent-key'); } catch { agentKey = null; }
-  renderIntegrations();
-}
-function agentBox(st) {
-  const k = agentKey;
-  if (!k) return null;
-  const act = fn => async () => { st.className = 'status'; st.textContent = ''; try { await fn(); } catch (e) { st.className = 'status bad'; st.textContent = e.message; } };
-  if (!k.paid && !k.url) return el('div', { class: 'agent-box' }, el('p', { class: 'small' }, el('span', { class: 'tag' }, '유료 전용'), ' 유료 플랜이면 이 앱이 내 일정을 읽고 일정 후보를 올릴 수 있는 전용 주소를 받아요.'), el('button', { type: 'button', class: 'link-btn small', 'data-card': 'plan-card' }, '플랜 보기'));
-  if (!k.url) {
-    const agree = el('input', { type: 'checkbox' });
-    const make = el('button', { type: 'button', class: 'btn', disabled: true, onclick: act(async () => { agentKey = await api('/api/agent-key', { consent: agree.checked }); renderIntegrations(); }) }, '전용 주소 만들기');
-    agree.addEventListener('change', () => { make.disabled = !agree.checked; });
-    return el('div', { class: 'agent-box' }, el('p', { class: 'small' }, '먼저 전용 주소를 만들어요. 이 주소를 아는 AI는 내 일정과 일진을 읽고 일정 후보를 올릴 수 있어요(바로 바꾸지는 못해요).'),
-      el('label', { class: 'check' }, agree, ' 주소를 비밀번호처럼 다룰게요.'), make);
-  }
-  const reset = el('button', { type: 'button', class: 'btn sm', onclick: act(async () => {
-    if (reset.dataset.confirm !== '1') { reset.dataset.confirm = '1'; reset.textContent = '한 번 더 누르면 예전 주소는 바로 막혀요'; return; }
-    agentKey = await api('/api/agent-key/reset', {}); renderIntegrations();
-  }) }, '새로 만들기');
-  const off = el('button', { type: 'button', class: 'btn sm danger-ghost', onclick: act(async () => {
-    if (off.dataset.confirm !== '1') { off.dataset.confirm = '1'; off.textContent = '한 번 더 누르면 연결이 끊겨요'; return; }
-    agentKey = await api('/api/agent-key/delete', {}); renderIntegrations();
-  }) }, '끊기');
-  return el('div', { class: 'agent-box' },
-    !k.paid ? el('p', { class: 'small bad' }, '유료 플랜이 끝나 이 주소는 멈춰 있어요. 다시 구독하면 같은 주소로 이어져요.') : null,
-    el('p', { class: 'small' }, k.lastUsedAt ? `연결됨 · 마지막으로 읽은 때 ${AGO.format(new Date(k.lastUsedAt))}` : '아직 읽은 적이 없어요. 연결 글을 보내면 여기 시각이 떠요.'),
-    el('p', { class: 'small warn-line' }, '연결 글에 전용 주소가 들어 있어요. 주소는 비밀번호와 같고 그 앱 대화 기록에 남아요. 걱정되면 새로 만들기를 누르세요.'),
-    el('div', { class: 'row' }, reset, off));
-}
 function renderIntegrations() {
   const personal = mcpKey?.paid && mcpKey.url ? mcpKey : null;
   const url = personal ? personal.url : state.mcp.url;
@@ -859,13 +801,10 @@ function renderIntegrations() {
     const actions = el('div', { class: 'row' });
     let extra = null;
     if (it.chat) {
-      // MCP가 없는 AI 비서: 전용 주소(유료)가 있어야 연결 버튼이 생겨요. 주소 만들기는 따로 눌러야 클립보드 복사가 막히지 않아요.
-      extra = agentBox(st);
-      const ak = agentKey?.paid && agentKey.url ? agentKey : null;
-      if (ak) {
-        const prompt = chatAgentPrompt(ak.url, it.name);
-        actions.append(el('a', { class: 'btn primary linkbtn', href: it.open, ...linkAttrs(it.open, it.app), onclick: () => { copy(prompt, st, `연결 글을 복사했어요. ${it.name} 채팅에 붙여 넣어 보내세요.`); } }, it.cta));
-      }
+      // 피클·vooy·Instinct: 내 MCP 주소(유료 개인 주소가 있으면 그것)가 든 연결 글을 복사하고 그 앱을 열어요.
+      const prompt = agentPrompt(url, it.name, !!personal);
+      actions.append(el('a', { class: 'btn primary linkbtn', href: it.open, ...linkAttrs(it.open, it.app), onclick: () => { copy(prompt, st, `연결 글을 복사했어요. ${it.name} 채팅에 붙여 넣어 보내세요.`); } }, it.cta));
+      if (personal) extra = el('p', { class: 'small warn-line' }, '연결 글에 내 MCP 주소가 들어 있어요. 주소는 비밀번호와 같고 그 앱 대화 기록에 남아요. 걱정되면 위에서 새로 만들기를 누르세요.');
     } else if (it.open) {
       const prompt = agentPrompt(url, it.name, !!personal);
       const href = it.open;
@@ -1040,7 +979,7 @@ async function renderMcpKey() {
   const box = $('#mcp-key');
   if (!state.login) { box.hidden = true; return; }
   let k; try { k = await api('/api/mcp-key'); } catch { box.hidden = true; return; }
-  mcpKey = k; renderIntegrations(); loadAgentKey();
+  mcpKey = k; renderIntegrations();
   box.hidden = false;
   const st = el('p', { class: 'status', role: 'status' });
   const act = fn => async () => { st.className = 'status'; st.textContent = ''; try { await fn(); } catch (e) { st.className = 'status bad'; st.textContent = e.message; } };

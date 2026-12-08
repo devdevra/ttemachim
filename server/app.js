@@ -28,8 +28,6 @@ import { monthFlow } from '../src/content/month.js';
 import { createWeather, WeatherError } from './weather.js';
 import { createMcpHandler } from './mcp.js';
 import { createMcpKeys, McpKeyError } from './mcpkeys.js';
-import { agentPage, agentText, AGENT_PROPOSALS_PER_DAY } from './agentpage.js';
-import { runTool } from '../src/assistant/agent.js';
 import { memoryStore } from './store.js';
 import { createAuth, allowAttempt, escapeHtml, page, PAGE_HEADERS } from './auth.js';
 import { createUsers } from './users.js';
@@ -243,8 +241,6 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
     try { return [200, await fn()]; }
     catch (e) { if (e instanceof McpKeyError) return [e.status, { error: e.message }]; console.error('[mcpkey]', e?.name ?? '', e?.message ?? ''); return [500, { error: '개인 MCP 주소를 처리하지 못했어요.' }]; }
   };
-  // 피클 전용 주소(유료): MCP를 못 붙이는 AI 비서가 웹으로 열어 읽고 일정 후보를 올리는 주소(/a/<열쇠>). MCP 주소와 열쇠가 따로예요.
-  const agentKeys = createMcpKeys({ store, users, plans, secret, now: clock, kind: 'agentkey', path: '/a/' });
   // 추천인·1달 무료이용권
   const referrals = createReferrals({ store, users, plans, billing, now: clock });
   const refCall = async fn => {
@@ -404,10 +400,6 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
     'POST /api/mcp-key': (ctx, body, res) => keyCall(() => mcpKeys.create(ctx.uid, baseOf(res), body.consent)),
     'POST /api/mcp-key/reset': (ctx, body, res) => keyCall(() => mcpKeys.reset(ctx.uid, baseOf(res))),
     'POST /api/mcp-key/delete': ctx => keyCall(() => mcpKeys.remove(ctx.uid)),
-    'GET /api/agent-key': (ctx, body, res) => keyCall(() => agentKeys.status(ctx.uid, baseOf(res))),
-    'POST /api/agent-key': (ctx, body, res) => keyCall(() => agentKeys.create(ctx.uid, baseOf(res), body.consent)),
-    'POST /api/agent-key/reset': (ctx, body, res) => keyCall(() => agentKeys.reset(ctx.uid, baseOf(res))),
-    'POST /api/agent-key/delete': ctx => keyCall(() => agentKeys.remove(ctx.uid)),
     'GET /api/referral': (ctx, body, res) => refCall(() => referrals.view(ctx.uid, baseOf(res))),
     'POST /api/referral/set': (ctx, body) => refCall(() => referrals.setReferrer(ctx.uid, body.code, 'code').then(() => ({ ok: true }))),
     'POST /api/vouchers/use': (ctx, body) => refCall(() => referrals.use(ctx.uid, String(body.id ?? ''))),
@@ -679,7 +671,6 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
       await push.forget(ctx.uid);
       await exporter.remove(ctx.uid);
       await mcpKeys.remove(ctx.uid);
-      await agentKeys.remove(ctx.uid);
       await referrals.forget(ctx.uid);
       await count(() => metrics.forget(ctx.uid));
       const u = await users.remove(ctx.uid);
@@ -819,80 +810,6 @@ ${cfg.open
   }
 
   /** 미팅 안내 링크 공개 페이지 GET/POST, 그리고 캘린더 파일(/s/<토큰>/ics) */
-  /** 피클 전용 주소: 읽기(오늘·이번 주·사람·승인 대기)와 일정 후보 올리기만. 일정은 앱에서 승인해야 바뀌어요. */
-  async function agentRoute(req, res, token, url) {
-    const headers = { ...PAGE_HEADERS, 'x-robots-tag': 'noindex, nofollow' };
-    const plain = (code, text) => { res.writeHead(code, headers); res.end(page('때마침', `<h1>${escapeHtml(text)}</h1>`)); };
-    if (req.method !== 'GET' && req.method !== 'POST' && req.method !== 'HEAD') return plain(405, '열 수 없는 요청이에요');
-    if (!(await allowAttempt(store, clientIp(req), 'agentkey', 120, 600))) return plain(429, '잠시 뒤에 다시 열어 주세요');
-    const r = await agentKeys.resolve(token);
-    if (!r.uid) return plain(404, '없는 주소예요');
-    if (r.limited) return plain(429, '1분에 60번까지 열 수 있어요. 잠시 뒤에 다시 열어 주세요');
-    if (r.blocked) return plain(403, '유료 플랜이 끝나 이 주소를 멈췄어요. 사용자가 다시 구독하면 이어져요');
-    const ctx = await openUser(r.uid);
-    const t = today();
-    const extra = { birth: birthOf(ctx.profile), people: ctx.people, today: t, uid: r.uid };
-    const call = (name, input) => runTool(ctx.schedule, { name, input }, extra);
-    const appUrl = publicUrl ?? 'http://127.0.0.1:8787';
-    const render = async (code, notice, bad = false) => {
-      const from = `${t}T00:00:00+09:00`;
-      const to = new Date(Date.parse(from) + 7 * 864e5).toISOString();
-      const safe = fn => { try { return fn(); } catch (e) { return null; } };
-      const data = {
-        name: (await users.get(r.uid))?.name ?? null, action: `/a/${token}`, appUrl, notice, bad,
-        pillars: safe(() => call('get_day_pillars', { date: t })),
-        briefing: safe(() => call('get_daily_briefing', { date: t })),
-        week: call('list_events', { from, to }).events,
-        people: ctx.people.slice(0, 10).map(p => {
-          try { const f = call('find_times_with', { personId: p.id }); return { id: p.id, name: p.name, compat: f.compat, options: f.options }; }
-          catch (e) { return { id: p.id, name: p.name, note: e.message }; }
-        }),
-        pending: ctx.schedule.pending()
-      };
-      if (url.searchParams.get('format') === 'text') { res.writeHead(code, { ...headers, 'content-type': 'text/plain; charset=utf-8' }); return res.end(agentText(data)); }
-      res.writeHead(code, headers); res.end(req.method === 'HEAD' ? undefined : agentPage(data));
-    };
-    if (req.method !== 'POST') return render(200);
-    let raw = '';
-    for await (const chunk of req) { raw += chunk; if (raw.length > 4096) return render(413, '내용이 너무 길어요.', true); }
-    const f = new URLSearchParams(raw);
-    const act = f.get('do'), date = String(f.get('date') ?? ''), time = String(f.get('time') ?? '');
-    const reason = (String(f.get('reason') ?? '').trim() || 'AI 비서가 올린 후보').replace(/[\u0000-\u001f]+/g, ' ').slice(0, 200);
-    const startOf = () => {
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) throw new RangeError('날짜와 시각을 넣어 주세요.');
-      if (date < t) throw new RangeError('지난 날짜에는 올릴 수 없어요.');
-      return `${date}T${time}:00+09:00`;
-    };
-    try {
-      if ((await store.incr(`agentkey:prop:${r.uid}:${t}`, 2 * 86400)) > AGENT_PROPOSALS_PER_DAY) return render(429, `오늘은 후보를 ${AGENT_PROPOSALS_PER_DAY}개까지 올릴 수 있어요.`, true);
-      let done;
-      if (act === 'add') {
-        const title = String(f.get('title') ?? '').trim().slice(0, 100);
-        if (!title) throw new RangeError('제목을 넣어 주세요.');
-        const minutes = Number(f.get('minutes')) || 60;
-        if (!Number.isInteger(minutes) || minutes < 5 || minutes > 600) throw new RangeError('길이는 5~600분으로 넣어 주세요.');
-        const personId = f.get('person') || undefined;
-        call('propose_event', { title, ...(personId ? { personId } : {}), durationMinutes: minutes, options: [{ start: startOf(), reason }] });
-        done = `"${title}" 후보를 올렸어요.`;
-      } else if (act === 'move') {
-        const eventId = String(f.get('event') ?? '');
-        if (!eventId) throw new RangeError('옮길 일정을 골라 주세요.');
-        call('propose_move_event', { eventId, options: [{ start: startOf(), reason }] });
-        done = '옮기기 후보를 올렸어요.';
-      } else if (act === 'cancel') {
-        const eventId = String(f.get('event') ?? '');
-        if (!eventId) throw new RangeError('취소할 일정을 골라 주세요.');
-        call('propose_cancel_event', { eventId, reason });
-        done = '취소 후보를 올렸어요.';
-      } else throw new RangeError('할 일을 골라 주세요.');
-      await ctx.persist();
-      return render(200, `${done} 사용자가 때마침 앱에서 승인해야 들어가요. 아직 잡힌 게 아니에요.`);
-    } catch (e) {
-      if (e instanceof RangeError || e instanceof TypeError || e?.status) return render(400, e.message, true);
-      throw e;
-    }
-  }
-
   async function sharePublic(req, res, token, sub) {
     const html = (code, inner) => { res.writeHead(code, { ...PAGE_HEADERS, 'x-robots-tag': 'noindex, nofollow' }); res.end(page('미팅 안내', inner)); };
     const gone = () => html(404, '<h1>열 수 없는 링크예요</h1><p class="small">기간이 지났거나 보낸 분이 링크를 닫았어요.</p>');
@@ -1073,9 +990,6 @@ ${cfg.open
       // 개인 MCP 주소(유료). 주소의 열쇠가 곧 비밀번호라 기록에 주소를 남기지 않습니다.
       const keyPath = /^\/mcp\/k\/([^/]{1,64})$/.exec(url.pathname);
       if (keyPath) { res.setHeader('x-robots-tag', 'noindex, nofollow'); res.setHeader('referrer-policy', 'no-referrer'); res.setHeader('cache-control', 'no-store'); return mcp(req, res, keyPath[1]); }
-      // 피클 전용 주소(유료). 주소의 열쇠가 곧 비밀번호라 기록에 주소를 남기지 않습니다.
-      const ap = /^\/a\/([^/]{1,64})$/.exec(url.pathname);
-      if (ap) return agentRoute(req, res, ap[1], url);
       // 구독 캘린더(구글·애플·아웃룩이 로그인 없이 가져감). 주소의 토큰이 곧 열쇠라 기록에 주소를 남기지 않습니다.
       // 미팅 안내 링크(로그인 없이 상대가 여는 한 장). 스크립트 없이 폼만 써요.
       // 추천 링크: 코드를 쿠키에 담고 앱(로그인)으로
