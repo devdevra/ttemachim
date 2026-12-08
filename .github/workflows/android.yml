@@ -53,6 +53,8 @@ jobs:
         run: |
           if [ -n "$GOOGLE_SERVICES_JSON" ]; then printf '%s' "$GOOGLE_SERVICES_JSON" > android/app/google-services.json; echo "알림 켜고 빌드"; else echo "::warning::GOOGLE_SERVICES_JSON이 없어 앱 알림 없이 빌드합니다."; fi
       - run: npx cap sync android
+      # 앱 복사본에서 큰 타로 그림 빼기(훅이 이미 했으면 0MB). 앱은 서버에서 받아 씀.
+      - run: node scripts/android-trim.mjs
       - name: 시험용 APK
         working-directory: android
         run: ./gradlew --no-daemon assembleDebug
