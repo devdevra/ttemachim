@@ -422,3 +422,53 @@ test('공개 페이지: 개인정보처리방침과 소개는 로그인 없이, 
     assert.match(await (await fetch(`${base}/login`)).text(), /href="\/privacy"/);
   } finally { srv.close(); }
 });
+
+test('무료 한도: 사람 3명, 내 쪽 궁합 잠김(상대 계산값은 그대로), 시간 찾기 주 1번, 캘린더 1개 → 유료면 풀림', async () => {
+  const { readFileSync } = await import('node:fs');
+  const ics = readFileSync(new URL('./fixtures/no-vtimezone.ics', import.meta.url), 'utf8');
+  const s = await start({ billing: { fake: true } });
+  try {
+    const a = api(s, (await socialLogin(s, 'google')).cookie);
+    await a.post('/api/profile', { date: '1988-05-14', time: '09:30', consent: true });
+    const st = (await a.get('/api/state')).body;
+    assert.deepEqual(st.limits, { paid: false, people: 3, feeds: 1, timesLeft: 1 });
+    let first;
+    for (let i = 0; i < 3; i++) { const r = await a.post('/api/people', { name: `사람${i}`, date: '1985-11-02', consent: true }); assert.equal(r.status, 200); first ??= r.body; }
+    assert.equal(first.compat, null);
+    assert.equal(first.compatLocked, true);
+    assert.equal(first.person.summary, null);
+    const fourth = await a.post('/api/people', { name: '넷째', consent: true });
+    assert.equal(fourth.status, 403);
+    assert.match(fourth.body.error, /무료 플랜은 만나는 사람을 3명까지/);
+    const id = first.person.id;
+    const p = (await a.get(`/api/people/${id}`)).body;
+    assert.equal(p.compat, null); assert.equal(p.compatLocked, true); assert.equal(p.timesLeft, 1);
+
+    // 시간 찾기: 주 1번
+    const t = await a.post(`/api/people/${id}/times`, { kind: 'first', propose: true });
+    assert.equal(t.status, 200); assert.ok(t.body.proposal);
+    const t2 = await a.post(`/api/people/${id}/times`, { kind: 'first' });
+    assert.equal(t2.status, 403); assert.equal(t2.body.upsell, true);
+    assert.equal((await a.get('/api/state')).body.limits.timesLeft, 0);
+
+    // 미팅 카드: 궁합 줄 잠김
+    const ev = (await a.post(`/api/proposals/${t.body.proposal.id}/approve`, { option: 0 })).body.event;
+    const adv = (await a.get(`/api/events/${ev.id}/advice`)).body;
+    assert.equal(adv.person.line, null); assert.equal(adv.person.locked, true);
+
+    // 캘린더: 무료 1개
+    assert.equal((await a.post('/api/calendars/file', { text: ics, name: '하나.ics', consent: true })).status, 200);
+    const cal2 = await a.post('/api/calendars/file', { text: ics, name: '둘.ics', consent: true });
+    assert.equal(cal2.status, 403); assert.match(cal2.body.error, /무료 플랜은 캘린더를 1개까지/);
+
+    // 유료가 되면 바로 풀림
+    await a.post('/api/billing/fake-buy', { period: 'month' });
+    const pp = (await a.get(`/api/people/${id}`)).body;
+    assert.ok(pp.compat); assert.equal(pp.compatLocked, false); assert.ok(pp.summary);
+    assert.ok((await a.get(`/api/events/${ev.id}/advice`)).body.person.line);
+    assert.equal((await a.post(`/api/people/${id}/times`, { kind: 'first' })).status, 200);
+    assert.equal((await a.post('/api/people', { name: '넷째', consent: true })).status, 200);
+    assert.equal((await a.post('/api/calendars/file', { text: ics, name: '둘.ics', consent: true })).status, 200);
+    assert.equal((await a.get('/api/state')).body.limits.feeds, null);
+  } finally { await s.close(); }
+});

@@ -11,6 +11,12 @@ export const AI_LIMITS = { free: 10, paid: 50 };
 export const MCP_PER_MINUTE = 60;
 export const PRICES = { month: 5900, year: 59000 };
 export const ALWAYS_PAID = new Set(['owner', 'local']);
+// 무료·유료 한도(제이크 12/8 확정). 유료 캘린더 '제한 없음'은 운영 안전용 내부 상한 20.
+export const LIMITS = {
+  free: { people: 3, feeds: 1, timesPerWeek: 1 },
+  paid: { people: 50, feeds: 20, timesPerWeek: Infinity }
+};
+export const limitsOf = paid => (paid ? LIMITS.paid : LIMITS.free);
 const DAY = 86400e3;
 
 /** 저장된 기록을 지금 시각 기준으로 읽어 { status, paid, until } */

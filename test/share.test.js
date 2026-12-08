@@ -102,7 +102,7 @@ test('안내 문구: 생일 이야기는 넣지 않고, 링크는 맨 끝. 받�
   assert.match(page, /name="time" type="time"/); // 태어난 시각(선택)
   assert.doesNotMatch(page, /name="time"[^>]*required/);
   assert.match(page, /암호화되어 저장되고 제이크님에게 제공되지 않아요/);
-  assert.match(page, /제이크님도 두 분의 사업 궁합 결과는 볼 수 있어요/);
+  assert.match(page, /제이크님이 유료 플랜을 쓰면 두 분의 사업 궁합 결과는 볼 수 있어요/);
   assert.match(page, /name="consent"/);
   assert.match(page, /답변 보내고 캘린더에 저장/);
   assert.match(page, /\/s\/a{24}\/ics/);

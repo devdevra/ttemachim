@@ -8,9 +8,11 @@ const api = async (path, body) => {
   const res = await fetch(path, body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json', 'x-ttemachim': '1' }, body: JSON.stringify(body) });
   if (res.status === 401) { NATIVE?.setToken(null); location.href = LOGIN_URL; throw new Error('로그인이 필요해요.'); }
   const data = await res.json().catch(() => ({ error: '응답을 읽지 못했어요.' }));
-  if (!res.ok) throw Object.assign(new Error(data.error ?? '오류가 났어요.'), { data });
+  if (!res.ok) throw Object.assign(new Error(data.error ?? '오류가 났어요.'), { data, upsell: !!data.upsell || res.status === 403 && /유료 플랜/.test(data.error ?? '') });
   return data;
 };
+// 잠긴 기능 자리에 붙이는 '플랜 보기' 한 줄 링크
+const planLink = () => el('button', { type: 'button', class: 'link-btn small', 'data-card': 'plan-card' }, '플랜 보기');
 // 사용 숫자: 정해 둔 이름만 보내요(내용 없음). 실패해도 화면엔 영향 없어요.
 const metric = name => { api('/api/metric', { name }).catch(() => {}); };
 // '왜 이렇게 나왔나요?'를 펼치면 한 번 세요(서버가 사람마다 하루 한 번만 셉니다).
@@ -929,7 +931,7 @@ $('#cal-form').addEventListener('submit', async e => {
     const f = await api('/api/calendars', { url, consent: true });
     $('#cal-url').value = ''; st.textContent = `${f.name ?? f.source}에서 일정 ${f.count}개를 가져왔어요.`;
     await refresh();
-  } catch (err) { st.className = 'status bad'; st.textContent = err.message; }
+  } catch (err) { st.className = 'status bad'; st.replaceChildren(err.message, ...(err.upsell ? [' ', planLink()] : [])); }
   finally { calBusy(false); }
 });
 $('#cal-file-btn').addEventListener('click', () => {
@@ -947,7 +949,7 @@ $('#cal-file').addEventListener('change', async () => {
     const f = await api('/api/calendars/file', { text: await file.text(), name: file.name, consent: true });
     st.textContent = `${f.source}에서 일정 ${f.count}개를 가져왔어요.`;
     await refresh();
-  } catch (err) { st.className = 'status bad'; st.textContent = err.message; }
+  } catch (err) { st.className = 'status bad'; st.replaceChildren(err.message, ...(err.upsell ? [' ', planLink()] : [])); }
   finally { calBusy(false); }
 });
 // 휴대폰 알림(Web Push). 아이폰은 iOS 16.4 이상, 홈 화면에 추가한 앱에서만 돼요.
@@ -1787,7 +1789,9 @@ function fillMeeting(c) {
   const people = state?.people ?? [];
   $('#mt-person-box').hidden = !people.length;
   $('#mt-person').replaceChildren(el('option', { value: '' }, '선택 안 함'), ...people.map(p => { const o = el('option', { value: p.id }, p.name); if (c.person?.id === p.id) o.selected = true; return o; }));
-  $('#mt-person-row').hidden = !c.person?.line; $('#mt-person-line').textContent = c.person?.line ?? '';
+  $('#mt-person-row').hidden = !c.person?.line && !c.person?.locked;
+  if (c.person?.locked) $('#mt-person-line').replaceChildren(el('span', { class: 'muted' }, `${c.person.name}님과의 궁합은 유료 플랜에서 볼 수 있어요. `), planLink());
+  else $('#mt-person-line').textContent = c.person?.line ?? '';
   // 지난 만남에 남긴 한 줄(나만 보는 기록)
   const lm = c.lastMeet ?? null;
   $('#mt-last-row').hidden = !lm;
@@ -1948,13 +1952,13 @@ function openPerson(p) {
 $('#ps-close').addEventListener('click', () => closeSheet($('#person')));
 $('#person').addEventListener('close', () => { if (history.state?.sheet) history.back(); });
 $('#ps-edit-btn').addEventListener('click', () => { const d = $('#ps-body .ps-edit'); if (d) { d.open = true; d.scrollIntoView({ block: 'start', behavior: 'smooth' }); } });
-$('#person').addEventListener('click', e => { if (e.target.closest('[data-go]')) closeSheet($('#person')); });
+$('#person').addEventListener('click', e => { if (e.target.closest('[data-go],[data-card]')) closeSheet($('#person')); });
 async function fillPerson(body, p) {
   let c; try { c = await api(`/api/people/${p.id}`); } catch (e) { body.replaceChildren(el('p', { class: 'status bad' }, e.message)); return; }
   const status = el('p', { class: 'small', role: 'status' });
   // 함께 만날 시간: 나와 상대 둘 다 생일이 있어야 해요.
   let finder = null;
-  if (c.compat) {
+  if (c.compat || c.compatLocked) {
     const kind = el('select', { 'aria-label': '자리 성격' }, ...Object.entries(KIND_KO).map(([v, l]) => el('option', { value: v }, l)));
     const dur = el('select', { 'aria-label': '길이' }, ...[[30, '30분'], [60, '1시간'], [90, '1시간 30분'], [120, '2시간']].map(([v, l]) => { const o = el('option', { value: String(v) }, l); if (v === 60) o.selected = true; return o; }));
     const find = el('button', { type: 'button', class: 'btn primary sm', onclick: async () => {
@@ -1964,9 +1968,11 @@ async function fillPerson(body, p) {
         if (!r.proposal) { status.textContent = r.message; return; }
         status.replaceChildren(`후보 ${r.options.length}개를 승인 카드로 올렸어요. `, el('button', { type: 'button', class: 'link-btn', 'data-go': 'chat' }, '대화에서 고르기'));
         await refresh();
-      } catch (e) { status.textContent = e.message; } finally { find.disabled = false; }
+      } catch (e) { status.replaceChildren(e.message, ...(e.upsell ? [' ', planLink()] : [])); } finally { find.disabled = false; }
     } }, '함께 만날 시간 찾기');
     finder = el('div', { class: 'p-actions' }, kind, dur, find);
+    if (c.timesLeft === 0) { find.disabled = true; status.replaceChildren('이번 주 무료 1번을 썼어요. 다음 주 월요일에 다시 열려요. ', planLink()); }
+    else if (c.timesLeft != null) status.textContent = `무료 플랜은 일주일에 1번 쓸 수 있어요. 이번 주 ${c.timesLeft}번 남았어요.`;
   }
   const del = el('button', { type: 'button', class: 'btn sm danger-ghost', onclick: async () => {
     if (del.dataset.confirm !== '1') { del.dataset.confirm = '1'; del.textContent = '한 번 더 누르면 지워요'; return; }
@@ -1993,6 +1999,7 @@ async function fillPerson(body, p) {
         el('p', { class: 'muted small' }, c.compat.why ? `${c.compat.why.me} · ${c.name} ${c.compat.why.other}. ${c.compat.note}` : c.compat.note))];
   } else if (c.compat) compat = [el('ul', {}, ...c.compat.lines.map(l => el('li', {}, l))),
     el('p', { class: 'muted small' }, c.compat.why ? `${c.compat.why.me} · ${c.name} ${c.compat.why.other}. ${c.compat.note}` : c.compat.note)];
+  else if (c.compatLocked) compat = [el('p', { class: 'locked-line small' }, svg('M7 11V8a5 5 0 0 1 10 0v3M5 11h14v9H5z', 'fi'), `${c.name}님과의 사업 궁합은 유료 플랜에서 볼 수 있어요. `, planLink())];
   else if (c.needsProfile) compat = [el('p', { class: 'muted small' }, '내 생년월일을 넣으면 사업 궁합을 볼 수 있어요.')];
   else compat = [el('p', { class: 'muted small' }, '생일을 모르면 사업 궁합은 빼고, 위 정보로 고른 팁만 보여 드려요. 미팅 안내에 \'사주로 미팅 조언 듣기\'를 넣으면 상대가 직접 생일을 알려 줄 수 있어요.')];
   // 상대 정보로 고른 팁(사주 근거 아님). 자리 성격을 바꿔 가며 볼 수 있어요.
@@ -2020,7 +2027,7 @@ async function fillPerson(body, p) {
       ...(facts.length ? [el('dl', { class: 'ps-facts' }, ...facts.flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)]))] : [])),
     ...(info.memo ? [el('section', { class: 'ps-card' }, ic('M7 11V8a5 5 0 0 1 10 0v3M5 11h14v9H5z', '나만의 메모'), el('p', { class: 'ps-memo' }, info.memo))] : []),
     el('section', { class: 'ps-card' }, ic('M8 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM16 20a4 4 0 1 0 0-8 4 4 0 0 0 0 8z', '사업 궁합'), ...compat,
-      ...(c.fromThem && !c.compat ? [el('p', { class: 'small fromthem' }, `${c.name}님이 직접 알려 준 사주가 있어요. 내 생년월일을 넣으면 사업 궁합을 볼 수 있어요. 상대 생년월일은 나에게도 보이지 않아요.`)] : []),
+      ...(c.fromThem && !c.compat && !c.compatLocked ? [el('p', { class: 'small fromthem' }, `${c.name}님이 직접 알려 준 사주가 있어요. 내 생년월일을 넣으면 사업 궁합을 볼 수 있어요. 상대 생년월일은 나에게도 보이지 않아요.`)] : []),
       ...(finder ? [finder] : []), status),
     el('details', { class: 'why ps-edit' }, el('summary', {}, '정보 고치기'), form),
     el('div', { class: 'p-actions' }, del));
@@ -2034,13 +2041,13 @@ $('#people-form').addEventListener('submit', async e => {
     await api('/api/people', { name: $('#pp-name').value, ...(ppInfo?.value() ?? {}), ...(v ?? {}), consent: $('#pp-consent').checked });
     $('#people-form').reset(); ppBirth.reset(); $('#pp-birth').open = false; $('#people-add').open = false; st.textContent = '';
     ppInfo = null; await refresh(); renderPeople();
-  } catch (err) { st.className = 'status bad'; st.textContent = err.message; }
+  } catch (err) { st.className = 'status bad'; st.replaceChildren(err.message, ...(err.upsell ? [' ', planLink()] : [])); }
 });
 $('#mt-person').addEventListener('change', async () => {
   const v = $('#mt-person').value || null;
   try { fillMeeting(await api(`/api/events/${encodeURIComponent(openId)}/meta`, { personId: v })); refresh(); } catch (err) { alertBubble(err.message); }
 });
-$('#meeting').addEventListener('click', e => { if (e.target.closest('[data-go]')) $('#meeting').close(); });
+$('#meeting').addEventListener('click', e => { if (e.target.closest('[data-go],[data-card]')) $('#meeting').close(); });
 // 시트 바깥(어두운 곳)을 누르면 닫혀요
 for (const q of SHEETS) $(q).addEventListener('click', e => { if (e.target === e.currentTarget) closeSheet(e.currentTarget); });
 for (const q of SHEETS) $(q).addEventListener('cancel', e => { e.preventDefault(); closeSheet(e.currentTarget); });

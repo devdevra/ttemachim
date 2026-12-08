@@ -212,7 +212,7 @@ ${rows ? `<dl class="sc-rows">${rows}</dl>` : ''}
 <p class="sc-hint">시각을 모르면 비워 두세요. 넣으면 더 자세히 봐요.</p>
 <label class="check"><input type="checkbox" name="consent" value="yes" required> 아래 안내를 읽었어요.</label>
 <button class="btn primary" type="submit">미팅 조언 보기</button></form>
-<p class="sc-privacy">입력한 정보는 암호화되어 저장되고 ${e(rec.from)}님에게 제공되지 않아요. 다만 ${e(rec.from)}님도 두 분의 사업 궁합 결과는 볼 수 있어요.</p>`;
+<p class="sc-privacy">입력한 정보는 암호화되어 저장되고 ${e(rec.from)}님에게 제공되지 않아요. 다만 ${e(rec.from)}님이 유료 플랜을 쓰면 두 분의 사업 궁합 결과는 볼 수 있어요.</p>`;
     }
     mini = `<section class="sc-mini">${head}${body}</section>`;
   }

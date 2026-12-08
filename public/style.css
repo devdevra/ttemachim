@@ -1464,3 +1464,6 @@ body.typing #view-chat.start .cs-sub, body.typing #view-chat.start .cs-note { di
 .mcp-key .mk-t { margin: 0; font-weight: 700; display: flex; gap: 8px; align-items: center }
 .mcp-key .mk-url { font-size: 12px }
 .mcp-key .mk-more summary { cursor: pointer; color: var(--muted) }
+/* 무료 플랜에서 잠긴 기능 한 줄 */
+.locked-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 0; color: var(--muted, #5b6b70) }
+.locked-line .fi { width: 16px; height: 16px; flex: none }
