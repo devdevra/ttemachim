@@ -96,6 +96,8 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
   const appAuth = auth ? createAppAuth({ store }) : null;
   const social = auth ? createSocialLogin({ base: publicUrl, store, config: socialConfig, secure, ...(fetchImpl ? { fetch: fetchImpl } : {}) }) : null;
   const users = createUsers(store, { now: clock });
+  // 프리런칭 전용 주소(TTEMACHIM_PRELAUNCH_URL)가 있으면 참여 링크는 그 주소에서만 열려요(앱 주소를 드러내지 않게).
+  const preHere = !prelaunchOpt.url || prelaunchOpt.url === publicUrl;
   const prelaunch = createPrelaunch({ store, users, today: () => kstParts(new Date(clock()).toISOString()).date, now: clock, envCode: prelaunchOpt.code ?? null, forceOff: !!prelaunchOpt.off });
   const plans = createPlans(store, users, { prelaunch });
   const calendars = createCalendars({ users, secret, fetch: fetchImpl, today });
@@ -720,6 +722,7 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
     const html = (status, inner) => { res.writeHead(status, { ...PAGE_HEADERS, 'x-robots-tag': 'noindex, nofollow' }); res.end(page('프리런칭', inner)); };
     if (!(await allowAttempt(store, clientIp(req), 'pre', 60, 900))) return html(429, '<h1>잠시 뒤에 다시 열어 주세요</h1>');
     if (!auth) return go(res, '/');
+    if (!preHere) return html(404, '<h1>없는 주소예요</h1>');
     code = String(code).toUpperCase();
     const me = await currentUser(req);
     const already = me ? await prelaunch.memberRec(me) : null;
@@ -772,7 +775,7 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
       console.info('[prelaunch] admin', JSON.stringify({ uid, do: f.do }));
     } else if (req.method !== 'GET') return html(405, '<h1>열 수 없는 요청이에요</h1>');
     const cfg = await prelaunch.config(), n = await prelaunch.count(), ai = await prelaunch.aiUsedToday();
-    const link = cfg.code ? `${baseOf(res)}/pre/${cfg.code}` : null;
+    const link = cfg.code ? `${prelaunchOpt.url ?? baseOf(res)}/pre/${cfg.code}` : null;
     const num = (name, label, v) => `<label class="small">${label} <input type="number" name="${name}" value="${escapeHtml(String(v))}" min="0" inputmode="numeric"></label>`;
     const btn = (doName, label, extra = '', cls = 'primary') => `<form method="post" action="/admin/prelaunch"><input type="hidden" name="do" value="${doName}">${extra}<button class="btn ${cls}" type="submit">${label}</button></form>`;
     html(200, `<h1>프리런칭 관리</h1>

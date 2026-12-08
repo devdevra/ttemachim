@@ -144,3 +144,13 @@ test('프리런칭 대화: 사람별 하루 한도와 전체 하루 예산을 �
     assert.equal(calls, 3);
   } finally { await s.close(); }
 });
+
+test('프리런칭 전용 주소가 있으면 앱 주소에서는 참여 링크가 열리지 않고, 관리 화면 링크도 전용 주소', async () => {
+  const main = await start({ prelaunch: { code: CODE, url: 'https://pre.example.app' } });
+  try {
+    assert.equal((await get(main, '', `/pre/${CODE}`)).status, 404);
+    const o = await ownerLogin(main);
+    const adm = await (await get(main, o, '/admin/prelaunch')).text();
+    assert.match(adm, /https:\/\/pre\.example\.app\/pre\/ABCD2345/);
+  } finally { await main.close(); }
+});
