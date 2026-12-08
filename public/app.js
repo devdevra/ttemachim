@@ -800,6 +800,7 @@ async function renderPlan() {
   const manage = label => PLAY
     ? el('button', { type: 'button', class: 'btn ghost', onclick: () => PLAY.manage().catch(() => NATIVE.open(playManageUrl(plan))) }, label)
     : el('a', { class: 'btn ghost linkbtn', href: playManageUrl(plan), target: '_blank', rel: 'noopener' }, label);
+  if (plan.status === 'free' && plan.prelaunch?.member && !plan.prelaunch.open) body.append(el('p', { class: 'small muted' }, '프리런칭이 끝나 무료 플랜으로 돌아왔어요. 참여해 주셔서 고마워요. 일정·사람·기록은 그대로 있어요.'));
   if (plan.status === 'free') {
     $('#plan-title').textContent = plan.pending ? '구글 결제 확인을 기다리고 있어요' : '바깥 AI 앱에서 때마침 쓰기';
     $('#plan-desc').textContent = plan.pending ? '결제가 끝나면 자동으로 유료로 바뀌어요. 구글 플레이 구독 관리에서 상태를 볼 수 있어요.' : `ChatGPT, Claude, Cursor 같은 AI 앱에서 내 일정과 일진을 다루고, 마침이와 하루 ${50}번까지 대화할 수 있어요. 운세와 사주는 지금처럼 무료예요.`;
@@ -851,6 +852,9 @@ async function renderPlan() {
       ? `구글 플레이에서 결제가 되지 않아 다시 시도하는 중이에요. 그동안은 계속 쓸 수 있어요. 구글 플레이에서 결제 수단을 확인해 주세요.`
       : `${PERIOD_KO[plan.period] ?? ''} · 다음 결제 ${plan.periodEnd ? dateKo(plan.periodEnd) : ''} · 구글 플레이`;
     body.append(manage('구글 플레이에서 구독 관리·해지'));
+  } else if (plan.status === 'prelaunch') {
+    $('#plan-title').replaceChildren('유료 기능 모두 열림 ', el('span', { class: 'pre-badge' }, '프리런칭'));
+    $('#plan-desc').textContent = `결제 없이 똑똑한 마침이(하루 ${plan.prelaunch?.aiPerDay ?? 20}번)·AI 앱 연결·궁합 보기를 모두 써요. 때마침 앱 출시와 함께 프리런칭이 끝나면 무료 플랜으로 돌아가고, 일정·사람·기록은 그대로 남아요.`;
   } else if (plan.status === 'voucher') {
     $('#plan-title').textContent = '1달 무료이용권 사용 중';
     $('#plan-desc').textContent = `${until}까지 유료 기능을 쓸 수 있어요. 자동 결제는 없고, 끝나면 무료로 돌아가요. 이용권이 더 있으면 추천·이용권에서 이어 쓸 수 있어요.`;
