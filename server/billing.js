@@ -24,6 +24,9 @@ const SUBS = 'billing:subs';
 const DAY = 864e5;
 export const DEFAULT_PRODUCTS = { month: 'ttemachim_month', year: 'ttemachim_year' };
 export const DEFAULT_BASE_PLANS = { month: 'monthly', year: 'yearly' };
+// 7일 무료 체험: 플레이 콘솔에서 월 구독 기본 요금제(monthly)에 만드는 혜택 ID. 자격(처음 구독하는 사람만)은 구글이 판단해요.
+export const DEFAULT_TRIAL_OFFER = 'free-trial-7d';
+export const TRIAL_DAYS = 7;
 
 export function billingMode({ play, fake, production }) {
   if (play?.packageName && play?.serviceAccount?.client_email && play?.serviceAccount?.private_key) return 'play';
@@ -58,13 +61,16 @@ export function planFromPlay(sub) {
   const status = s === 'SUBSCRIPTION_STATE_ACTIVE' || s === 'SUBSCRIPTION_STATE_IN_GRACE_PERIOD' ? 'active'
     : s === 'SUBSCRIPTION_STATE_CANCELED' ? 'canceled'
     : 'free'; // PENDING, PAUSED, ON_HOLD, EXPIRED, PENDING_PURCHASE_CANCELED
-  return { status, productId: line.productId ?? null, periodEnd: line.expiryTime ?? null, autoRenew: !!line.autoRenewingPlan?.autoRenewEnabled, state: s ?? null, grace: s === 'SUBSCRIPTION_STATE_IN_GRACE_PERIOD', pending: s === 'SUBSCRIPTION_STATE_PENDING', test: !!sub.testPurchase };
+  // 무료 체험 중이면 offerPhase.freeTrial이 옴(subscriptionsv2, 2026-12 문서)
+  const trial = !!line.offerPhase?.freeTrial;
+  return { status, trial, offerId: line.offerDetails?.offerId ?? null, productId: line.productId ?? null, periodEnd: line.expiryTime ?? null, autoRenew: !!line.autoRenewingPlan?.autoRenewEnabled, state: s ?? null, grace: s === 'SUBSCRIPTION_STATE_IN_GRACE_PERIOD', pending: s === 'SUBSCRIPTION_STATE_PENDING', test: !!sub.testPurchase };
 }
 
 export function createBilling({ store, plans, mode, play = {}, secret, fetch: f = globalThis.fetch, now = () => Date.now(), log = console }) {
   const box = sealer(secret ?? 'local');
   const products = { ...DEFAULT_PRODUCTS, ...(play.products ?? {}) };
   const basePlans = { ...DEFAULT_BASE_PLANS, ...(play.basePlans ?? {}) };
+  const trialOffer = play.trialOffer ?? DEFAULT_TRIAL_OFFER;
   const periodOf = id => Object.keys(products).find(k => products[k] === id) ?? null;
   const tokKey = token => `play:tok:${createHash('sha256').update(String(token)).digest('hex')}`;
   // 구글에 넘기는 계정 표시(64자 이하). 우리 사용자 번호를 그대로 보내지 않습니다.
@@ -108,7 +114,7 @@ export function createBilling({ store, plans, mode, play = {}, secret, fetch: f 
     if (sub.acknowledgementState === 'ACKNOWLEDGEMENT_STATE_PENDING' && p.status !== 'free') await acknowledge(token, p.productId, uid);
     const rec = await plans.raw(uid);
     const history = [...(rec.history ?? []), { at: new Date(now()).toISOString(), state: p.state, orderId: sub.lineItems?.[0]?.latestSuccessfulOrderId ?? null, test: p.test || undefined }].slice(-24);
-    await plans.set(uid, { status: p.status, source: 'play', period, productId: p.productId, periodEnd: p.periodEnd, autoRenew: p.autoRenew, grace: p.grace || undefined, pending: p.pending || undefined, token: box.seal(token), consentAt: rec.consentAt ?? new Date(now()).toISOString(), history });
+    await plans.set(uid, { status: p.status, source: 'play', trial: p.trial || undefined, trialUsed: rec.trialUsed || p.trial || undefined, period, productId: p.productId, periodEnd: p.periodEnd, autoRenew: p.autoRenew, grace: p.grace || undefined, pending: p.pending || undefined, token: box.seal(token), consentAt: rec.consentAt ?? new Date(now()).toISOString(), history });
     await store.set(tokKey(token), uid);
     if (p.status === 'free') await dropSub(uid); else await addSub(uid);
     return p;
@@ -133,7 +139,9 @@ export function createBilling({ store, plans, mode, play = {}, secret, fetch: f 
     /** 화면에 보여 줄 구독 정보(토큰은 빼고). */
     async view(uid) {
       const p = await plans.get(uid), rec = await plans.raw(uid);
-      return { mode, prices: PRICES, products, basePlans, packageName: play.packageName ?? null, status: p.status, paid: p.paid, always: !!p.always, period: rec.period ?? null, until: p.until, periodEnd: rec.periodEnd ?? null, autoRenew: rec.autoRenew ?? null, grace: !!rec.grace, pending: !!rec.pending, source: rec.source ?? null };
+      // 체험 자격: 앱에서는 구글이 자격 있는 사람에게만 체험 혜택을 돌려줘요. 서버는 이 계정이 구독한 적이 없을 때만 안내해요.
+      const trialEligible = !rec.productId && !rec.trialUsed && !p.paid;
+      return { mode, prices: PRICES, products, basePlans, trialOffer, trialDays: TRIAL_DAYS, trialEligible, trial: !!rec.trial && p.paid, packageName: play.packageName ?? null, status: p.status, paid: p.paid, always: !!p.always, period: rec.period ?? null, until: p.until, periodEnd: rec.periodEnd ?? null, autoRenew: rec.autoRenew ?? null, grace: !!rec.grace, pending: !!rec.pending, source: rec.source ?? null };
     },
     /** 앱에서 결제를 마치거나 예전 구매를 되살릴 때: 토큰을 구글에 확인하고 이 사람에게 묶습니다. */
     async verify(uid, { purchaseToken, productId }) {
@@ -219,8 +227,8 @@ export function createBilling({ store, plans, mode, play = {}, secret, fetch: f 
     },
     /** fake 모드 전용: 시험에서 구글 쪽 구독을 만들고 바꿉니다. */
     _fake: mode === 'fake' ? {
-      buy(token, productId, { state = 'SUBSCRIPTION_STATE_ACTIVE', expiry = new Date(now() + 30 * DAY).toISOString(), linked } = {}) {
-        fakeSubs.set(token, { subscriptionState: state, acknowledgementState: 'ACKNOWLEDGEMENT_STATE_PENDING', linkedPurchaseToken: linked, testPurchase: {}, lineItems: [{ productId, expiryTime: expiry, autoRenewingPlan: { autoRenewEnabled: state === 'SUBSCRIPTION_STATE_ACTIVE' }, latestSuccessfulOrderId: `GPA.fake-${fakeSubs.size}` }] });
+      buy(token, productId, { state = 'SUBSCRIPTION_STATE_ACTIVE', trial = false, expiry = new Date(now() + (trial ? TRIAL_DAYS : 30) * DAY).toISOString(), linked } = {}) {
+        fakeSubs.set(token, { subscriptionState: state, acknowledgementState: 'ACKNOWLEDGEMENT_STATE_PENDING', linkedPurchaseToken: linked, testPurchase: {}, lineItems: [{ productId, expiryTime: expiry, offerPhase: trial ? { freeTrial: {} } : { basePrice: {} }, offerDetails: { basePlanId: 'monthly', ...(trial ? { offerId: trialOffer } : {}) }, autoRenewingPlan: { autoRenewEnabled: state === 'SUBSCRIPTION_STATE_ACTIVE' }, latestSuccessfulOrderId: `GPA.fake-${fakeSubs.size}` }] });
       },
       set(token, patch) { const s = fakeSubs.get(token); Object.assign(s, patch.top ?? {}); Object.assign(s.lineItems[0], patch.line ?? {}); },
       get: token => fakeSubs.get(token)

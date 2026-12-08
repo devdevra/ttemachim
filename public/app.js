@@ -794,7 +794,7 @@ async function renderPlan() {
   body.replaceChildren(); st.textContent = '';
   const act = async fn => {
     st.className = 'status'; st.textContent = '처리 중이에요…';
-    try { await fn(); await renderPlan(); renderMcpNote(); $('#plan-status').className = 'status good'; $('#plan-status').textContent = plan.paid ? '구독했어요. 이제 아래 AI 앱에서 때마침을 쓸 수 있어요.' : ''; }
+    try { await fn(); await renderPlan(); renderMcpNote(); $('#plan-status').className = 'status good'; $('#plan-status').textContent = plan.paid ? (plan.trial ? `무료 체험을 시작했어요. ${dateKo(plan.periodEnd)}까지 0원이에요.` : '구독했어요. 이제 아래 AI 앱에서 때마침을 쓸 수 있어요.') : ''; }
     catch (e) { st.className = 'status bad'; st.textContent = e.message; }
   };
   const manage = label => PLAY
@@ -813,28 +813,39 @@ async function renderPlan() {
     }
     // 가격은 플레이 콘솔 값을 그대로 보여 줍니다(못 받으면 기본 가격표).
     const price = { month: WON(plan.prices.month), year: WON(plan.prices.year) };
-    if (svc) { try { Object.assign(price, await svc.prices(playPlans(plan))); } catch {} }
+    if (svc) { try { Object.assign(price, await svc.prices(playPlans(plan), plan.trialOffer)); } catch {} }
+    // 7일 무료 체험: 앱은 구글이 체험 혜택을 돌려줄 때만, 시험 모드는 서버가 자격을 볼 때만(월 구독)
+    const trialOk = svc ? !!price.trial : plan.trialEligible;
+    const trialEnd = () => dateKo(new Date(Date.now() + plan.trialDays * 864e5).toISOString());
     const prices = el('div', { class: 'plan-prices' });
     for (const p of ['month', 'year']) {
       prices.append(el('button', { type: 'button', class: `plan-price${p === 'month' ? ' on' : ''}`, 'aria-pressed': String(p === 'month'), 'data-period': p, onclick: e => {
         prices.querySelectorAll('.plan-price').forEach(b => { const on = b === e.currentTarget; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
-        terms.textContent = termsText(p);
+        terms.textContent = termsText(p); pay.textContent = payText(p);
       } }, el('span', { class: 'pp-amt' }, price[p]), el('span', { class: 'pp-per' }, p === 'month' ? '매달' : `매년 · 한 달 ${WON(Math.round(plan.prices.year / 12 / 10) * 10)}꼴`)));
     }
-    const termsText = p => `구글 플레이로 ${price[p]}을 결제하고, ${p === 'month' ? '매달' : '매년'} 같은 날 자동으로 갱신돼요. 해지는 구글 플레이 > 결제 및 정기 결제에서 언제든 할 수 있고, 해지해도 이번 기간 끝까지 쓸 수 있어요. 결제 후 7일 안에 AI 앱 연동을 한 번도 쓰지 않았다면 전액 환불해 드려요.`;
+    const isTrial = p => trialOk && p === 'month';
+    const payText = p => isTrial(p) ? `동의하고 ${plan.trialDays}일 무료 체험 시작` : '동의하고 구글 플레이로 결제하기';
+    const termsText = p => isTrial(p) ? `오늘은 0원이에요. ${plan.trialDays}일 동안 유료 기능을 모두 써 보고, 체험이 끝나는 ${trialEnd()}에 구글 플레이로 ${price.month}이 결제된 뒤 매달 같은 날 자동으로 갱신돼요. 체험 중에 구글 플레이 > 결제 및 정기 결제에서 해지하면 결제되지 않아요. 구글이 결제 수단을 확인하려고 잠깐 승인 요청을 했다가 취소할 수 있어요.` : `구글 플레이로 ${price[p]}을 결제하고, ${p === 'month' ? '매달' : '매년'} 같은 날 자동으로 갱신돼요. 해지는 구글 플레이 > 결제 및 정기 결제에서 언제든 할 수 있고, 해지해도 이번 기간 끝까지 쓸 수 있어요. 결제 후 7일 안에 AI 앱 연동을 한 번도 쓰지 않았다면 전액 환불해 드려요.`;
     const terms = el('p', { class: 'small plan-terms' }, termsText('month'));
     const agree = el('input', { type: 'checkbox', id: 'plan-agree' });
     const pay = el('button', { type: 'button', class: 'btn primary', disabled: 'true', onclick: () => {
       const period = prices.querySelector('.plan-price.on').dataset.period;
-      act(() => svc ? buyPlay(playPlans(plan)[period]) : api('/api/billing/fake-buy', { period }));
-    } }, '동의하고 구글 플레이로 결제하기');
+      const trial = isTrial(period);
+      act(() => svc ? buyPlay({ ...playPlans(plan)[period], offerToken: trial ? price.trial.offerToken : price.tokens?.[period] }) : api('/api/billing/fake-buy', { period, trial }));
+    } }, payText('month'));
     agree.addEventListener('change', () => { pay.disabled = !agree.checked; });
+    if (trialOk) body.append(el('p', { class: 'trial-note' }, el('b', {}, `처음이면 ${plan.trialDays}일 무료`), ` · 월 구독을 고르면 ${trialEnd()}까지 0원으로 써 봐요.`));
     body.append(prices, terms, el('label', { class: 'check', for: 'plan-agree' }, agree, ' 위 내용을 확인했고 자동 갱신에 동의해요.'), pay);
     if (plan.mode === 'fake') body.append(el('p', { class: 'muted small' }, '시험 모드예요. 실제로 결제되지 않아요.'));
     return;
   }
   const until = plan.until ? dateKo(plan.until) : '';
-  if (plan.status === 'active') {
+  if (plan.status === 'active' && plan.trial) {
+    $('#plan-title').textContent = `${plan.trialDays}일 무료 체험 중`;
+    $('#plan-desc').textContent = `${plan.periodEnd ? dateKo(plan.periodEnd) : ''}에 첫 결제(${WON(plan.prices.month)})가 돼요. 원하지 않으면 그 전에 구글 플레이에서 해지하면 결제되지 않아요.`;
+    body.append(manage('구글 플레이에서 구독 관리·해지'));
+  } else if (plan.status === 'active') {
     $('#plan-title').textContent = '유료 플랜 이용 중';
     $('#plan-desc').textContent = plan.grace
       ? `구글 플레이에서 결제가 되지 않아 다시 시도하는 중이에요. 그동안은 계속 쓸 수 있어요. 구글 플레이에서 결제 수단을 확인해 주세요.`

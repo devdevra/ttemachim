@@ -649,7 +649,7 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
     'GET /api/billing': async ctx => [200, await billing.view(ctx.uid)],
     'POST /api/billing/play/verify': async (ctx, body) => billingCall(() => billing.verify(ctx.uid, { purchaseToken: body.purchaseToken, productId: body.productId })),
     // 시험 모드(운영 배포가 아닐 때만): 구글 결제창 대신 가짜 구매를 만들고 바로 확인합니다.
-    ...(billing._fake ? { 'POST /api/billing/fake-buy': async (ctx, body) => billingCall(async () => { const productId = billing.products[body.period === 'year' ? 'year' : 'month']; const token = `fake-${ctx.uid}-${Date.now()}`; billing._fake.buy(token, productId); return billing.verify(ctx.uid, { purchaseToken: token, productId }); }) } : {}),
+    ...(billing._fake ? { 'POST /api/billing/fake-buy': async (ctx, body) => billingCall(async () => { const productId = billing.products[body.period === 'year' ? 'year' : 'month']; const token = `fake-${ctx.uid}-${Date.now()}`; const trial = body.trial === true && body.period !== 'year' && (await billing.view(ctx.uid)).trialEligible; billing._fake.buy(token, productId, { trial }); return billing.verify(ctx.uid, { purchaseToken: token, productId }); }) } : {}),
     // 앱 로그아웃: 이 기기의 열쇠만 지웁니다.
     'POST /api/app/logout': async (ctx, body, res, url, req) => { if (appAuth && req) await appAuth.revoke(req); return [200, { ok: true }]; },
     'POST /api/account/delete': async (ctx, body, res) => {

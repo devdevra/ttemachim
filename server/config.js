@@ -33,6 +33,7 @@ export function configFromEnv(env = process.env, { defaultUrl, vercel = false } 
         packageName: env.PLAY_PACKAGE_NAME || env.ANDROID_PACKAGE_NAME || env.TWA_PACKAGE_NAME || undefined,
         serviceAccount: parseServiceAccount(env.PLAY_SERVICE_ACCOUNT_JSON),
         products: { ...(env.PLAY_PRODUCT_MONTH ? { month: env.PLAY_PRODUCT_MONTH } : {}), ...(env.PLAY_PRODUCT_YEAR ? { year: env.PLAY_PRODUCT_YEAR } : {}) },
+        ...(env.PLAY_TRIAL_OFFER ? { trialOffer: env.PLAY_TRIAL_OFFER } : {}),
         basePlans: { ...(env.PLAY_PLAN_MONTH ? { month: env.PLAY_PLAN_MONTH } : {}), ...(env.PLAY_PLAN_YEAR ? { year: env.PLAY_PLAN_YEAR } : {}) },
         rtdnToken: env.PLAY_RTDN_TOKEN || undefined
       },

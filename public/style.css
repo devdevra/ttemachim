@@ -1477,3 +1477,6 @@ body.typing #view-chat.start .cs-sub, body.typing #view-chat.start .cs-note { di
 .ref-enter { margin-top: 14px }
 .ref-enter .row { gap: 8px }
 .ref-enter input { flex: 1; min-width: 0 }
+/* 7일 무료 체험 안내 */
+.trial-note { margin: 0 0 10px; padding: 10px 12px; border-radius: 12px; background: var(--sage-50, #eef4ea); font-size: 14px }
+.trial-note b { color: var(--accent, #0b5e4a) }

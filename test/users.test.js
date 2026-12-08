@@ -569,3 +569,30 @@ test('추천인·1달 무료이용권: 코드·추천 링크·선물 링크로 �
     assert.equal((await a.get('/api/referral')).body.friends.length, 2);
   } finally { await s.close(); }
 });
+
+test('7일 무료 체험: 처음인 사람만 안내, 체험 중은 유료·체험 표시, 추천 보상의 유료 친구로는 아직 안 셈, 한 번만', async () => {
+  const s = await start({ billing: { fake: true } });
+  try {
+    const a = api(s, (await socialLogin(s, 'google')).cookie);
+    let v = (await a.get('/api/billing')).body;
+    assert.equal(v.trialEligible, true); assert.equal(v.trialDays, 7); assert.equal(v.trialOffer, 'free-trial-7d');
+    await a.post('/api/billing/fake-buy', { period: 'month', trial: true });
+    v = (await a.get('/api/billing')).body;
+    assert.equal(v.paid, true); assert.equal(v.trial, true); assert.equal(v.trialEligible, false);
+    const days = (Date.parse(v.periodEnd) - Date.now()) / 864e5;
+    assert.ok(days > 6.9 && days < 7.1);
+    assert.equal((await a.get('/api/state')).body.chatMode, 'smart');
+    // 추천: 체험 중인 친구는 결제 전이라 세지 않음
+    const code = (await a.get('/api/referral')).body.code;
+    const b = api(s, (await socialLogin(s, 'kakao')).cookie);
+    await b.post('/api/referral/set', { code });
+    await b.post('/api/billing/fake-buy', { period: 'month', trial: true });
+    assert.equal((await a.get('/api/referral')).body.paidFriends, 0);
+    // 이미 구독한 적 있으면 다시 체험 없음(연 구독도 체험 없음)
+    s.idp.who.google = 'g-9';
+    const c = api(s, (await socialLogin(s, 'google')).cookie);
+    await c.post('/api/billing/fake-buy', { period: 'year', trial: true });
+    const cv = (await c.get('/api/billing')).body;
+    assert.equal(cv.trial, false); assert.equal(cv.trialEligible, false);
+  } finally { await s.close(); }
+});

@@ -53,7 +53,7 @@ export function createReferrals({ store, users, plans, billing, now = () => Date
   async function payingByPlay(uid) {
     if (!(await users.get(uid))) return false;
     const rec = await plans.raw(uid);
-    return rec.source === 'play' && effectivePlan(rec, now()).paid;
+    return rec.source === 'play' && !rec.trial && effectivePlan(rec, now()).paid; // 무료 체험 중은 아직 결제 전
   }
   const liveVouchers = doc => doc.vouchers.filter(v => v.status === 'new' || v.status === 'gifting').filter(v => Date.parse(v.exp) > now());
 

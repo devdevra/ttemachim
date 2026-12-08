@@ -75,22 +75,33 @@
     /** 시스템 브라우저를 닫았을 때(카카오 연결을 끝까지 안 했을 때 등) */
     onBrowserClosed(fn) { P.Browser?.addListener('browserFinished', fn); },
     billing: NP ? {
-      /** plans: { month: { productId, basePlanId }, year: {...} } → { month: '₩5,900', ... } (플레이 콘솔 가격) */
-      async prices(plans) {
+      /**
+       * plans: { month: { productId, basePlanId }, year: {...} } → { month: '₩5,900', ..., trial: { offerToken } | 없음 } (플레이 콘솔 가격)
+       * 무료 체험 혜택은 구글이 자격 있는 사람에게만 돌려줘요. 혜택 ID가 trialOffer이거나 첫 단계 가격이 0원인 월 구독 항목을 찾아요.
+       */
+      async prices(plans, trialOffer) {
         const ids = [...new Set(Object.values(plans).map(p => p.productId))];
         const { products } = await NP.getProducts({ productIdentifiers: ids, productType: 'subs' });
         const out = {};
         for (const [k, p] of Object.entries(plans)) {
           // 안드로이드 구독: identifier = 기본 요금제 ID, planIdentifier = 상품 ID
-          const hit = products.find(x => x.identifier === p.basePlanId && (x.planIdentifier ?? p.productId) === p.productId);
+          // 한 기본 요금제에 혜택마다 항목이 하나씩 와요. 가격 표시와 일반 결제는 혜택 없는(기본 가격) 항목으로 해요.
+          const all = products.filter(x => x.identifier === p.basePlanId && (x.planIdentifier ?? p.productId) === p.productId);
+          const hit = all.find(x => !x.introductoryPrice && !x.offerId) ?? all[0];
           if (hit?.priceString) out[k] = hit.priceString;
+          if (hit?.offerToken) (out.tokens ??= {})[k] = hit.offerToken;
         }
+        const m = plans.month;
+        const trial = m && products.find(x => x.identifier === m.basePlanId && (x.planIdentifier ?? m.productId) === m.productId && x.offerToken
+          && (x.offerId === trialOffer || x.offerIdentifier === trialOffer || x.introductoryPrice?.price === 0));
+        if (trial) out.trial = { offerToken: trial.offerToken };
         return out;
       },
       /** 구글 결제창. 자동 승인은 끄고 서버가 구글에 확인한 뒤 승인합니다. → { purchaseToken, productId } */
-      async buy({ productId, basePlanId }) {
+      async buy({ productId, basePlanId, offerToken }) {
         try {
-          const t = await NP.purchaseProduct({ productIdentifier: productId, planIdentifier: basePlanId, productType: 'subs', autoAcknowledgePurchases: false });
+          // offerToken을 주면 그 혜택(무료 체험)으로, 없으면 체험 없는 기본 요금제 항목을 골라 결제해요.
+          const t = await NP.purchaseProduct({ productIdentifier: productId, planIdentifier: basePlanId, productType: 'subs', autoAcknowledgePurchases: false, ...(offerToken ? { offerToken } : {}) });
           return { purchaseToken: t.purchaseToken, productId: t.productIdentifier || productId };
         } catch (e) {
           throw new Error(/cancel/i.test(`${e?.code ?? ''} ${e?.message ?? ''}`) ? '결제를 취소했어요.' : '구글 결제창을 열지 못했어요. 플레이 스토어가 최신인지 확인한 뒤 다시 시도해 주세요.');
