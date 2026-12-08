@@ -310,6 +310,56 @@ test('개인 MCP 주소: 유료만 만들고, 주소만으로 연결, 다시 만
   } finally { await s.close(); }
 });
 
+test('피클 전용 주소: 유료만, 로그인 없이 읽기, 칸으로 후보 올리기(승인 대기), 글 버전, 다시 만들면 막힘, 무료면 403', async () => {
+  const store = memoryStore();
+  const planKeys = new Set();
+  const set0 = store.set;
+  store.set = async (k, v, ttl) => { if (/:plan$/.test(k)) planKeys.add(k); return set0(k, v, ttl); };
+  const s = await start({ billing: { fake: true }, store });
+  try {
+    const a = api(s, (await socialLogin(s, 'google')).cookie);
+    assert.equal((await a.post('/api/agent-key', { consent: true })).status, 403);
+    await a.post('/api/billing/fake-buy', { period: 'month' });
+    assert.equal((await a.post('/api/agent-key', {})).status, 400);
+    const made = (await a.post('/api/agent-key', { consent: true })).body;
+    assert.match(made.url, /\/a\/[A-Za-z0-9_-]{43}$/);
+    // MCP 주소와는 다른 열쇠
+    const mk = (await a.post('/api/mcp-key', { consent: true })).body;
+    assert.notEqual(mk.url.split('/').pop(), made.url.split('/').pop());
+    assert.equal((await fetch(`${s.base}/mcp/k/${made.url.split('/').pop()}`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' })).status, 404);
+
+    const page = await fetch(made.url);
+    assert.equal(page.status, 200);
+    assert.equal(page.headers.get('x-robots-tag'), 'noindex, nofollow');
+    const html = await page.text();
+    assert.match(html, /AI 비서에게/);
+    assert.match(html, /일정 후보 올리기/);
+    const text = await (await fetch(`${made.url}?format=text`)).text();
+    assert.match(text, /## 이번 주 일정/);
+
+    // 칸으로 후보 올리기 → 승인 대기(캘린더는 안 바뀜)
+    const form = (body) => fetch(made.url, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(body) });
+    const bad = await form({ do: 'add', title: '', date: '2099-01-02', time: '15:00' });
+    assert.equal(bad.status, 400);
+    const ok = await form({ do: 'add', title: '피클이 올린 미팅', date: '2099-01-02', time: '15:00', minutes: '30', reason: '피클' });
+    assert.equal(ok.status, 200);
+    assert.match(await ok.text(), /승인해야 들어가요/);
+    const st = (await a.get('/api/state')).body;
+    assert.equal(st.pending[0].title, '피클이 올린 미팅');
+    assert.equal(st.events.length, 0);
+    assert.ok((await a.get('/api/agent-key')).body.lastUsedAt);
+
+    // 다시 만들면 예전 주소 404, 무료가 되면 403, 끊으면 404
+    const again = (await a.post('/api/agent-key/reset', {})).body;
+    assert.equal((await fetch(made.url)).status, 404);
+    assert.equal((await fetch(again.url)).status, 200);
+    for (const k of planKeys) await store.set(k, { status: 'free' });
+    assert.equal((await fetch(again.url)).status, 403);
+    await a.post('/api/agent-key/delete', {});
+    assert.equal((await fetch(again.url)).status, 404);
+  } finally { await s.close(); }
+});
+
 test('예전 배포 데이터(state 문서)는 운영자 계정으로 복사되고 원본은 남는다(되돌리기 대비)', async () => {
   const store = memoryStore();
   store.persistent = true;

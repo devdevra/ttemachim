@@ -66,6 +66,10 @@
       "destination": "/api/index"
     },
     {
+      "source": "/a/:key",
+      "destination": "/api/index"
+    },
+    {
       "source": "/admin/:path*",
       "destination": "/api/index"
     },

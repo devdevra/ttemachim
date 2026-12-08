@@ -19,7 +19,6 @@ export class McpKeyError extends Error {
   constructor(message, status = 400) { super(message); this.status = status; }
 }
 
-const hashOf = token => createHash('sha256').update(`ttemachim:mcpkey:${token}`).digest('hex').slice(0, 40);
 
 /**
  * @param {object} o
@@ -28,11 +27,14 @@ const hashOf = token => createHash('sha256').update(`ttemachim:mcpkey:${token}`)
  * @param {object} o.plans
  * @param {string} [o.secret]
  * @param {()=>number} [o.now]
+ * @param {string} [o.kind] 저장 이름. 'mcpkey'(개인 MCP 주소) 또는 'agentkey'(피클처럼 MCP가 없는 AI가 여는 전용 주소)
+ * @param {string} [o.path] 주소 경로 앞부분
  */
-export function createMcpKeys({ store, users, plans, secret, now = () => Date.now() }) {
-  const box = sealer(`mcpkey:${secret ?? 'local-only'}`);
-  const read = uid => users.read(uid, 'mcpkey');
-  const urlOf = (base, token) => `${base}/mcp/k/${token}`;
+export function createMcpKeys({ store, users, plans, secret, now = () => Date.now(), kind = 'mcpkey', path = '/mcp/k/' }) {
+  const box = sealer(`${kind}:${secret ?? 'local-only'}`);
+  const hashOf = token => createHash('sha256').update(`ttemachim:${kind}:${token}`).digest('hex').slice(0, 40);
+  const read = uid => users.read(uid, kind);
+  const urlOf = (base, token) => `${base}${path}${token}`;
   const view = (base, token, doc) => (doc
     ? { url: urlOf(base, token), header: `Bearer ${HEADER_PREFIX}${token}`, endpoint: `${base}/mcp`, createdAt: doc.createdAt, lastUsedAt: doc.lastUsedAt ?? null }
     : { url: null });
@@ -40,13 +42,13 @@ export function createMcpKeys({ store, users, plans, secret, now = () => Date.no
   async function issue(uid) {
     const token = randomBytes(32).toString('base64url');
     const hash = hashOf(token);
-    await store.set(`mcpkey:${hash}`, uid);
+    await store.set(`${kind}:${hash}`, uid);
     const doc = { token: box.seal(token), hash, createdAt: new Date(now()).toISOString() };
-    await users.write(uid, 'mcpkey', doc);
+    await users.write(uid, kind, doc);
     return { token, doc };
   }
   async function needPaid(uid) {
-    if (!(await plans.isPaid(uid))) throw new McpKeyError('개인 MCP 주소는 유료 플랜에서 만들 수 있어요.', 403);
+    if (!(await plans.isPaid(uid))) throw new McpKeyError(kind === 'mcpkey' ? '개인 MCP 주소는 유료 플랜에서 만들 수 있어요.' : '피클 전용 주소는 유료 플랜에서 만들 수 있어요.', 403);
   }
 
   return {
@@ -68,15 +70,15 @@ export function createMcpKeys({ store, users, plans, secret, now = () => Date.no
       await needPaid(uid);
       const d = await read(uid);
       if (!d) throw new McpKeyError('아직 만든 주소가 없어요.', 404);
-      await store.del(`mcpkey:${d.hash}`);
+      await store.del(`${kind}:${d.hash}`);
       const { token, doc } = await issue(uid);
       return { ...view(base, token, doc), paid: true };
     },
     /** 끄기: 주소를 지우면 바로 막혀요. 무료여도 지울 수는 있어요. */
     async remove(uid) {
       const d = await read(uid);
-      if (d) await store.del(`mcpkey:${d.hash}`);
-      await store.del(users.key(uid, 'mcpkey'));
+      if (d) await store.del(`${kind}:${d.hash}`);
+      await store.del(users.key(uid, kind));
       return { url: null, paid: await plans.isPaid(uid) };
     },
     /**
@@ -86,13 +88,13 @@ export function createMcpKeys({ store, users, plans, secret, now = () => Date.no
     async resolve(token) {
       if (!KEY_RE.test(token ?? '')) return { uid: null };
       const hash = hashOf(token);
-      const uid = await store.get(`mcpkey:${hash}`);
+      const uid = await store.get(`${kind}:${hash}`);
       if (!uid || !(await users.get(uid))) return { uid: null };
       const d = await read(uid);
       if (d?.hash !== hash) return { uid: null };
-      if ((await store.incr(`mcpkey:rl:${hash}:${Math.floor(now() / 60e3)}`, 120)) > KEY_PER_MINUTE) return { uid, limited: true };
+      if ((await store.incr(`${kind}:rl:${hash}:${Math.floor(now() / 60e3)}`, 120)) > KEY_PER_MINUTE) return { uid, limited: true };
       if (!(await plans.isPaid(uid))) return { uid, blocked: true };
-      if (!d.lastUsedAt || now() - Date.parse(d.lastUsedAt) > USED_EVERY) await users.write(uid, 'mcpkey', { ...d, lastUsedAt: new Date(now()).toISOString() });
+      if (!d.lastUsedAt || now() - Date.parse(d.lastUsedAt) > USED_EVERY) await users.write(uid, kind, { ...d, lastUsedAt: new Date(now()).toISOString() });
       return { uid };
     }
   };
