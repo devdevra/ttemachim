@@ -221,5 +221,5 @@ ${rows ? `<dl class="sc-rows">${rows}</dl>` : ''}
 <body class="sc-body"><main class="sc">${card}
 ${notice ? `<p class="status sc-status ${bad ? 'bad' : 'good'}" role="status">${e(notice)}</p>` : ''}
 ${save}${mini}
-<p class="sc-legal">이 링크는 ${monthDay(rec.expiresAt)}까지 열려요 · 때마침</p></main></body></html>`;
+<p class="sc-legal">이 링크는 ${monthDay(rec.expiresAt)}까지 열려요 · <a href="/login">때마침으로 내 일정 관리하기</a></p></main></body></html>`;
 }

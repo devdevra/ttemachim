@@ -743,7 +743,7 @@ function renderMcp() {
   const su = state.setup ?? {};
   const sum = (id, on, yes, no) => { const n = $(id); n.textContent = on ? yes : no; n.classList.toggle('on', !!on); };
   sum('#cal-sum', su.calendar, '연결됨', '연결 안 됨'); sum('#push-sum', su.push, '켜짐', '꺼짐');
-  renderPlan().then(renderMcpNote);
+  renderPlan().then(renderMcpNote).finally(renderRef);
   const list = $('#integrations'); list.replaceChildren();
   for (const it of INTEGRATIONS(url)) {
     const st = el('p', { class: 'status', role: 'status' });
@@ -840,11 +840,66 @@ async function renderPlan() {
       ? `구글 플레이에서 결제가 되지 않아 다시 시도하는 중이에요. 그동안은 계속 쓸 수 있어요. 구글 플레이에서 결제 수단을 확인해 주세요.`
       : `${PERIOD_KO[plan.period] ?? ''} · 다음 결제 ${plan.periodEnd ? dateKo(plan.periodEnd) : ''} · 구글 플레이`;
     body.append(manage('구글 플레이에서 구독 관리·해지'));
+  } else if (plan.status === 'voucher') {
+    $('#plan-title').textContent = '1달 무료이용권 사용 중';
+    $('#plan-desc').textContent = `${until}까지 유료 기능을 쓸 수 있어요. 자동 결제는 없고, 끝나면 무료로 돌아가요. 이용권이 더 있으면 추천·이용권에서 이어 쓸 수 있어요.`;
   } else if (plan.status === 'canceled') {
     $('#plan-title').textContent = '해지 예정';
     $('#plan-desc').textContent = `${until}까지 유료 기능을 쓸 수 있어요. 계속 쓰려면 구글 플레이 구독 관리에서 다시 구독을 눌러 주세요.`;
     body.append(manage('구글 플레이에서 다시 구독'));
   }
+}
+// 추천·1달 무료이용권: 내 추천 링크, 추천인 정하기, 친구 수, 이용권 쓰기·선물
+const VOUCHER_FROM = { earned: '친구 추천으로 받음', gift: '선물받음' };
+async function renderRef() {
+  const card = $('#ref-card'), body = $('#ref-body');
+  let r; try { r = await api('/api/referral'); } catch { card.hidden = true; return; }
+  card.hidden = !state.login;
+  if (card.hidden) return;
+  $('#ref-sum').textContent = r.vouchers.length ? `이용권 ${r.vouchers.length}장` : r.friends.length ? `친구 ${r.friends.length}명` : '';
+  const st = el('p', { class: 'status', role: 'status' });
+  const act = async (fn, ok) => { st.className = 'status'; st.textContent = '처리 중이에요…'; try { const x = await fn(); await renderRef(); const s2 = $('#ref-body .status'); if (s2) { s2.className = 'status good'; s2.textContent = typeof ok === 'function' ? ok(x) : ok; } } catch (e) { st.className = 'status bad'; st.textContent = e.message; } };
+  const share = async (text, url) => {
+    if (navigator.share) { try { await navigator.share({ text, url }); return; } catch (err) { if (err?.name === 'AbortError') return; } }
+    try { await navigator.clipboard.writeText(`${text} ${url}`); toast('복사했어요. 카카오톡 대화창에 붙여 넣어 주세요.'); } catch { toast(url); }
+  };
+  // 내 추천 링크
+  const mine = el('div', { class: 'ref-mine' },
+    el('p', { class: 'small' }, '내 추천 코드 ', el('b', { class: 'ref-code' }, r.code)),
+    el('div', { class: 'row' }, el('button', { type: 'button', class: 'btn primary sm', onclick: () => share('내 사주를 아는 일정 비서 때마침을 같이 써요.', r.link) }, '추천 링크 보내기')),
+    el('p', { class: 'muted small' }, `내가 추천한 친구 중 유료로 구독 중인 사람이 ${r.need}명 이상이면 매달 1달 무료이용권을 1장 드려요. 이용권은 내가 쓰거나 친구에게 선물할 수 있어요.`));
+  // 친구
+  const friends = el('div', { class: 'ref-friends' },
+    el('p', { class: 'small' }, `내가 추천한 친구 ${r.friends.length}명 · 유료 ${r.paidFriends}명`,
+      r.paidFriends >= r.need ? el('span', { class: 'tag' }, r.thisMonth ? '이번 달 받음' : '곧 받아요') : null),
+    r.friends.length ? el('ul', { class: 'ref-list small' }, ...r.friends.map(f => el('li', {}, f.name, f.paid ? el('span', { class: 'tag' }, '유료') : null))) : null);
+  // 이용권
+  const vouchers = r.vouchers.length ? el('ul', { class: 'ref-vouchers' }, ...r.vouchers.map(v => {
+    const row = el('div', { class: 'row' });
+    if (v.status === 'gifting') {
+      row.append(el('button', { type: 'button', class: 'btn sm', onclick: () => share('때마침 1달 무료이용권을 선물해요. 링크를 열고 받기를 눌러 주세요.', v.giftUrl) }, '선물 링크 다시 보내기'),
+        el('button', { type: 'button', class: 'btn ghost sm', onclick: () => act(() => api('/api/vouchers/cancel-gift', { id: v.id }), '선물을 취소했어요.') }, '선물 취소'));
+    } else {
+      const use = el('button', { type: 'button', class: 'btn primary sm', onclick: () => {
+        if (use.dataset.confirm !== '1') { use.dataset.confirm = '1'; use.textContent = '한 번 더 누르면 써요'; return; }
+        act(() => api('/api/vouchers/use', { id: v.id }), x => x.how === 'defer' ? `다음 결제일을 ${dateKo(x.until)}로 미뤘어요. 이번 달 결제는 0원이에요.` : `${dateKo(x.until)}까지 유료 기능이 열렸어요.`).then(() => { refresh(); renderPlan().then(renderMcpNote); });
+      } }, plan?.source === 'play' && plan?.status === 'active' ? '쓰기(다음 결제 0원)' : '쓰기(오늘부터 한 달)');
+      row.append(use);
+      if (v.giftable) row.append(el('button', { type: 'button', class: 'btn ghost sm', onclick: () => act(async () => { const g = await api('/api/vouchers/gift', { id: v.id }); await share('때마침 1달 무료이용권을 선물해요. 링크를 열고 받기를 눌러 주세요.', g.url); return g; }, '선물 링크를 만들었어요. 받기 전에는 취소할 수 있어요.') }, '선물하기'));
+    }
+    return el('li', { class: 'ref-v' }, el('p', {}, el('b', {}, '1달 무료이용권'), v.status === 'gifting' ? el('span', { class: 'tag' }, '선물 중') : null), el('p', { class: 'muted small' }, `${VOUCHER_FROM[v.from] ?? ''} · ${dateKo(v.exp)}까지`), row);
+  })) : el('p', { class: 'muted small' }, '아직 이용권이 없어요.');
+  // 추천인 정하기 / 선물 링크 받기(한 칸)
+  const input = el('input', { id: 'ref-input', autocomplete: 'off', placeholder: r.canSet ? '추천 코드 6자 또는 선물 링크' : '선물 링크', maxlength: '80' });
+  const enter = el('form', { class: 'form ref-enter', novalidate: '', onsubmit: ev => {
+    ev.preventDefault();
+    const v = input.value.trim();
+    if (!v) { st.className = 'status bad'; st.textContent = r.canSet ? '추천 코드나 선물 링크를 넣어 주세요.' : '선물 링크를 넣어 주세요.'; return; }
+    if (/\/g\/|^[A-Za-z0-9_-]{16}$/.test(v)) return act(() => api('/api/vouchers/claim', { code: v }), '이용권을 받았어요.');
+    act(() => api('/api/referral/set', { code: v }), '추천인을 정했어요.');
+  } }, el('label', { for: 'ref-input', class: 'small' }, r.canSet ? '추천인 코드 · 선물 링크' : '선물 링크 받기'), el('div', { class: 'row' }, input, el('button', { type: 'submit', class: 'btn sm' }, '넣기')));
+  const by = r.by ? el('p', { class: 'muted small' }, `추천인: ${r.by.name}`) : r.canSet ? el('p', { class: 'muted small' }, '가입하고 14일 안에 나를 추천한 사람의 코드를 한 번 넣을 수 있어요.') : null;
+  body.replaceChildren(mine, friends, el('h3', { class: 'ps-h' }, '내 이용권'), vouchers, enter, by, st);
 }
 // 개인 MCP 주소(유료): 로그인 창 없이 주소만 붙여 넣는 주소. 주소 안의 열쇠가 비밀번호예요.
 const AGO = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' });

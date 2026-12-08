@@ -1467,3 +1467,13 @@ body.typing #view-chat.start .cs-sub, body.typing #view-chat.start .cs-note { di
 /* 무료 플랜에서 잠긴 기능 한 줄 */
 .locked-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 0; color: var(--muted, #5b6b70) }
 .locked-line .fi { width: 16px; height: 16px; flex: none }
+/* 추천·이용권 */
+.ref-code { font-family: var(--font-title, inherit); letter-spacing: .12em; font-size: 1.05em }
+.ref-mine, .ref-friends { display: grid; gap: 8px; margin-bottom: 14px }
+.ref-list, .ref-vouchers { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px }
+.ref-list li { display: flex; gap: 6px; align-items: center }
+.ref-v { padding: 10px 12px; border: 1px solid var(--line, #dfe7e8); border-radius: 12px; display: grid; gap: 8px }
+.ref-v p { margin: 0; display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center }
+.ref-enter { margin-top: 14px }
+.ref-enter .row { gap: 8px }
+.ref-enter input { flex: 1; min-width: 0 }

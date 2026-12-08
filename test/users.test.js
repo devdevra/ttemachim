@@ -248,7 +248,7 @@ test('무료는 기본 마침이(모델 0번), 유료는 똑똑한 마침이, �
     assert.equal((await a.post('/api/billing/start', { period: 'month' })).status, 404);
     assert.equal((await fetch(`${s.base}/api/cron/billing`)).status, 401);
     const cron = await fetch(`${s.base}/api/cron/billing`, { headers: { authorization: 'Bearer cron-1' } });
-    assert.deepEqual(await cron.json(), { checked: 0, ended: 0, failed: 0 });
+    assert.deepEqual(await cron.json(), { checked: 0, ended: 0, failed: 0, referrals: { checked: 0, granted: 0 } });
     // 플레이 알림은 비밀값이 없으면 받지 않는다
     assert.equal((await fetch(`${s.base}/api/billing/play/rtdn`, { method: 'POST', body: '{}' })).status, 401);
   } finally { await s.close(); }
@@ -470,5 +470,102 @@ test('무료 한도: 사람 3명, 내 쪽 궁합 잠김(상대 계산값은 그�
     assert.equal((await a.post('/api/people', { name: '넷째', consent: true })).status, 200);
     assert.equal((await a.post('/api/calendars/file', { text: ics, name: '둘.ics', consent: true })).status, 200);
     assert.equal((await a.get('/api/state')).body.limits.feeds, null);
+  } finally { await s.close(); }
+});
+
+test('추천인·1달 무료이용권: 코드·추천 링크·선물 링크로 추천인, 유료 친구 2명이면 달마다 1장, 쓰기(이용권 유료·결제일 미루기)·선물', async () => {
+  let t = Date.now();
+  const s = await start({ billing: { fake: true }, cronSecret: 'cron-secret', clock: () => t });
+  const login = async (provider, extra = '') => {
+    const go = await fetch(`${s.base}/auth/${provider}?next=/`, { redirect: 'manual' });
+    const to = new URL(go.headers.get('location'));
+    s.idp.nonce = to.searchParams.get('nonce');
+    const back = await fetch(`${s.base}/auth/${provider}/callback?code=abc&state=${to.searchParams.get('state')}`, { redirect: 'manual', headers: { cookie: [cookieOf(go, 'tm_sso'), extra].filter(Boolean).join('; ') } });
+    return cookieOf(back, 'tm_session');
+  };
+  const cron = () => fetch(`${s.base}/api/cron/billing`, { headers: { authorization: 'Bearer cron-secret' } }).then(r => r.json());
+  try {
+    const a = api(s, await login('google'));
+    const me = (await a.get('/api/referral')).body;
+    assert.match(me.code, /^[2-9A-HJ-NP-Z]{6}$/);
+    assert.equal(me.link, `${s.base}/r/${me.code}`);
+    assert.equal((await a.post('/api/referral/set', { code: me.code })).status, 400); // 내 코드
+
+    // B: 코드를 직접 넣음(한 번만)
+    const b = api(s, await login('kakao'));
+    assert.equal((await b.post('/api/referral/set', { code: 'ZZZZZZ' })).status, 404);
+    assert.equal((await b.post('/api/referral/set', { code: me.code.toLowerCase() })).status, 200);
+    assert.equal((await b.post('/api/referral/set', { code: me.code })).status, 409);
+    assert.equal((await a.post('/api/referral/set', { code: (await b.get('/api/referral')).body.code })).status, 400); // 서로 추천 안 됨
+
+    // C: 추천 링크로 들어와 가입하면 자동
+    const r = await fetch(`${s.base}/r/${me.code}`, { redirect: 'manual' });
+    assert.equal(r.headers.get('location'), '/login');
+    s.idp.who.google = 'g-2';
+    const c = api(s, await login('google', cookieOf(r, 'tm_ref')));
+    assert.equal((await c.get('/api/referral')).body.by.via, 'link');
+    let view = (await a.get('/api/referral')).body;
+    assert.equal(view.friends.length, 2); assert.equal(view.paidFriends, 0);
+
+    // 유료 친구 2명 → 이번 달 1장(두 번 돌려도 1장)
+    await b.post('/api/billing/fake-buy', { period: 'month' });
+    assert.equal((await cron()).referrals.granted, 0);
+    await c.post('/api/billing/fake-buy', { period: 'month' });
+    assert.equal((await cron()).referrals.granted, 1);
+    assert.equal((await cron()).referrals.granted, 0);
+    view = (await a.get('/api/referral')).body;
+    assert.equal(view.paidFriends, 2); assert.equal(view.vouchers.length, 1); assert.equal(view.thisMonth, true);
+
+    // 무료인 A가 쓰면 오늘부터 한 달 유료(자동 결제 없음)
+    assert.equal((await a.get('/api/state')).body.chatMode, 'basic');
+    const used = (await a.post('/api/vouchers/use', { id: view.vouchers[0].id })).body;
+    assert.equal(used.how, 'pass');
+    assert.equal((await a.get('/api/state')).body.chatMode, 'smart');
+    assert.equal((await a.get('/api/billing')).body.status, 'voucher');
+    assert.equal((await a.post('/api/vouchers/use', { id: view.vouchers[0].id })).status, 404);
+
+    // 다음 달 → 한 장 더 받아 선물. 취소하면 예전 링크는 못 씀
+    t += 32 * 864e5;
+    assert.equal((await cron()).referrals.granted, 1);
+    const v2 = (await a.get('/api/referral')).body.vouchers[0];
+    const g1 = (await a.post('/api/vouchers/gift', { id: v2.id })).body.url;
+    assert.equal((await a.post('/api/vouchers/cancel-gift', { id: v2.id })).status, 200);
+    assert.equal((await fetch(g1)).status, 404);
+    const g2 = (await a.post('/api/vouchers/gift', { id: v2.id })).body.url;
+    assert.equal((await a.post('/api/vouchers/use', { id: v2.id })).status, 409); // 선물 중
+
+    // D: 선물 링크 → 로그인 → 받기. 보낸 사람이 추천인, 받은 건 다시 선물 못 함
+    const page = await fetch(g2);
+    assert.equal(page.status, 200);
+    assert.match(await page.text(), /로그인하고 받기/);
+    s.idp.who.google = 'g-3';
+    const dCookie = await login('google', cookieOf(page, 'tm_ref'));
+    const claim = await fetch(g2, { method: 'POST', headers: { cookie: dCookie }, redirect: 'manual' });
+    assert.equal(claim.status, 200);
+    const d = api(s, dCookie);
+    const dv = (await d.get('/api/referral')).body;
+    assert.equal(dv.by.via, 'gift');
+    assert.equal(dv.vouchers.length, 1); assert.equal(dv.vouchers[0].giftable, false);
+    assert.equal((await d.post('/api/vouchers/gift', { id: dv.vouchers[0].id })).status, 400);
+    assert.equal((await fetch(g2, { method: 'POST', headers: { cookie: dCookie } })).status, 404); // 한 번만
+    assert.equal((await a.get('/api/referral')).body.friends.length, 3);
+
+    // D가 플레이 구독 중이면 결제일 미루기로 다음 결제가 한 달 뒤
+    await d.post('/api/billing/fake-buy', { period: 'month' });
+    const before = (await d.get('/api/billing')).body.periodEnd;
+    const deferred = (await d.post('/api/vouchers/use', { id: dv.vouchers[0].id })).body;
+    assert.equal(deferred.how, 'defer');
+    assert.ok(Date.parse(deferred.until) - Date.parse(before) >= 28 * 864e5);
+    assert.equal((await d.get('/api/billing')).body.status, 'active');
+
+    // 가입 14일이 지나면 추천인을 정할 수 없음
+    s.idp.who.google = 'g-4';
+    const e = api(s, await login('google'));
+    t += 15 * 864e5;
+    assert.equal((await e.post('/api/referral/set', { code: me.code })).status, 403);
+
+    // 탈퇴하면 친구 목록에서 빠짐
+    await b.post('/api/account/delete', { confirm: true });
+    assert.equal((await a.get('/api/referral')).body.friends.length, 2);
   } finally { await s.close(); }
 });

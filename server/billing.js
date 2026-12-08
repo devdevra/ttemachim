@@ -15,7 +15,7 @@
 //   4. 하루 한 번 크론이 기간이 지난 구독을 다시 물어(알림을 놓쳤을 때 대비) 정리합니다.
 // 해지는 구글 플레이 구독 관리에서 사용자가 합니다. 탈퇴할 때만 서버가 다음 결제를 멈춥니다(subscriptionsv2.cancel).
 import { createCipheriv, createDecipheriv, createHash, createHmac, createSign, randomBytes } from 'node:crypto';
-import { PRICES } from './plans.js';
+import { PRICES, addPeriod } from './plans.js';
 import { safeEqual } from './auth.js';
 
 const API = 'https://androidpublisher.googleapis.com/androidpublisher/v3/applications';
@@ -163,6 +163,26 @@ export function createBilling({ store, plans, mode, play = {}, secret, fetch: f 
         }
       }
       await dropSub(uid);
+    },
+    /**
+     * 1달 무료이용권: 구글 결제일 미루기(purchases.subscriptionsv2.defer). 다음 결제일이 한 달 뒤로 밀려 그달 결제가 0원.
+     * 구글 문서: 미루는 동안 구독은 유지되고 요금은 청구되지 않음, 한 번에 하루~1년. etag는 방금 읽은 구독 값.
+     * developers.google.com/android-publisher/api-ref/rest/v3/purchases.subscriptionsv2/defer
+     */
+    async defer(uid) {
+      if (mode === 'off') throw err(503, '결제가 아직 준비되지 않았어요.');
+      const rec = await plans.raw(uid);
+      if (rec.source !== 'play' || !rec.token) throw err(400, '구글 플레이 구독이 없어요.');
+      const token = box.open(rec.token);
+      const sub = await getSub(token);
+      const line = sub.lineItems?.[0] ?? {};
+      if (sub.subscriptionState !== 'SUBSCRIPTION_STATE_ACTIVE' || !line.autoRenewingPlan?.autoRenewEnabled) throw err(409, '자동 결제 중인 구독에서만 결제일을 미룰 수 있어요.');
+      const to = addPeriod(line.expiryTime, 'month');
+      const seconds = Math.round((Date.parse(to) - Date.parse(line.expiryTime)) / 1000);
+      if (mode === 'fake') { line.expiryTime = to; }
+      else await playCall('POST', `/purchases/subscriptionsv2/tokens/${encodeURIComponent(token)}:defer`, { deferralContext: { etag: sub.etag, deferDuration: `${seconds}s` } });
+      const p = await apply(uid, token, await getSub(token));
+      return { periodEnd: p.periodEnd };
     },
     /** 하루 한 번: 기간이 지난 구독을 구글에 다시 물어 갱신·만료를 반영합니다. */
     async runDaily() {

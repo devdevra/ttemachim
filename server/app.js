@@ -31,6 +31,7 @@ import { createMcpKeys, McpKeyError } from './mcpkeys.js';
 import { memoryStore } from './store.js';
 import { createAuth, allowAttempt, escapeHtml, page, PAGE_HEADERS } from './auth.js';
 import { createUsers } from './users.js';
+import { createReferrals, RefError, CODE_RE, GIFT_RE } from './referrals.js';
 import { createPlans, AI_LIMITS, MCP_PER_MINUTE, limitsOf } from './plans.js';
 import { createBilling, billingMode } from './billing.js';
 import { createCalendars } from './calendars.js';
@@ -93,7 +94,7 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
   const auth = loginOn ? createAuth({ password: ownerPassword, secret, secure }) : null;
   const appAuth = auth ? createAppAuth({ store }) : null;
   const social = auth ? createSocialLogin({ base: publicUrl, store, config: socialConfig, secure, ...(fetchImpl ? { fetch: fetchImpl } : {}) }) : null;
-  const users = createUsers(store);
+  const users = createUsers(store, { now: clock });
   const plans = createPlans(store, users);
   const calendars = createCalendars({ users, secret, fetch: fetchImpl, today });
   const billing = createBilling({ store, plans, mode: billingMode(billingConfig), play: billingConfig.play ?? {}, secret, fetch: fetchImpl });
@@ -236,6 +237,17 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
     try { return [200, await fn()]; }
     catch (e) { if (e instanceof McpKeyError) return [e.status, { error: e.message }]; console.error('[mcpkey]', e?.name ?? '', e?.message ?? ''); return [500, { error: '개인 MCP 주소를 처리하지 못했어요.' }]; }
   };
+  // 추천인·1달 무료이용권
+  const referrals = createReferrals({ store, users, plans, billing, now: clock });
+  const refCall = async fn => {
+    try { return [200, await fn()]; }
+    catch (e) { if (e instanceof RefError || e.status) { if (!(e instanceof RefError)) console.error('[referral]', e.code ?? '', e.message); return [e.status ?? 500, { error: e.message }]; } console.error('[referral]', e?.name ?? '', e?.message ?? ''); return [500, { error: '추천·이용권을 처리하지 못했어요.' }]; }
+  };
+  // 링크로 들어온 사람: 가입(로그인) 때 추천인으로 붙일 코드를 30일 쿠키에 담아요. 값은 '코드:경로'.
+  const REF_COOKIE = 'tm_ref';
+  const refCookie = (code, via) => `${REF_COOKIE}=${code}:${via}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${30 * 86400}${publicUrl?.startsWith('https://') ? '; Secure' : ''}`;
+  const refFromCookie = req => { const m = /(?:^|;\s*)tm_ref=([2-9A-HJ-NP-Z]{6}):(link|share|gift)/.exec(req.headers.cookie ?? ''); return m ? { code: m[1], via: m[2] } : null; };
+  const clearRef = () => `${REF_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`;
   const baseOf = res => publicUrl ?? `http://${res?.req?.headers?.host ?? 'localhost'}`;
   const exportCall = async fn => {
     try { return [200, await fn()]; }
@@ -384,6 +396,13 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
     'POST /api/mcp-key': (ctx, body, res) => keyCall(() => mcpKeys.create(ctx.uid, baseOf(res), body.consent)),
     'POST /api/mcp-key/reset': (ctx, body, res) => keyCall(() => mcpKeys.reset(ctx.uid, baseOf(res))),
     'POST /api/mcp-key/delete': ctx => keyCall(() => mcpKeys.remove(ctx.uid)),
+    'GET /api/referral': (ctx, body, res) => refCall(() => referrals.view(ctx.uid, baseOf(res))),
+    'POST /api/referral/set': (ctx, body) => refCall(() => referrals.setReferrer(ctx.uid, body.code, 'code').then(() => ({ ok: true }))),
+    'POST /api/vouchers/use': (ctx, body) => refCall(() => referrals.use(ctx.uid, String(body.id ?? ''))),
+    'POST /api/vouchers/gift': (ctx, body, res) => refCall(() => referrals.gift(ctx.uid, String(body.id ?? ''), baseOf(res))),
+    'POST /api/vouchers/cancel-gift': (ctx, body) => refCall(() => referrals.cancelGift(ctx.uid, String(body.id ?? ''))),
+    // 선물 링크를 붙여 넣어도 받아요(앱 안에서).
+    'POST /api/vouchers/claim': (ctx, body) => refCall(() => referrals.claimGift(ctx.uid, String(body.code ?? '').trim().replace(/^.*\/g\//, ''))),
     'GET /api/kakaocal': ctx => kakaoCall(async () => {
       const st = await kakaocal.status(ctx.uid);
       if (st.connected && (!st.lastSyncAt || Date.now() - Date.parse(st.lastSyncAt) > 3600e3)) { await kakaocal.sync(ctx.uid, allEvents(ctx), 4000); return kakaocal.status(ctx.uid); }
@@ -641,6 +660,7 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
       await push.forget(ctx.uid);
       await exporter.remove(ctx.uid);
       await mcpKeys.remove(ctx.uid);
+      await referrals.forget(ctx.uid);
       await count(() => metrics.forget(ctx.uid));
       const u = await users.remove(ctx.uid);
       if (u?.provider === 'kakao') await social.unlink('kakao', u.sub);
@@ -678,6 +698,26 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
   const PAGE_ALIAS = { '/privacy': '/privacy.html', '/about': '/about.html' };
   const safeNext = n => (typeof n === 'string' && /^\/(?![\/\\])/.test(n) ? n : '/');
 
+  /** 선물 링크 페이지. 로그인했으면 받기 버튼, 아니면 로그인하고 돌아오기. 스크립트 없이 폼만. */
+  async function giftPage(req, res, code) {
+    const html = (status, inner, headers = {}) => { res.writeHead(status, { ...PAGE_HEADERS, 'x-robots-tag': 'noindex, nofollow', ...headers }); res.end(page('이용권 선물', inner)); };
+    if (!(await allowAttempt(store, clientIp(req), 'gift', 30, 900))) return html(429, '<h1>잠시 뒤에 다시 열어 주세요</h1>');
+    if (!GIFT_RE.test(code)) return html(404, '<h1>열 수 없는 선물 링크예요</h1>');
+    const me = auth ? await currentUser(req) : 'local';
+    const g = await referrals.peekGift(code);
+    if (req.method === 'POST' && me) {
+      const [st, r] = await refCall(() => referrals.claimGift(me, code));
+      if (st !== 200) return html(st, `<h1>받지 못했어요</h1><p class="small">${escapeHtml(r.error)}</p><p><a class="btn primary" href="/">때마침 열기</a></p>`);
+      return html(200, `<h1>1달 무료이용권을 받았어요</h1><p class="small">설정 › 추천·이용권에서 쓰면 그날부터 한 달 유료 기능이 열려요(구독 중이면 다음 결제가 0원). ${escapeHtml(new Date(r.voucher.exp).toISOString().slice(0, 10))}까지 쓸 수 있어요.</p><p><a class="btn primary" href="/">때마침 열기</a></p>`);
+    }
+    if (req.method !== 'GET') return html(405, '<h1>열 수 없는 요청이에요</h1>');
+    if (!g) return html(404, '<h1>받을 수 없는 선물 링크예요</h1><p class="small">기간이 지났거나, 이미 받았거나, 보낸 분이 취소했어요.</p>');
+    const head = `<h1>${escapeHtml(g.fromName)}님이 때마침 1달 무료이용권을 보냈어요</h1><p class="small">때마침은 내 사주를 아는 일정 비서예요. 이용권을 쓰면 똑똑한 마침이·AI 앱 연동(MCP)·궁합 보기 같은 유료 기능을 한 달 동안 써요. ${escapeHtml(g.exp.slice(0, 10))}까지 받을 수 있어요.</p>`;
+    if (me) return html(200, `${head}<form method="post" action="/g/${escapeHtml(code)}"><button class="btn primary" type="submit">이용권 받기</button></form>`);
+    const giverCode = await referrals.codeOf(g.from);
+    return html(200, `${head}<p><a class="btn primary" href="/login?next=${encodeURIComponent(`/g/${code}`)}">로그인하고 받기</a></p><p class="small muted">처음이면 구글이나 카카오로 바로 가입돼요.</p>`, refFromCookie(req) ? {} : { 'set-cookie': refCookie(giverCode, 'gift') });
+  }
+
   /** 미팅 안내 링크 공개 페이지 GET/POST, 그리고 캘린더 파일(/s/<토큰>/ics) */
   async function sharePublic(req, res, token, sub) {
     const html = (code, inner) => { res.writeHead(code, { ...PAGE_HEADERS, 'x-robots-tag': 'noindex, nofollow' }); res.end(page('미팅 안내', inner)); };
@@ -704,7 +744,9 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
     // 사주로 미팅 조언 듣기: 상대가 알려 준 계산값(암호화 보관)으로만 다시 보여 줘요. 내가 직접 넣은 생일이면 보여 주지 않아요.
     const person = rec.personId ? owner.people.find(p => p.id === rec.personId) : null;
     const tasteOf = () => (rec.birthDone && person?.sealed && person.pillar != null ? meetingTaste(person.natal ?? person.pillar, birthOf(owner.profile), kstParts(event.start).date, rec.from) : null);
-    const show = (code, opts = {}) => { res.writeHead(code, { ...PAGE_HEADERS, 'x-robots-tag': 'noindex, nofollow' }); res.end(sharePage(live, token, { base, taste: tasteOf(), ...opts })); };
+    // 받은 사람이 때마침에 가입하면 보낸 사람이 추천인이 되도록(이미 다른 링크 쿠키가 있으면 그대로)
+    const refHdr = !auth || refFromCookie(req) ? {} : { 'set-cookie': refCookie(await referrals.codeOf(rec.uid), 'share') };
+    const show = (code, opts = {}) => { res.writeHead(code, { ...PAGE_HEADERS, 'x-robots-tag': 'noindex, nofollow', ...refHdr }); res.end(sharePage(live, token, { base, taste: tasteOf(), ...opts })); };
     if (req.method === 'GET') return show(200);
     if (req.method !== 'POST') return html(405, '<h1>열 수 없는 요청이에요</h1>');
     let raw = '';
@@ -826,6 +868,10 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
         const r = await social.finish(p, req, url);
         if (r.error) return loginPage(res, 400, safeNext(r.next), r.error, { 'set-cookie': r.clear });
         const { uid } = await users.fromIdentity(r);
+        // 추천·미팅 안내·선물 링크로 들어와 가입했으면 링크를 보낸 사람이 추천인(14일 안, 한 번)
+        const ref = refFromCookie(req);
+        if (ref) await referrals.trySet(uid, ref.code, ref.via);
+        if (ref) r.clear = [].concat(r.clear ?? [], clearRef());
         if (r.app) {
           // 앱에서 시작한 로그인: 브라우저에는 쿠키를 남기지 않고 한 번용 코드로 앱에 돌려보냅니다.
           // 사용자가 누른 로그인에서 이어지는 302라야 Chrome 맞춤 탭이 ttemachim:// 앱 주소로 넘겨 줍니다(본문은 넘어가지 않을 때 대비).
@@ -834,7 +880,7 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
           res.writeHead(302, { ...PAGE_HEADERS, location: to, 'set-cookie': r.clear });
           return res.end(page('앱으로 돌아가기', back.inner, back.head));
         }
-        return redirect(safeNext(r.next), { 'set-cookie': [auth.sessionCookie(uid), r.clear] });
+        return redirect(safeNext(r.next), { 'set-cookie': [auth.sessionCookie(uid)].concat(r.clear ?? []) });
       }
       if (url.pathname === '/logout' && req.method === 'POST') {
         if (!auth) return redirect('/');
@@ -855,6 +901,19 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
       if (keyPath) { res.setHeader('x-robots-tag', 'noindex, nofollow'); res.setHeader('referrer-policy', 'no-referrer'); res.setHeader('cache-control', 'no-store'); return mcp(req, res, keyPath[1]); }
       // 구독 캘린더(구글·애플·아웃룩이 로그인 없이 가져감). 주소의 토큰이 곧 열쇠라 기록에 주소를 남기지 않습니다.
       // 미팅 안내 링크(로그인 없이 상대가 여는 한 장). 스크립트 없이 폼만 써요.
+      // 추천 링크: 코드를 쿠키에 담고 앱(로그인)으로
+      const rp = /^\/r\/([^/]{1,12})$/.exec(url.pathname);
+      if (rp && req.method === 'GET') {
+        const code = rp[1].toUpperCase();
+        const owner = CODE_RE.test(code) ? await referrals.ownerOfCode(code) : null;
+        if (!owner || !auth) return redirect('/');
+        const me = await currentUser(req);
+        if (me) { await referrals.trySet(me, code, 'link'); return redirect('/'); }
+        return redirect('/login', { 'set-cookie': refCookie(code, 'link') });
+      }
+      // 선물 링크: 1달 무료이용권 받기
+      const gp = /^\/g\/([^/]{1,32})$/.exec(url.pathname);
+      if (gp) return giftPage(req, res, gp[1]);
       const sp = /^\/s\/([A-Za-z0-9_-]{24})(?:\/(ics|gcal))?$/.exec(url.pathname);
       if (sp) return sharePublic(req, res, sp[1], sp[2]);
       const calPath = /^\/cal\/([A-Za-z0-9_-]{1,64})\.ics$/.exec(url.pathname);
@@ -883,7 +942,7 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
       }
       if (url.pathname === '/api/cron/billing') {
         if (!cronSecret || req.headers.authorization !== `Bearer ${cronSecret}`) return send(401, { error: '권한이 없어요.' });
-        return send(200, await billing.runDaily());
+        return send(200, { ...(await billing.runDaily()), referrals: await referrals.grantMonthly() });
       }
       // 구글 플레이 실시간 개발자 알림(Pub/Sub 푸시, 로그인 없이 옴). 주소의 ?token=으로 확인하고 상태는 구글에 다시 물어 고칩니다.
       if (url.pathname === '/api/billing/play/rtdn' && req.method === 'POST') {

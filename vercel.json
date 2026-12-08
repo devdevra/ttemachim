@@ -30,6 +30,14 @@
       "destination": "/api/index"
     },
     {
+      "source": "/r/:code",
+      "destination": "/api/index"
+    },
+    {
+      "source": "/g/:code",
+      "destination": "/api/index"
+    },
+    {
       "source": "/admin/:path*",
       "destination": "/api/index"
     },

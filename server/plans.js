@@ -3,6 +3,7 @@
 //   free      기본
 //   active    결제됨. periodEnd(다음 결제일)까지 유료, 그날 크론이 다시 결제
 //   canceled  해지 신청. periodEnd까지 유료, 그 뒤 free
+//   voucher   1달 무료이용권. periodEnd까지 유료, 그 뒤 free(자동 결제 없음)
 //   past_due  결제 실패. 실패한 때부터 GRACE_DAYS 동안 유료, 그 뒤 free
 // 근거: 5단계 설계 문서(때마침 5단계 설계: 유료·MCP 연동).
 
@@ -25,6 +26,8 @@ export function effectivePlan(rec, nowMs = Date.now()) {
   const end = rec?.periodEnd ? Date.parse(rec.periodEnd) : NaN;
   if (status === 'active') return { status, paid: true, until: rec.periodEnd ?? null };
   if (status === 'canceled' && end > nowMs) return { status, paid: true, until: rec.periodEnd };
+  // 1달 무료이용권(referrals.js): 끝나는 날까지 유료, 자동 결제 없음
+  if (status === 'voucher' && end > nowMs) return { status, paid: true, until: rec.periodEnd };
   if (status === 'past_due') {
     const graceEnd = Date.parse(rec.pastDueSince) + GRACE_DAYS * DAY;
     if (graceEnd > nowMs) return { status, paid: true, until: new Date(graceEnd).toISOString() };
