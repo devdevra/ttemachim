@@ -4,6 +4,7 @@
 //   active    결제됨. periodEnd(다음 결제일)까지 유료, 그날 크론이 다시 결제
 //   canceled  해지 신청. periodEnd까지 유료, 그 뒤 free
 //   voucher   1달 무료이용권. periodEnd까지 유료, 그 뒤 free(자동 결제 없음)
+//   prelaunch 저장되는 값은 아님. 프리런칭 참여자가 열린 동안 get()이 돌려주는 상태(prelaunch.js)
 //   past_due  결제 실패. 실패한 때부터 GRACE_DAYS 동안 유료, 그 뒤 free
 // 근거: 5단계 설계 문서(때마침 5단계 설계: 유료·MCP 연동).
 
@@ -35,18 +36,25 @@ export function effectivePlan(rec, nowMs = Date.now()) {
   return { status: 'free', paid: false, until: null };
 }
 
-export function createPlans(store, users, { now = () => Date.now() } = {}) {
+export function createPlans(store, users, { now = () => Date.now(), prelaunch = null } = {}) {
   const key = uid => users.key(uid, 'plan');
   return {
     key,
     async raw(uid) { return (await store.get(key(uid))) ?? { status: 'free' }; },
     async get(uid) {
       if (ALWAYS_PAID.has(uid)) return { status: 'active', paid: true, until: null, always: true };
-      return effectivePlan(await store.get(key(uid)), now());
+      const p = effectivePlan(await store.get(key(uid)), now());
+      // 프리런칭 참여자(prelaunch.js): 진짜 유료가 아니고 프리런칭이 열려 있는 동안만 유료. 닫으면 바로 무료.
+      if (!p.paid && prelaunch && (await prelaunch.active(uid))) return { status: 'prelaunch', paid: true, until: null, prelaunch: true };
+      return p;
     },
     async isPaid(uid) { return (await this.get(uid)).paid; },
     async set(uid, rec) { await store.set(key(uid), { ...rec, updatedAt: new Date(now()).toISOString() }); },
-    async aiLimit(uid, limits = AI_LIMITS) { return (await this.get(uid)).paid ? limits.paid : limits.free; }
+    async aiLimit(uid, limits = AI_LIMITS) {
+      const p = await this.get(uid);
+      if (p.prelaunch) return Math.min(limits.paid, (await prelaunch.config()).aiPerDay);
+      return p.paid ? limits.paid : limits.free;
+    }
   };
 }
 
