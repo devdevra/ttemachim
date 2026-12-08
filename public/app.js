@@ -697,24 +697,34 @@ async function say(text) {
 // 아이콘: Claude·Claude Code·Cursor는 Simple Icons(CC0) 도형. 나머지는 공식 파일을 받기 전까지 글자 배지.
 const b64 = s => btoa(String.fromCharCode(...new TextEncoder().encode(s)));
 // AI 비서에게 붙여 넣을 연동 프롬프트. 직접 연결할 수 있으면 연결하고, 아니면 사용자에게 단계를 안내하게 합니다.
-const agentPrompt = (url, app) => `때마침(사주 기반 일정 비서)을 MCP로 연결해 줘.
+// 개인 MCP 주소(유료)가 있으면 그 주소와 "인증 없음"으로, 없으면 OAuth 주소로 씁니다.
+const agentPrompt = (url, app, personal) => `때마침(사주 기반 일정 비서)을 MCP로 연결해 줘.
 - MCP 서버 주소: ${url}
-- 방식: Streamable HTTP, OAuth 로그인 (처음 연결할 때 때마침 비밀번호로 한 번 허용)
+- 방식: ${personal ? 'Streamable HTTP, 인증 없음 (주소 안에 내 전용 열쇠가 들어 있어 로그인 없이 연결돼)' : 'Streamable HTTP, OAuth 로그인 (처음 연결할 때 때마침 계정으로 한 번 허용)'}
 - 쓸 수 있는 도구: 일정 보기, 일진 보기, 일정 후보 올리기 (일정은 때마침 앱에서 내가 승인해야 들어가)
 ${app}에서 직접 연결할 수 있으면 연결하고, 연결되면 오늘 일진과 이번 주 일정을 보여 줘.
-직접 연결할 수 없으면 내가 어디서 무엇을 눌러야 하는지 단계별로 알려 줘.`;
-const INTEGRATIONS = url => [
-  { id: 'chatgpt', name: 'ChatGPT', letter: 'G', open: 'https://chatgpt.com/',
-    connect: { href: 'https://chatgpt.com/plugins', cta: '플러그인 화면 열기' },
-    steps: '플러그인 화면에서 + > Add custom MCP server를 누르고 주소를 붙여 넣고, 인증은 OAuth로 고르세요. 위의 "내 MCP 주소"(유료)를 넣을 때는 인증을 No authentication으로 고르세요. 웹에서만 됩니다.' },
-  { id: 'claude', name: 'Claude', icon: '/assets/icons/claude.svg', open: p => `https://claude.ai/new?q=${encodeURIComponent(p)}`,
-    connect: { href: 'https://claude.ai/customize/connectors', cta: '커넥터 화면 열기' },
-    steps: '커넥터 화면에서 + Add > 커스텀 커넥터를 고르고 주소를 붙여 넣으세요. "내 MCP 주소"(유료)를 넣으면 로그인 창 없이 바로 연결돼요. Claude 무료 플랜은 커스텀 커넥터 1개까지예요.' },
-  { id: 'pickle', name: '피클', letter: '피', open: 'https://pickle.com/',
-    steps: '프롬프트를 피클 채팅에 붙여 넣으세요. 피클은 MCP 연동을 준비 중이라고 밝혔고, 아직 바깥 MCP 주소를 직접 넣는 방법은 공개되지 않았어요.' },
-  { id: 'vooy', name: 'vooy', letter: 'V', open: 'https://app.vooy.com/',
+직접 연결할 수 없으면 내가 어디서 무엇을 눌러야 하는지 단계별로 알려 줘.${personal ? '\n이 주소는 비밀번호와 같으니 다른 사람에게 보여 주지 마.' : ''}`;
+// Claude 커스텀 커넥터 설치 링크: 추가 창이 이름·주소가 채워진 채 열리고, 사용자가 확인해야 추가됩니다.
+//  claude.com/docs/connectors/building/directory-vs-custom (2026-12-08 확인)
+const claudeAddLink = url => `https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=${encodeURIComponent('때마침')}&connectorUrl=${encodeURIComponent(url)}`;
+// app: true면 안드로이드 앱에서 설치된 그 앱(ChatGPT·Claude·피클 등)으로 넘깁니다. 없으면 브라우저로 열려요.
+// chat: MCP를 직접 넣는 기능이 공개되지 않은 앱. 프롬프트만 보내므로 개인 주소가 그 앱 대화 기록에 남는다고 알립니다.
+const INTEGRATIONS = (url, personal) => [
+  { id: 'chatgpt', name: 'ChatGPT', letter: 'G', open: 'https://chatgpt.com/', app: true,
+    connect: { href: 'https://chatgpt.com/plugins', cta: '주소 복사하고 플러그인 화면 열기' },
+    steps: personal
+      ? '플러그인 화면에서 + > Add custom MCP server를 누르고, 복사된 주소를 붙여 넣고, 인증은 No authentication을 고르세요. 주소를 미리 채워 주는 링크는 ChatGPT에 없어요. 웹에서만 되고, 요금제에 따라 못 쓰거나 읽기만 될 수 있어요.'
+      : '플러그인 화면에서 + > Add custom MCP server를 누르고 주소를 붙여 넣고, 인증은 OAuth로 고르세요. 웹에서만 되고, 요금제에 따라 못 쓰거나 읽기만 될 수 있어요.' },
+  { id: 'claude', name: 'Claude', icon: '/assets/icons/claude.svg', open: p => `https://claude.ai/new?q=${encodeURIComponent(p)}`, app: true,
+    connect: { href: claudeAddLink(url), cta: 'Claude에 연결하기', noCopy: true },
+    steps: personal
+      ? '누르면 Claude 커넥터 추가 창이 내 주소가 채워진 채로 열려요. 내용을 보고 추가를 누르면 로그인 없이 연결돼요. Claude 무료 플랜은 커스텀 커넥터 1개까지예요.'
+      : '누르면 Claude 커넥터 추가 창이 주소가 채워진 채로 열려요. 추가를 누르고 때마침 계정으로 한 번 허용하세요. Claude 무료 플랜은 커스텀 커넥터 1개까지예요.' },
+  { id: 'pickle', name: '피클', letter: '피', open: 'https://pickle.com/ko', app: true, chat: true, cta: '프롬프트 복사하고 피클 열기',
+    steps: '프롬프트를 피클 채팅에 붙여 넣으세요. 피클은 아직 바깥 MCP 주소를 직접 넣는 방법을 공개하지 않았어요.' },
+  { id: 'vooy', name: 'vooy', letter: 'V', open: 'https://app.vooy.com/', app: true, chat: true, cta: '프롬프트 복사하고 vooy 열기',
     steps: '프롬프트를 vooy 채팅에 붙여 넣으세요. vooy도 바깥 MCP 주소를 직접 넣는 방법은 아직 공식 안내가 없어요.' },
-  { id: 'instinct', name: 'Instinct', letter: 'I', open: 'https://instinct.com/',
+  { id: 'instinct', name: 'Instinct', letter: 'I', open: 'https://instinct.com/', app: true, chat: true, cta: '프롬프트 복사하고 Instinct 열기',
     steps: '프롬프트를 Instinct에 보내세요. MCP 직접 연결은 아직 공식 안내가 없어요.' },
   { id: 'cursor', name: 'Cursor', icon: '/assets/icons/cursor.svg',
     connect: { href: `cursor://anysphere.cursor-deeplink/mcp/install?name=ttemachim&config=${encodeURIComponent(b64(JSON.stringify({ url })))}`, cta: 'Cursor에 설치', noCopy: true },
@@ -722,8 +732,9 @@ const INTEGRATIONS = url => [
   { id: 'vscode', name: 'VS Code', letter: 'VS',
     connect: { href: `vscode:mcp/install?${encodeURIComponent(JSON.stringify({ name: 'ttemachim', type: 'http', url }))}`, cta: 'VS Code에 설치', noCopy: true },
     steps: '누르면 VS Code가 열리고, 확인을 누르기 전에는 설치되지 않아요.' },
-  { id: 'claude-code', name: 'Claude Code', icon: '/assets/icons/claudecode.svg', command: `claude mcp add --transport http ttemachim ${url}`,
-    steps: '터미널에 붙여 넣으세요.' }
+  { id: 'claude-code', name: 'Claude Code', icon: '/assets/icons/claudecode.svg',
+    command: personal ? `claude mcp add --transport http ttemachim ${personal.endpoint} --header "Authorization: ${personal.header}"` : `claude mcp add --transport http ttemachim ${url}`,
+    steps: personal ? '터미널에 붙여 넣으세요. 열쇠를 주소 대신 헤더로 넣어 기록에 덜 남아요.' : '터미널에 붙여 넣으세요.' }
 ];
 const copy = async (text, st, ok) => {
   try { await navigator.clipboard.writeText(text); st.textContent = ok; return true; }
@@ -744,21 +755,31 @@ function renderMcp() {
   const sum = (id, on, yes, no) => { const n = $(id); n.textContent = on ? yes : no; n.classList.toggle('on', !!on); };
   sum('#cal-sum', su.calendar, '연결됨', '연결 안 됨'); sum('#push-sum', su.push, '켜짐', '꺼짐');
   renderPlan().then(renderMcpNote).finally(renderRef);
+  renderIntegrations();
+}
+// 개인 MCP 주소가 있고 유료면 그 주소로, 아니면 OAuth 주소로 연동 카드를 그립니다. 주소를 만들거나 바꾸면 다시 그려요.
+let mcpKey = null;
+function renderIntegrations() {
+  const personal = mcpKey?.paid && mcpKey.url ? mcpKey : null;
+  const url = personal ? personal.url : state.mcp.url;
   const list = $('#integrations'); list.replaceChildren();
-  for (const it of INTEGRATIONS(url)) {
+  // 앱 안에서는 설치된 그 앱으로 넘기고(data-app), 웹에서는 새 탭으로 엽니다.
+  const linkAttrs = (href, toApp) => /^https:/.test(href) ? { target: '_blank', rel: 'noopener', ...(toApp ? { 'data-app': '1' } : {}) } : {};
+  for (const it of INTEGRATIONS(url, personal)) {
     const st = el('p', { class: 'status', role: 'status' });
     const actions = el('div', { class: 'row' });
     if (it.open) {
-      const prompt = agentPrompt(url, it.name);
+      const prompt = agentPrompt(url, it.name, !!personal);
       const href = typeof it.open === 'function' ? it.open(prompt) : it.open;
       // 링크 기본 동작으로 새 탭을 열고, 그사이 프롬프트를 클립보드에 넣습니다(팝업 차단을 피하려고 window.open 대신 a 태그).
-      actions.append(el('a', { class: 'btn primary linkbtn', href, target: '_blank', rel: 'noopener', onclick: () => { copy(prompt, st, `프롬프트를 복사했어요. ${it.name}에 붙여 넣으세요.`); } }, '프롬프트 복사하고 열기'));
+      actions.append(el('a', { class: `btn ${it.connect ? '' : 'primary '}linkbtn`, href, ...linkAttrs(href, it.app), onclick: () => { copy(prompt, st, `프롬프트를 복사했어요. ${it.name}에 붙여 넣으세요.`); } }, it.cta ?? '프롬프트 복사하고 열기'));
     }
-    if (it.connect) actions.append(el('a', { class: `btn ${it.open ? '' : 'primary '}linkbtn`, href: it.connect.href, ...(it.connect.href.startsWith('https:') ? { target: '_blank', rel: 'noopener' } : {}), onclick: () => { if (!it.connect.noCopy) copy(url, st, 'MCP 주소를 복사해 뒀어요. 열린 화면에 붙여 넣으세요.'); } }, it.connect.cta));
+    if (it.connect) actions.append(el('a', { class: 'btn primary linkbtn', href: it.connect.href, ...linkAttrs(it.connect.href, false), onclick: () => { if (!it.connect.noCopy) copy(url, st, 'MCP 주소를 복사해 뒀어요. 열린 화면에 붙여 넣으세요.'); } }, it.connect.cta));
     if (it.command) actions.append(el('button', { type: 'button', class: 'btn primary', onclick: () => copy(it.command, st, '명령을 복사했어요.') }, '명령 복사'));
+    const warn = personal && it.chat ? el('p', { class: 'small warn-line' }, '프롬프트에 내 MCP 주소가 들어 있어요. 주소는 비밀번호와 같고, 그 앱 대화 기록에 남아요. 걱정되면 나중에 위에서 새로 만들기를 누르세요.') : null;
     list.append(el('li', { class: 'integ' }, el('details', {},
       el('summary', {}, logo(it), el('span', { class: 'grow' }, it.name), chev()),
-      el('div', { class: 'integ-body' }, el('p', { class: 'muted small' }, it.steps), actions, st))));
+      el('div', { class: 'integ-body' }, ...[el('p', { class: 'muted small' }, it.steps), actions, warn, st].filter(Boolean)))));
   }
 }
 // 유료 플랜: 안드로이드 앱(TWA) 안 구글 플레이 결제만 받습니다(2026-12-07 결정). 웹 브라우저에서는 앱을 안내합니다.
@@ -918,6 +939,7 @@ async function renderMcpKey() {
   const box = $('#mcp-key');
   if (!state.login) { box.hidden = true; return; }
   let k; try { k = await api('/api/mcp-key'); } catch { box.hidden = true; return; }
+  mcpKey = k; renderIntegrations();
   box.hidden = false;
   const st = el('p', { class: 'status', role: 'status' });
   const act = fn => async () => { st.className = 'status'; st.textContent = ''; try { await fn(); } catch (e) { st.className = 'status bad'; st.textContent = e.message; } };
@@ -931,7 +953,7 @@ async function renderMcpKey() {
     const make = el('button', { type: 'button', class: 'btn primary', disabled: true, onclick: act(async () => { await api('/api/mcp-key', { consent: agree.checked }); await renderMcpKey(); }) }, '내 주소 만들기');
     agree.addEventListener('change', () => { make.disabled = !agree.checked; });
     box.replaceChildren(head,
-      el('p', { class: 'muted small' }, 'ChatGPT·Claude에서 인증을 "없음"으로 두고 이 주소만 붙여 넣으면 연결돼요. 주소 안에 내 전용 열쇠가 들어 있어서, 주소를 아는 사람은 내 일정을 보고 일정 후보를 올릴 수 있어요.'),
+      el('p', { class: 'muted small' }, 'ChatGPT·Claude에서 인증을 "없음"으로 두고 이 주소만 붙여 넣으면 연결돼요. 만들면 아래 AI 앱 연결 버튼과 프롬프트에 자동으로 들어가요. 주소 안에 내 전용 열쇠가 들어 있어서, 주소를 아는 사람은 내 일정을 보고 일정 후보를 올릴 수 있어요.'),
       el('label', { class: 'check', for: 'mk-agree' }, agree, ' 주소를 비밀번호처럼 나만 보관할게요.'), make, st);
     return;
   }

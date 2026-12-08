@@ -257,6 +257,7 @@ body.typing .composer { padding-bottom: calc(10px + var(--safe-b)) }
 .status { font-size: 14px; font-weight: 500; min-height: 1.4em }
 .status:empty { display: none }
 .status.bad, .small.bad { color: var(--mark) }
+.warn-line { color: var(--mark); margin: 8px 0 0 }
 .status.good { color: var(--ok) }
 .check { display: flex; gap: 10px; align-items: flex-start; font-weight: 400 !important; font-size: 14px !important; color: var(--fg) !important }
 .check input { margin-top: 2px }
