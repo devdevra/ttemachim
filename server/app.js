@@ -10,6 +10,7 @@ import { ruleTurn } from '../src/assistant/rulebot.js';
 import { eventsBlock } from '../src/assistant/blocks.js';
 import { randomUUID } from 'node:crypto';
 import { createProvider } from '../src/ai/index.js';
+import { SERVICE_MODEL } from '../src/ai/claude.js';
 import { fourPillars } from '../src/engine/pillars.js';
 import { lunarToSolar, lunarMonths, solarToLunar } from '../src/engine/lunar.js';
 import { holidayName } from '../src/content/holidays.js';
@@ -115,7 +116,8 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
   // 처음 다듬을 때 만들어요(서비스 AI 설정은 하나, 추론 강도만 낮춤).
   const canPolish = providerCfg.kind !== 'demo';
   let polisherInst = null;
-  const polisher = () => (polisherInst ??= providerFactory({ ...providerCfg, effort: 'low' }));
+  // 리포트 다듬기는 Haiku만 써요(제이크 결정 2026-12-09). 대화 모델 설정이 바뀌어도 그대로.
+  const polisher = () => (polisherInst ??= providerFactory({ ...providerCfg, ...(providerCfg.kind === 'claude' ? { model: SERVICE_MODEL } : {}), effort: 'low' }));
   const REPORT_KEYS = new Set([...REPORT_TOPICS.map(t => t.key), ...PILLAR_TOPICS]);
   const POLISH_PER_DAY = 40;
 

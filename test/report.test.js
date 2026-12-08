@@ -80,9 +80,9 @@ test('다듬기: 한 번 틀리면 다시 묻고, 계속 틀리면 null', async 
 });
 
 test('API: 첫 화면, 주제, 다듬은 글 저장 뒤 다시 쓰지 않음', async () => {
-  let calls = 0;
-  const providerFactory = () => ({ model: 'fake', complete: async ({ messages }) => { calls++; const t = JSON.parse(messages[0].text); return { text: JSON.stringify({ headline: '원칙을 지키는 단단한 사람이에요.', sections: t.sections.map(s => ({ h: s.h, body: `${s.body} 그래서 오늘도 한 걸음이에요.` })), actions: t.actions }) }; } });
-  const app = await createApp({ today: () => DAY, ai: { kind: 'claude', model: 'fake' }, providerFactory });
+  let calls = 0; const cfgs = [];
+  const providerFactory = cfg => (cfgs.push(cfg), { model: 'fake', complete: async ({ messages }) => { calls++; const t = JSON.parse(messages[0].text); return { text: JSON.stringify({ headline: '원칙을 지키는 단단한 사람이에요.', sections: t.sections.map(s => ({ h: s.h, body: `${s.body} 그래서 오늘도 한 걸음이에요.` })), actions: t.actions }) }; } });
+  const app = await createApp({ today: () => DAY, ai: { kind: 'claude', model: 'claude-sonnet-5-5' }, providerFactory });
   const srv = createServer(app.handle);
   await new Promise(r => srv.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${srv.address().port}`;
@@ -99,6 +99,7 @@ test('API: 첫 화면, 주제, 다듬은 글 저장 뒤 다시 쓰지 않음', a
     const p1 = await get('/api/report/topic?key=self&polish=1');
     assert.equal(p1.body.polished, true); assert.match(p1.body.sections[0].body, /한 걸음/);
     assert.equal(calls, 1);
+    assert.deepEqual([cfgs.at(-1).model, cfgs.at(-1).effort], ['claude-haiku-5-5', 'low']); // 다듬기는 Haiku만
     const p2 = await get('/api/report/topic?key=self');
     assert.equal(p2.body.polished, true); assert.equal(calls, 1); // 저장된 글
     assert.ok(p2.body.facts.length && p2.body.terms.length);
