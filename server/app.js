@@ -44,6 +44,8 @@ import { createKakaoCal, KakaoCalError } from './kakaocal.js';
 import { createSocialLogin, ssoButton } from './social.js';
 import { createAppAuth, APP_ORIGINS, APP_SCHEME, isChallenge, backToApp } from './appauth.js';
 import { createOAuthServer, SCOPE } from './oauth.js';
+import { reportOverview, reportTopic, freeView, TOPICS as REPORT_TOPICS, PILLAR_TOPICS } from '../src/content/report.js';
+import { polishTopic, polishKey } from '../src/content/report-polish.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const PUBLIC = join(ROOT, 'public');
@@ -109,6 +111,13 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
   // 서비스 AI는 운영자가 정한 하나(기본 Claude Haiku 5.5)만 씁니다. 사용자가 AI를 연결하지 않습니다.
   const providerCfg = ai;
   const provider = providerFactory(providerCfg);
+  // 사주 리포트 다듬기: 같은 모델, 추론은 낮게(글만 다듬으니까). 체험 모드에선 다듬지 않아요.
+  // 처음 다듬을 때 만들어요(서비스 AI 설정은 하나, 추론 강도만 낮춤).
+  const canPolish = providerCfg.kind !== 'demo';
+  let polisherInst = null;
+  const polisher = () => (polisherInst ??= providerFactory({ ...providerCfg, effort: 'low' }));
+  const REPORT_KEYS = new Set([...REPORT_TOPICS.map(t => t.key), ...PILLAR_TOPICS]);
+  const POLISH_PER_DAY = 40;
 
   // 내 컴퓨터 모드: 'local' 사용자의 일정을 파일에서 읽어 오고, 바뀌면 파일에도 씁니다.
   if (!auth) {
@@ -510,6 +519,35 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
     'GET /api/chart': async ctx => {
       const birth = birthOf(ctx.profile);
       return birth ? [200, natalChart(birth)] : [404, { error: '생년월일을 먼저 넣어 주세요.' }];
+    },
+    // 사주 리포트 첫 화면(주제 카드·네 기둥)
+    'GET /api/report': async ctx => {
+      const birth = birthOf(ctx.profile);
+      if (!birth) return [404, { error: '생년월일을 먼저 넣어 주세요.' }];
+      const paid = await paidOf(ctx);
+      return [200, { ...reportOverview(birth, today()), paid, polish: paid && canPolish }];
+    },
+    // 주제 하나: 뼈대는 알고리즘, 유료는 AI가 다듬은 글(저장해 두고 다시 쓰지 않아요). ?key=self&polish=1
+    'GET /api/report/topic': async (ctx, body, res, url) => {
+      const birth = birthOf(ctx.profile);
+      if (!birth) return [404, { error: '생년월일을 먼저 넣어 주세요.' }];
+      const key = url.searchParams.get('key') ?? '';
+      if (!REPORT_KEYS.has(key)) return [400, { error: '없는 주제예요.' }];
+      const topic = reportTopic(birth, key, today());
+      const paid = await paidOf(ctx);
+      if (!paid) return [200, { ...freeView(topic), polished: false, paid }];
+      const ck = `report:${ctx.uid}:${key}:${polishKey(topic)}`;
+      const saved = await store.get(ck);
+      if (saved) return [200, { ...topic, ...saved, polished: true, paid, locked: false }];
+      if (url.searchParams.get('polish') !== '1' || !canPolish || !topic.sections.length) return [200, { ...topic, polished: false, canPolish: canPolish && topic.sections.length > 0, paid, locked: false }];
+      const used = await store.incr(`reportpolish:${ctx.uid}:${today()}`, 86400);
+      if (used > POLISH_PER_DAY) return [200, { ...topic, polished: false, paid, locked: false, note: '오늘은 다듬기를 많이 써서 기본 문장으로 보여 드려요.' }];
+      const issues = [];
+      const out = await polishTopic(polisher(), topic, { onCheck: x => issues.push(...x) });
+      if (issues.length) console.log('[report] 다듬기 검사', JSON.stringify({ key, issues: [...new Set(issues)], ok: !!out }));
+      if (!out) return [200, { ...topic, polished: false, paid, locked: false }];
+      await store.set(ck, out, 400 * 86400);
+      return [200, { ...topic, ...out, polished: true, paid, locked: false }];
     },
     // 오늘을 만든 네 겹(10년·올해·이번 달·오늘)과 "그래서" 한 줄
     'GET /api/flow': async ctx => {
