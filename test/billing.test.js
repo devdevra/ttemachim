@@ -1,37 +1,59 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createHmac } from 'node:crypto';
+import { generateKeyPairSync, createVerify } from 'node:crypto';
 import { memoryStore } from '../server/store.js';
 import { createUsers } from '../server/users.js';
 import { createPlans, effectivePlan, addPeriod, AI_LIMITS } from '../server/plans.js';
-import { createBilling, billingMode } from '../server/billing.js';
+import { createBilling, billingMode, planFromPlay, parseServiceAccount, DEFAULT_PRODUCTS } from '../server/billing.js';
 
 const DAY = 864e5;
 const T0 = Date.parse('2026-12-01T03:00:00Z');
 
-function setup({ mode = 'fake', fetch, webhookSecret } = {}) {
+const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+const SA = { client_email: 'play@ttemachim.iam.gserviceaccount.com', private_key: privateKey.export({ type: 'pkcs8', format: 'pem' }), token_uri: 'https://oauth2.googleapis.com/token' };
+const PKG = 'app.vercel.ttemachim.twa';
+
+/** 구글 흉내: 서비스 계정 토큰 발급, 구독 조회·승인·해지. subs[토큰] = 구독. */
+function fakeGoogle() {
+  const subs = {}, calls = [];
+  const fetch = async (url, init = {}) => {
+    const u = new URL(url); calls.push({ path: u.pathname, method: init.method ?? 'GET', body: init.body, auth: init.headers?.authorization });
+    const ok = d => ({ ok: true, status: 200, json: async () => d });
+    if (u.href === SA.token_uri) {
+      const a = new URLSearchParams(init.body).get('assertion').split('.');
+      assert.ok(createVerify('RSA-SHA256').update(`${a[0]}.${a[1]}`).verify(publicKey, Buffer.from(a[2], 'base64url')), 'JWT 서명이 맞아야 함');
+      const claims = JSON.parse(Buffer.from(a[1], 'base64url'));
+      assert.equal(claims.scope, 'https://www.googleapis.com/auth/androidpublisher');
+      return ok({ access_token: 'ya29.test', expires_in: 3600 });
+    }
+    assert.equal(init.headers.authorization, 'Bearer ya29.test');
+    let m = /\/applications\/([^/]+)\/purchases\/subscriptionsv2\/tokens\/([^/:]+)(:cancel)?$/.exec(u.pathname);
+    if (m) {
+      assert.equal(decodeURIComponent(m[1]), PKG);
+      const sub = subs[decodeURIComponent(m[2])];
+      if (!sub) return { ok: false, status: 404, json: async () => ({}) };
+      if (m[3]) { sub.lineItems[0].autoRenewingPlan.autoRenewEnabled = false; sub.subscriptionState = 'SUBSCRIPTION_STATE_CANCELED'; return ok({}); }
+      return ok(structuredClone(sub));
+    }
+    m = /\/purchases\/subscriptions\/([^/]+)\/tokens\/([^/:]+):acknowledge$/.exec(u.pathname);
+    if (m) { subs[decodeURIComponent(m[2])].acknowledgementState = 'ACKNOWLEDGEMENT_STATE_ACKNOWLEDGED'; assert.ok(JSON.parse(init.body).externalAccountIds.obfuscatedAccountId.length <= 64); return { ok: true, status: 204, json: async () => ({}) }; }
+    throw new Error(`unexpected ${u.href}`);
+  };
+  const buy = (token, productId, { state = 'SUBSCRIPTION_STATE_ACTIVE', expiry, linked } = {}) => {
+    subs[token] = { subscriptionState: state, acknowledgementState: 'ACKNOWLEDGEMENT_STATE_PENDING', linkedPurchaseToken: linked, lineItems: [{ productId, expiryTime: expiry ?? '2027-01-01T03:00:00Z', autoRenewingPlan: { autoRenewEnabled: true }, latestSuccessfulOrderId: `GPA.000${Object.keys(subs).length}` }] };
+  };
+  return { fetch, subs, calls, buy };
+}
+
+function setup({ mode = 'play', fetch, rtdnToken = 'rtdn-secret' } = {}) {
   let t = T0;
   const store = memoryStore();
   const users = createUsers(store);
   const plans = createPlans(store, users, { now: () => t });
-  const billing = createBilling({ store, plans, mode, toss: { clientKey: 'test_ck_x', secretKey: 'test_sk_x', webhookSecret }, secret: 's', fetch, now: () => t, log: { error() {} } });
+  const billing = createBilling({ store, plans, mode, play: { packageName: PKG, serviceAccount: SA, rtdnToken }, secret: 's', fetch, now: () => t, log: { error() {} } });
   return { plans, billing, store, advance: days => { t += days * DAY; }, now: () => t };
 }
-
-/** 토스페이먼츠 흉내: 빌링키 발급과 승인. fail=true면 승인 거절. */
-function fakeToss() {
-  const calls = []; let fail = false;
-  const fetch = async (url, init) => {
-    const path = new URL(url).pathname, body = init.body ? JSON.parse(init.body) : null;
-    calls.push({ path, method: init.method, body, auth: init.headers.authorization });
-    const ok = data => ({ ok: true, status: 200, json: async () => data });
-    if (path === '/v1/billing/authorizations/issue') return ok({ billingKey: 'bk_real_123', customerKey: body.customerKey, card: { issuerCode: '61', number: '43301234****123*', cardType: '신용' } });
-    if (init.method === 'DELETE') return { ok: true, status: 200, json: async () => ({}) };
-    if (path.startsWith('/v1/billing/')) return fail ? { ok: false, status: 403, json: async () => ({ code: 'REJECT_CARD_PAYMENT', message: '한도초과 혹은 잔액부족' }) } : ok({ paymentKey: `pk_${calls.length}`, approvedAt: new Date().toISOString(), status: 'DONE' });
-    throw new Error(`unexpected ${path}`);
-  };
-  return { fetch, calls, setFail: v => { fail = v; } };
-}
+const push = (n, messageId = String(Math.random())) => JSON.stringify({ message: { data: Buffer.from(JSON.stringify({ version: '1.0', packageName: PKG, eventTimeMillis: String(T0), ...n })).toString('base64'), messageId }, subscription: 'projects/p/subscriptions/s' });
 
 test('플랜: 상태별로 유료 여부와 끝나는 날을 계산한다', () => {
   const now = T0;
@@ -57,111 +79,142 @@ test('플랜: 운영자와 로컬은 항상 유료, 대화 한도는 무료 10·
   assert.deepEqual(AI_LIMITS, { free: 10, paid: 50 });
 });
 
-test('결제 모드: 키가 있으면 toss, 가짜는 운영 배포에서 꺼진다', () => {
-  assert.equal(billingMode({ toss: { clientKey: 'a', secretKey: 'b' } }), 'toss');
+test('결제 모드: 패키지와 서비스 계정이 있으면 play, 가짜는 운영 배포에서 꺼진다', () => {
+  assert.equal(billingMode({ play: { packageName: PKG, serviceAccount: SA } }), 'play');
+  assert.equal(billingMode({ play: { packageName: PKG, serviceAccount: null } }), 'off');
   assert.equal(billingMode({ fake: true, production: false }), 'fake');
   assert.equal(billingMode({ fake: true, production: true }), 'off');
   assert.equal(billingMode({}), 'off');
+  // 서비스 계정 키: JSON 그대로나 base64 둘 다
+  assert.equal(parseServiceAccount(JSON.stringify(SA)).client_email, SA.client_email);
+  assert.equal(parseServiceAccount(Buffer.from(JSON.stringify(SA)).toString('base64')).client_email, SA.client_email);
+  assert.equal(parseServiceAccount('nope'), null);
 });
 
-test('토스: 카드 등록 → 빌링키 발급 → 첫 결제, 빌링키는 암호화해 저장', async () => {
-  const toss = fakeToss();
-  const { billing, plans, store } = setup({ mode: 'toss', fetch: toss.fetch });
-  const s = await billing.start('u1', 'month');
-  assert.equal(s.clientKey, 'test_ck_x');
-  assert.match(s.customerKey, /^tmc_[\w-]{22,}$/);
-  assert.equal(s.amount, 5900);
-  // 다른 고객 키로는 확인할 수 없다
-  await assert.rejects(billing.confirm('u1', { authKey: 'a', customerKey: 'tmc_other' }), /구독 요청/);
-  const v = await billing.confirm('u1', { authKey: 'auth_1', customerKey: s.customerKey });
+test('플레이 상태 → 플랜: 유예 기간은 유료, 보류·만료·대기는 무료', () => {
+  const sub = state => ({ subscriptionState: state, lineItems: [{ productId: 'ttemachim_month', expiryTime: '2027-01-01T00:00:00Z', autoRenewingPlan: { autoRenewEnabled: true } }] });
+  assert.equal(planFromPlay(sub('SUBSCRIPTION_STATE_ACTIVE')).status, 'active');
+  assert.equal(planFromPlay(sub('SUBSCRIPTION_STATE_IN_GRACE_PERIOD')).status, 'active');
+  assert.equal(planFromPlay(sub('SUBSCRIPTION_STATE_CANCELED')).status, 'canceled');
+  for (const s of ['SUBSCRIPTION_STATE_ON_HOLD', 'SUBSCRIPTION_STATE_PAUSED', 'SUBSCRIPTION_STATE_EXPIRED', 'SUBSCRIPTION_STATE_PENDING']) assert.equal(planFromPlay(sub(s)).status, 'free', s);
+});
+
+test('플레이: 앱에서 받은 토큰을 구글에 확인하고 승인한 뒤 유료로, 토큰은 암호화해 저장', async () => {
+  const g = fakeGoogle();
+  const { billing, plans, store } = setup({ fetch: g.fetch });
+  g.buy('tok-1', DEFAULT_PRODUCTS.month);
+  const v = await billing.verify('u1', { purchaseToken: 'tok-1', productId: DEFAULT_PRODUCTS.month });
   assert.equal(v.status, 'active');
-  assert.equal(v.periodEnd, '2027-01-01T03:00:00.000Z');
-  assert.deepEqual(v.card, { issuerCode: '61', last4: null, type: '신용' });
-  const charge = toss.calls.find(c => c.path === '/v1/billing/bk_real_123');
-  assert.deepEqual(charge.body, { amount: 5900, customerKey: s.customerKey, orderId: 'tm-u1-2026-12-01', orderName: '때마침 유료 플랜 1개월' });
-  assert.equal(charge.auth, `Basic ${Buffer.from('test_sk_x:').toString('base64')}`);
-  assert.doesNotMatch(JSON.stringify(await store.get(plans.key('u1'))), /bk_real_123/);
-  assert.equal((await billing.view('u1')).customerKey, undefined);
-  // 이미 유료면 다시 시작할 수 없다
-  await assert.rejects(billing.start('u1', 'year'), /이미 유료/);
+  assert.equal(v.paid, true);
+  assert.equal(v.period, 'month');
+  assert.equal(v.periodEnd, '2027-01-01T03:00:00Z');
+  assert.equal(g.subs['tok-1'].acknowledgementState, 'ACKNOWLEDGEMENT_STATE_ACKNOWLEDGED');
+  const raw = JSON.stringify(await plans.raw('u1'));
+  assert.doesNotMatch(raw, /tok-1/);
+  assert.doesNotMatch(JSON.stringify(v), /tok-1|token/);
+  assert.deepEqual(await store.get('billing:subs'), ['u1']);
+  // 서비스 계정 토큰은 한 번만 받아 다시 씁니다
+  await billing.verify('u1', { purchaseToken: 'tok-1' });
+  assert.equal(g.calls.filter(c => c.path === '/token').length, 1);
+  assert.equal(g.calls.filter(c => c.path.endsWith(':acknowledge')).length, 1);
 });
 
-test('토스: 첫 결제가 실패하면 빌링키를 지우고 무료로 남는다', async () => {
-  const toss = fakeToss(); toss.setFail(true);
-  const { billing, plans } = setup({ mode: 'toss', fetch: toss.fetch });
-  const s = await billing.start('u1', 'month');
-  await assert.rejects(billing.confirm('u1', { authKey: 'a', customerKey: s.customerKey }), /첫 결제가 되지 않았어요/);
-  assert.equal((await plans.get('u1')).paid, false);
-  assert.ok(toss.calls.some(c => c.method === 'DELETE'));
+test('플레이: 다른 계정의 구독 토큰은 가져갈 수 없고, 남의 상품·없는 토큰은 거절', async () => {
+  const g = fakeGoogle();
+  const { billing } = setup({ fetch: g.fetch });
+  g.buy('tok-1', DEFAULT_PRODUCTS.year);
+  await billing.verify('u1', { purchaseToken: 'tok-1' });
+  await assert.rejects(billing.verify('u2', { purchaseToken: 'tok-1' }), e => e.status === 409);
+  await assert.rejects(billing.verify('u2', { purchaseToken: 'tok-x' }), e => e.status === 400);
+  g.buy('tok-2', 'other_app_coins');
+  await assert.rejects(billing.verify('u2', { purchaseToken: 'tok-2' }), /구독 상품이 아니에요/);
+  await assert.rejects(billing.verify('u2', { purchaseToken: 'tok-1', productId: 'other' }), /구독 상품이 아니에요/);
 });
 
-test('매일 크론: 결제일에만 결제하고, 실패하면 3일 유예 뒤 무료', async () => {
-  const toss = fakeToss();
-  const { billing, plans, advance } = setup({ mode: 'toss', fetch: toss.fetch });
-  const s = await billing.start('u1', 'month');
-  await billing.confirm('u1', { authKey: 'a', customerKey: s.customerKey });
-  const charges = () => toss.calls.filter(c => c.method === 'POST' && c.path === '/v1/billing/bk_real_123').length;
+test('실시간 알림: 비밀값 확인, 구글에 다시 물어 해지·만료를 반영, 같은 메시지는 한 번만', async () => {
+  const g = fakeGoogle();
+  const { billing, plans } = setup({ fetch: g.fetch });
+  g.buy('tok-1', DEFAULT_PRODUCTS.month);
+  await billing.verify('u1', { purchaseToken: 'tok-1' });
+  const n = { subscriptionNotification: { version: '1.0', notificationType: 3, purchaseToken: 'tok-1' } };
+  assert.equal((await billing.rtdn(push(n), 'wrong')).status, 401);
+  assert.equal((await billing.rtdn('not json', 'rtdn-secret')).status, 400);
+  // 사용자가 구글 플레이에서 해지 → 기간 끝까지 유료
+  g.subs['tok-1'].subscriptionState = 'SUBSCRIPTION_STATE_CANCELED';
+  assert.equal((await billing.rtdn(push(n, 'm1'), 'rtdn-secret')).status, 200);
+  assert.equal((await plans.get('u1')).status, 'canceled');
+  assert.equal(await plans.isPaid('u1'), true);
+  // 만료
+  g.subs['tok-1'].subscriptionState = 'SUBSCRIPTION_STATE_EXPIRED';
+  const before = g.calls.length;
+  await billing.rtdn(push(n, 'm1'), 'rtdn-secret'); // 같은 메시지 → 다시 묻지 않음
+  assert.equal(g.calls.length, before);
+  await billing.rtdn(push({ subscriptionNotification: { notificationType: 13, purchaseToken: 'tok-1' } }, 'm2'), 'rtdn-secret');
+  assert.equal(await plans.isPaid('u1'), false);
+  // 모르는 토큰 알림은 조용히 넘김(앱이 확인을 보내면 그때 묶음), 다른 앱 알림도 무시
+  g.buy('tok-new', DEFAULT_PRODUCTS.month);
+  assert.equal((await billing.rtdn(push({ subscriptionNotification: { notificationType: 4, purchaseToken: 'tok-new' } }, 'm3'), 'rtdn-secret')).status, 200);
+  assert.equal((await billing.rtdn(JSON.stringify({ message: { data: Buffer.from(JSON.stringify({ packageName: 'other.app', testNotification: { version: '1.0' } })).toString('base64'), messageId: 'm4' } }), 'rtdn-secret')).status, 200);
+});
+
+test('실시간 알림: 월→연 바꾸기(새 토큰 + linkedPurchaseToken)는 같은 사람에게 이어 붙인다', async () => {
+  const g = fakeGoogle();
+  const { billing, plans } = setup({ fetch: g.fetch });
+  g.buy('tok-m', DEFAULT_PRODUCTS.month);
+  await billing.verify('u1', { purchaseToken: 'tok-m' });
+  g.subs['tok-m'].subscriptionState = 'SUBSCRIPTION_STATE_EXPIRED';
+  g.buy('tok-y', DEFAULT_PRODUCTS.year, { linked: 'tok-m', expiry: '2027-12-01T03:00:00Z' });
+  await billing.rtdn(push({ subscriptionNotification: { notificationType: 4, purchaseToken: 'tok-y' } }), 'rtdn-secret');
+  const v = await billing.view('u1');
+  assert.equal(v.period, 'year');
+  assert.equal(v.status, 'active');
+  assert.equal(g.subs['tok-y'].acknowledgementState, 'ACKNOWLEDGEMENT_STATE_ACKNOWLEDGED');
+  assert.equal(await plans.isPaid('u1'), true);
+});
+
+test('환불(voided) 알림이 오면 다시 물어 무료로', async () => {
+  const g = fakeGoogle();
+  const { billing, plans } = setup({ fetch: g.fetch });
+  g.buy('tok-1', DEFAULT_PRODUCTS.month);
+  await billing.verify('u1', { purchaseToken: 'tok-1' });
+  g.subs['tok-1'].subscriptionState = 'SUBSCRIPTION_STATE_EXPIRED';
+  await billing.rtdn(push({ voidedPurchaseNotification: { purchaseToken: 'tok-1', orderId: 'GPA.1', productType: 1, refundType: 1 } }), 'rtdn-secret');
+  assert.equal(await plans.isPaid('u1'), false);
+});
+
+test('매일 크론: 기간이 지난 구독만 다시 물어 갱신·만료를 반영', async () => {
+  const g = fakeGoogle();
+  const { billing, plans, advance } = setup({ fetch: g.fetch });
+  g.buy('tok-1', DEFAULT_PRODUCTS.month, { expiry: '2026-12-10T03:00:00Z' });
+  await billing.verify('u1', { purchaseToken: 'tok-1' });
+  assert.deepEqual(await billing.runDaily(), { checked: 0, ended: 0, failed: 0 });
   advance(10);
-  assert.deepEqual(await billing.runDaily(), { charged: 0, failed: 0, ended: 0 });
-  advance(21); // 2027-01-01
-  assert.equal((await billing.runDaily()).charged, 1);
-  assert.equal(charges(), 2);
-  assert.equal((await plans.raw('u1')).periodEnd, '2027-02-01T03:00:00.000Z');
-  assert.equal((await billing.runDaily()).charged, 0); // 같은 날 두 번 돌아도 한 번만
-  advance(31); toss.setFail(true); // 2027-02-01 실패
-  assert.equal((await billing.runDaily()).failed, 1);
-  assert.equal((await plans.get('u1')).status, 'past_due');
-  assert.equal((await plans.get('u1')).paid, true);
-  advance(1); await billing.runDaily(); advance(1); await billing.runDaily();
-  assert.equal((await plans.get('u1')).paid, true);
-  advance(1);
-  assert.equal((await billing.runDaily()).ended, 1);
-  assert.equal((await plans.get('u1')).paid, false);
-  assert.ok(toss.calls.some(c => c.method === 'DELETE'));
+  g.subs['tok-1'].lineItems[0].expiryTime = '2027-01-10T03:00:00Z'; // 알림을 놓친 갱신
+  assert.deepEqual(await billing.runDaily(), { checked: 1, ended: 0, failed: 0 });
+  assert.equal((await billing.view('u1')).periodEnd, '2027-01-10T03:00:00Z');
+  advance(40);
+  g.subs['tok-1'].subscriptionState = 'SUBSCRIPTION_STATE_EXPIRED';
+  assert.deepEqual(await billing.runDaily(), { checked: 1, ended: 1, failed: 0 });
+  assert.equal(await plans.isPaid('u1'), false);
+  assert.deepEqual(await billing.runDaily(), { checked: 0, ended: 0, failed: 0 });
 });
 
-test('매일 크론: 유예 중 결제가 되면 다시 active', async () => {
-  const toss = fakeToss();
-  const { billing, plans, advance } = setup({ mode: 'toss', fetch: toss.fetch });
-  const s = await billing.start('u1', 'month');
-  await billing.confirm('u1', { authKey: 'a', customerKey: s.customerKey });
-  advance(31); toss.setFail(true); await billing.runDaily();
-  toss.setFail(false); advance(1);
-  assert.equal((await billing.runDaily()).charged, 1);
-  const raw = await plans.raw('u1');
-  assert.equal(raw.status, 'active');
-  assert.equal(raw.pastDueSince, undefined);
+test('탈퇴: 다음 결제를 멈추고(개발자 해지) 토큰 연결을 지운다', async () => {
+  const g = fakeGoogle();
+  const { billing, store } = setup({ fetch: g.fetch });
+  g.buy('tok-1', DEFAULT_PRODUCTS.month);
+  await billing.verify('u1', { purchaseToken: 'tok-1' });
+  await billing.forget('u1');
+  const cancel = g.calls.find(c => c.path.endsWith(':cancel'));
+  assert.equal(JSON.parse(cancel.body).cancellationContext.cancellationType, 'DEVELOPER_REQUESTED_STOP_PAYMENTS');
+  assert.deepEqual(await store.get('billing:subs'), []);
+  // 같은 구글 구독을 새 계정이 이어 받을 수 있다(예전 계정은 지워짐)
+  g.subs['tok-1'].subscriptionState = 'SUBSCRIPTION_STATE_CANCELED';
+  assert.equal((await billing.verify('u2', { purchaseToken: 'tok-1' })).status, 'canceled');
 });
 
-test('해지: 기간 끝까지 쓰고 그 뒤 무료, 기간 안에는 해지 취소 가능', async () => {
-  const { billing, plans, advance } = setup();
-  await billing.start('u1', 'year');
-  assert.equal((await billing.cancel('u1')).status, 'canceled');
-  assert.equal((await plans.get('u1')).paid, true);
-  assert.equal((await billing.resume('u1')).status, 'active');
-  await billing.cancel('u1');
-  advance(366);
-  assert.equal((await plans.get('u1')).paid, false);
-  assert.equal((await billing.runDaily()).ended, 1);
-  await assert.rejects(billing.resume('u1'), /새로 구독/);
-  // 다시 구독할 수 있다
-  assert.equal((await billing.start('u1', 'month')).status, 'active');
-});
-
-test('웹훅: 서명이 맞고 5분 안이어야 받고, BILLING_DELETED면 다음 결제를 멈춘다', async () => {
-  const toss = fakeToss();
-  const { billing, plans, now } = setup({ mode: 'toss', fetch: toss.fetch, webhookSecret: 'whsec' });
-  const s = await billing.start('u1', 'month');
-  await billing.confirm('u1', { authKey: 'a', customerKey: s.customerKey });
-  const raw = JSON.stringify({ eventType: 'BILLING_DELETED', createdAt: '2026-12-01T12:00:00', data: { billingKey: 'bk_real_123', reason: null } });
-  const at = new Date(now()).toISOString();
-  const sig = createHmac('sha256', 'whsec').update(`${raw}:${at}`).digest('base64');
-  const h = (signature, time = at) => ({ 'tosspayments-webhook-signature': signature, 'tosspayments-webhook-transmission-time': time });
-  assert.equal((await billing.webhook(raw, h('v1:AAAA'))).status, 401);
-  assert.equal((await billing.webhook(raw, h(`v1:${sig}`, new Date(now() - 6 * 60e3).toISOString()))).status, 400);
-  assert.equal((await billing.webhook(raw, h(`v1:AAAA,v1:${sig}`))).status, 200);
-  const rec = await plans.raw('u1');
-  assert.equal(rec.status, 'canceled');
-  assert.equal(rec.billingKey, undefined);
-  assert.equal((await plans.get('u1')).paid, true); // 이번 기간 끝까지는 유료
+test('꺼진 모드에서는 확인을 받지 않는다', async () => {
+  const { billing } = setup({ mode: 'off' });
+  await assert.rejects(billing.verify('u1', { purchaseToken: 't' }), e => e.status === 503);
+  assert.equal((await billing.view('u1')).mode, 'off');
 });

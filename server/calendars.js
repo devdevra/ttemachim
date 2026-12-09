@@ -6,7 +6,7 @@ import { lookup as dnsLookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import { parseIcs } from '../src/calendar/ics.js';
 
-export const MAX_FEEDS = 3;
+export const MAX_FEEDS = 20; // 내부 상한. 실제 한도는 플랜으로 정해 max로 넘겨요.
 export const MAX_BYTES = 3 * 1024 * 1024;
 export const STALE_MS = 60 * 60e3;       // 앱을 열 때 이보다 오래됐으면 다시 가져옴
 export const MIN_GAP_MS = 10 * 60e3;     // '지금 가져오기'는 10분에 한 번
@@ -136,14 +136,21 @@ export function createCalendars({ users, secret, fetch, lookup, now = () => Date
     }
   }
 
+  /** 플랜 한도. 무료는 1개, 유료는 내부 상한까지(화면엔 개수를 쓰지 않아요). */
+  function full(doc, max) {
+    if (doc.feeds.length < Math.min(max, MAX_FEEDS)) return;
+    if (max < MAX_FEEDS) throw new CalendarError(`무료 플랜은 캘린더를 ${max}개까지 연결해요. 유료 플랜에서는 제한 없이 연결할 수 있어요.`, 403);
+    throw new CalendarError(`캘린더는 ${MAX_FEEDS}개까지 연결할 수 있어요.`);
+  }
+
   return {
     CalendarError,
     async list(uid) { return (await read(uid)).feeds.map(view); },
 
-    async addUrl(ctx, { url, consent }) {
+    async addUrl(ctx, { url, consent, max = MAX_FEEDS }) {
       if (consent !== true) throw new CalendarError('안내를 확인하고 동의해 주세요.');
       const doc = await read(ctx.uid);
-      if (doc.feeds.length >= MAX_FEEDS) throw new CalendarError(`캘린더는 ${MAX_FEEDS}개까지 연결할 수 있어요.`);
+      full(doc, max);
       const u = normalizeFeedUrl(url);
       if (doc.feeds.some(f => f.kind === 'url' && box.open(f.url) === u.href)) throw new CalendarError('이미 연결한 캘린더예요.');
       const { text, host } = await fetchFeed(u.href, { fetch, lookup });
@@ -154,12 +161,12 @@ export function createCalendars({ users, secret, fetch, lookup, now = () => Date
       return view(feed);
     },
 
-    async addFile(ctx, { text, name, consent }) {
+    async addFile(ctx, { text, name, consent, max = MAX_FEEDS }) {
       if (consent !== true) throw new CalendarError('안내를 확인하고 동의해 주세요.');
       if (typeof text !== 'string' || !text) throw new CalendarError('.ics 파일을 골라 주세요.');
       if (Buffer.byteLength(text) > MAX_BYTES) throw new CalendarError('파일이 너무 커요(3MB까지).', 413);
       const doc = await read(ctx.uid);
-      if (doc.feeds.length >= MAX_FEEDS) throw new CalendarError(`캘린더는 ${MAX_FEEDS}개까지 연결할 수 있어요.`);
+      full(doc, max);
       const label = String(name ?? '').replace(/\.ics$/i, '').trim().slice(0, 40) || '올린 파일';
       const feed = { id: newId(), kind: 'file', source: label, name: null };
       try { await apply(ctx, feed, text); } catch (e) { throw new CalendarError(e.message); }

@@ -1,0 +1,24 @@
+{
+  "appId": "app.ttemachim.android",
+  "appName": "때마침",
+  "webDir": "public",
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false
+  },
+  "server": {
+    "androidScheme": "https",
+    "hostname": "localhost"
+  },
+  "plugins": {
+    "PushNotifications": {
+      "presentationOptions": [
+        "badge",
+        "sound",
+        "alert"
+      ]
+    }
+  },
+  "backgroundColor": "#F5F7F4"
+}

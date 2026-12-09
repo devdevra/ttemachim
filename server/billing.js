@@ -1,25 +1,49 @@
-// 정기결제. 결제사와 이야기하는 곳은 이 파일뿐입니다.
+// 정기결제: 안드로이드 앱(Capacitor) 안 구글 플레이 결제 하나만 씁니다(제이크 결정 2026-12-07, 토스 제거).
+// 결제사와 이야기하는 곳은 이 파일뿐입니다.
 // 모드
-//   toss  토스페이먼츠 자동결제(빌링). TOSS_SECRET_KEY가 있을 때.
-//   fake  키 없이 흐름을 시험하는 가짜 결제. TTEMACHIM_BILLING_FAKE=1이고 운영 배포가 아닐 때만(누구나 공짜로 유료가 되면 안 되므로).
-//   off   둘 다 아니면 구독 버튼이 '준비 중'으로 보입니다.
-// 토스는 매달 알아서 청구하지 않으므로, 하루 한 번 크론(runDaily)이 결제일이 된 사람을 결제합니다.
-// 근거: 5단계 설계 문서, docs.tosspayments.com/guides/v2/billing, /reference(자동결제 승인, 빌링키 발급·삭제), /reference/using-api/webhook-events.
-import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { addPeriod, effectivePlan, GRACE_DAYS, PRICES } from './plans.js';
-import { randomToken } from './auth.js';
+//   play  플레이 결제. PLAY_PACKAGE_NAME(또는 ANDROID_PACKAGE_NAME)과 PLAY_SERVICE_ACCOUNT_JSON이 있을 때.
+//   fake  키 없이 흐름을 시험하는 가짜 플레이. TTEMACHIM_BILLING_FAKE=1이고 운영 배포가 아닐 때만.
+//   off   둘 다 아니면 구독 버튼 대신 '준비 중'.
+// 상품: 구독 상품 2개(월·연), 각각 기본 요금제 1개. 앱 플러그인은 상품 ID와 기본 요금제 ID를 함께 넘겨야 합니다.
+// 흐름(2026-12-07 공식 문서 기준)
+//   1. 앱의 네이티브 결제 플러그인(@capgo/native-purchases, Play Billing Library)이 구글 결제창을 띄움 → purchaseToken.
+//      플러그인의 자동 승인은 끄고(autoAcknowledgePurchases:false) 서버가 확인한 뒤 승인합니다.
+//   2. 서버가 토큰을 구글에 직접 물어 상태를 확인(purchases.subscriptionsv2.get)하고, 3일 안에 승인(purchases.subscriptions.acknowledge).
+//      승인하지 않으면 구글이 환불하고 구독을 거둡니다.
+//   3. 갱신·해지·만료·환불은 실시간 개발자 알림(RTDN, Pub/Sub 푸시)으로 오고, 알림은 "바뀌었다"는 신호일 뿐이라 매번 구글에 다시 물어 상태를 고칩니다.
+//      developer.android.com/google/play/billing/rtdn-reference
+//   4. 하루 한 번 크론이 기간이 지난 구독을 다시 물어(알림을 놓쳤을 때 대비) 정리합니다.
+// 해지는 구글 플레이 구독 관리에서 사용자가 합니다. 탈퇴할 때만 서버가 다음 결제를 멈춥니다(subscriptionsv2.cancel).
+import { createCipheriv, createDecipheriv, createHash, createHmac, createSign, randomBytes } from 'node:crypto';
+import { PRICES, addPeriod } from './plans.js';
+import { safeEqual } from './auth.js';
 
-const TOSS_API = 'https://api.tosspayments.com';
+const API = 'https://androidpublisher.googleapis.com/androidpublisher/v3/applications';
+const SCOPE = 'https://www.googleapis.com/auth/androidpublisher';
 const SUBS = 'billing:subs';
-const ORDER_NAME = { month: '때마침 유료 플랜 1개월', year: '때마침 유료 플랜 1년' };
+const DAY = 864e5;
+export const DEFAULT_PRODUCTS = { month: 'ttemachim_month', year: 'ttemachim_year' };
+export const DEFAULT_BASE_PLANS = { month: 'monthly', year: 'yearly' };
+// 7일 무료 체험: 플레이 콘솔에서 월 구독 기본 요금제(monthly)에 만드는 혜택 ID. 자격(처음 구독하는 사람만)은 구글이 판단해요.
+export const DEFAULT_TRIAL_OFFER = 'free-trial-7d';
+export const TRIAL_DAYS = 7;
 
-export function billingMode({ toss, fake, production }) {
-  if (toss?.secretKey && toss?.clientKey) return 'toss';
+export function billingMode({ play, fake, production }) {
+  if (play?.packageName && play?.serviceAccount?.client_email && play?.serviceAccount?.private_key) return 'play';
   if (fake && !production) return 'fake';
   return 'off';
 }
 
-// 빌링키는 카드 결제 권한이라 저장소에 그대로 두지 않습니다(AES-256-GCM, 키는 운영 비밀값에서 유도).
+/** PLAY_SERVICE_ACCOUNT_JSON: 서비스 계정 키 JSON 그대로이거나 base64. 틀리면 null. */
+export function parseServiceAccount(raw) {
+  if (!raw) return null;
+  for (const text of [raw, (() => { try { return Buffer.from(raw, 'base64').toString('utf8'); } catch { return ''; } })()]) {
+    try { const j = JSON.parse(text); if (j?.client_email && j?.private_key) return j; } catch {}
+  }
+  return null;
+}
+
+// 구매 토큰은 그 구독을 조회·해지할 수 있는 값이라 저장소에 그대로 두지 않습니다(AES-256-GCM).
 function sealer(secret) {
   const key = createHash('sha256').update(`ttemachim:billing:${secret}`).digest();
   return {
@@ -28,140 +52,186 @@ function sealer(secret) {
   };
 }
 
-export function createBilling({ store, plans, mode, toss = {}, secret, fetch: f = globalThis.fetch, now = () => Date.now(), log = console }) {
-  const box = sealer(secret ?? 'local');
-  const auth = toss.secretKey ? `Basic ${Buffer.from(`${toss.secretKey}:`).toString('base64')}` : null;
-  const iso = () => new Date(now()).toISOString();
+const err = (status, message, code) => Object.assign(new Error(message), { status, ...(code ? { code } : {}) });
 
-  async function tossCall(method, path, body) {
-    const res = await f(`${TOSS_API}${path}`, { method, headers: { authorization: auth, 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(65_000) });
-    const data = res.status === 204 ? {} : await res.json().catch(() => ({}));
-    if (!res.ok) { const e = new Error(data.message ?? `토스페이먼츠 오류 ${res.status}`); e.code = data.code ?? 'toss_error'; e.status = res.status; throw e; }
-    return data;
+/** 플레이 구독 상태 → 우리 플랜 상태. 유예 기간(IN_GRACE_PERIOD)은 구글이 이용을 허락하므로 유료로 둡니다. */
+export function planFromPlay(sub) {
+  const line = sub.lineItems?.[0] ?? {};
+  const s = sub.subscriptionState;
+  const status = s === 'SUBSCRIPTION_STATE_ACTIVE' || s === 'SUBSCRIPTION_STATE_IN_GRACE_PERIOD' ? 'active'
+    : s === 'SUBSCRIPTION_STATE_CANCELED' ? 'canceled'
+    : 'free'; // PENDING, PAUSED, ON_HOLD, EXPIRED, PENDING_PURCHASE_CANCELED
+  // 무료 체험 중이면 offerPhase.freeTrial이 옴(subscriptionsv2, 2026-12 문서)
+  const trial = !!line.offerPhase?.freeTrial;
+  return { status, trial, offerId: line.offerDetails?.offerId ?? null, productId: line.productId ?? null, periodEnd: line.expiryTime ?? null, autoRenew: !!line.autoRenewingPlan?.autoRenewEnabled, state: s ?? null, grace: s === 'SUBSCRIPTION_STATE_IN_GRACE_PERIOD', pending: s === 'SUBSCRIPTION_STATE_PENDING', test: !!sub.testPurchase };
+}
+
+export function createBilling({ store, plans, mode, play = {}, secret, fetch: f = globalThis.fetch, now = () => Date.now(), log = console }) {
+  const box = sealer(secret ?? 'local');
+  const products = { ...DEFAULT_PRODUCTS, ...(play.products ?? {}) };
+  const basePlans = { ...DEFAULT_BASE_PLANS, ...(play.basePlans ?? {}) };
+  const trialOffer = play.trialOffer ?? DEFAULT_TRIAL_OFFER;
+  const periodOf = id => Object.keys(products).find(k => products[k] === id) ?? null;
+  const tokKey = token => `play:tok:${createHash('sha256').update(String(token)).digest('hex')}`;
+  // 구글에 넘기는 계정 표시(64자 이하). 우리 사용자 번호를 그대로 보내지 않습니다.
+  const accountTag = uid => createHmac('sha256', `ttemachim:play:${secret ?? 'local'}`).update(uid).digest('hex').slice(0, 40);
+  const fakeSubs = new Map(); // fake 모드: 토큰 → 구독(시험용)
+
+  let access = null;
+  async function accessToken() {
+    if (access && access.exp > now() + 60e3) return access.token;
+    const sa = play.serviceAccount, iat = Math.floor(now() / 1000);
+    const enc = o => Buffer.from(JSON.stringify(o)).toString('base64url');
+    const unsigned = `${enc({ alg: 'RS256', typ: 'JWT' })}.${enc({ iss: sa.client_email, scope: SCOPE, aud: sa.token_uri ?? 'https://oauth2.googleapis.com/token', iat, exp: iat + 3600 })}`;
+    const sig = createSign('RSA-SHA256').update(unsigned).sign(sa.private_key).toString('base64url');
+    const r = await f(sa.token_uri ?? 'https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: `${unsigned}.${sig}` }).toString(), signal: AbortSignal.timeout(20_000) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok || !d.access_token) throw err(502, '구글 결제 서버에 연결하지 못했어요.', 'play_auth');
+    access = { token: d.access_token, exp: now() + (d.expires_in ?? 3600) * 1000 };
+    return access.token;
   }
+  async function playCall(method, path, body) {
+    const r = await f(`${API}/${encodeURIComponent(play.packageName)}${path}`, { method, headers: { authorization: `Bearer ${await accessToken()}`, 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(30_000) });
+    const d = r.status === 204 ? {} : await r.json().catch(() => ({}));
+    if (!r.ok) throw err(r.status === 404 || r.status === 400 || r.status === 410 ? 400 : 502, r.status === 404 || r.status === 410 ? '구글 플레이에서 이 구매를 찾지 못했어요.' : '구글 결제 서버에서 답이 오지 않았어요. 잠시 뒤에 다시 시도해 주세요.', `play_${r.status}`);
+    return d;
+  }
+  const getSub = token => mode === 'fake' ? (fakeSubs.get(token) ?? Promise.reject(err(400, '구글 플레이에서 이 구매를 찾지 못했어요.'))) : playCall('GET', `/purchases/subscriptionsv2/tokens/${encodeURIComponent(token)}`);
+  async function acknowledge(token, productId, uid) {
+    if (mode === 'fake') { const s = fakeSubs.get(token); if (s) s.acknowledgementState = 'ACKNOWLEDGEMENT_STATE_ACKNOWLEDGED'; return; }
+    await playCall('POST', `/purchases/subscriptions/${encodeURIComponent(productId)}/tokens/${encodeURIComponent(token)}:acknowledge`, { externalAccountIds: { obfuscatedAccountId: accountTag(uid) } });
+  }
+
   const subs = async () => (await store.get(SUBS)) ?? [];
   const addSub = async uid => { const l = await subs(); if (!l.includes(uid)) await store.set(SUBS, [...l, uid]); };
   const dropSub = async uid => { const l = await subs(); if (l.includes(uid)) await store.set(SUBS, l.filter(x => x !== uid)); };
 
-  /** 한 번 결제. 같은 사람·같은 결제일이면 orderId가 같아 두 번 청구되지 않습니다. */
-  async function chargeOnce(uid, rec, dueIso) {
-    const amount = PRICES[rec.period];
-    const orderId = `tm-${uid}-${dueIso.slice(0, 10)}`.slice(0, 64);
-    if (mode === 'fake') return { orderId, amount, approvedAt: iso(), method: 'fake' };
-    const r = await tossCall('POST', `/v1/billing/${encodeURIComponent(box.open(rec.billingKey))}`, { amount, customerKey: rec.customerKey, orderId, orderName: ORDER_NAME[rec.period] });
-    return { orderId, amount, approvedAt: r.approvedAt ?? iso(), paymentKey: r.paymentKey ?? null, method: 'toss' };
+  /** 구글에서 받은 구독으로 그 사람의 플랜을 고칩니다. 승인이 안 됐으면 여기서 승인합니다. */
+  async function apply(uid, token, sub) {
+    const p = planFromPlay(sub);
+    const period = periodOf(p.productId);
+    if (!period) throw err(400, '때마침 구독 상품이 아니에요.');
+    if (sub.acknowledgementState === 'ACKNOWLEDGEMENT_STATE_PENDING' && p.status !== 'free') await acknowledge(token, p.productId, uid);
+    const rec = await plans.raw(uid);
+    const history = [...(rec.history ?? []), { at: new Date(now()).toISOString(), state: p.state, orderId: sub.lineItems?.[0]?.latestSuccessfulOrderId ?? null, test: p.test || undefined }].slice(-24);
+    await plans.set(uid, { status: p.status, source: 'play', trial: p.trial || undefined, trialUsed: rec.trialUsed || p.trial || undefined, period, productId: p.productId, periodEnd: p.periodEnd, autoRenew: p.autoRenew, grace: p.grace || undefined, pending: p.pending || undefined, token: box.seal(token), consentAt: rec.consentAt ?? new Date(now()).toISOString(), history });
+    await store.set(tokKey(token), uid);
+    if (p.status === 'free') await dropSub(uid); else await addSub(uid);
+    return p;
   }
-  async function removeKey(rec) {
-    if (mode !== 'toss' || !rec?.billingKey) return;
-    try { await tossCall('DELETE', `/v1/billing/${encodeURIComponent(box.open(rec.billingKey))}`); } catch (e) { log.error('[billing] 빌링키 삭제 실패', e.code ?? e.message); }
+  /** 토큰의 주인 찾기. 새 토큰이면 업그레이드·재구독 때 구글이 알려 주는 예전 토큰(linkedPurchaseToken)으로 찾습니다. */
+  async function ownerOf(token, sub) {
+    const direct = await store.get(tokKey(token));
+    if (direct) return direct;
+    return sub?.linkedPurchaseToken ? (await store.get(tokKey(sub.linkedPurchaseToken))) ?? null : null;
   }
-  const pushHistory = (rec, item) => [...(rec.history ?? []), item].slice(-24);
+  async function refresh(token) {
+    const sub = await getSub(token);
+    const uid = await ownerOf(token, sub);
+    if (!uid) return null; // 아직 앱이 확인 요청을 보내지 않은 구매. 앱이 보내면 그때 묶습니다.
+    return apply(uid, token, sub);
+  }
 
   return {
     mode,
-    /** 화면에 보여 줄 구독 정보(빌링키와 고객 키는 빼고). */
+    products,
+    basePlans,
+    /** 화면에 보여 줄 구독 정보(토큰은 빼고). */
     async view(uid) {
       const p = await plans.get(uid), rec = await plans.raw(uid);
-      return { mode, prices: PRICES, status: p.status, paid: p.paid, always: !!p.always, period: rec.period ?? null, until: p.until, periodEnd: rec.periodEnd ?? null, card: rec.card ?? null, graceDays: GRACE_DAYS };
+      // 체험 자격: 앱에서는 구글이 자격 있는 사람에게만 체험 혜택을 돌려줘요. 서버는 이 계정이 구독한 적이 없을 때만 안내해요.
+      const trialEligible = !rec.productId && !rec.trialUsed && !p.paid;
+      return { mode, prices: PRICES, products, basePlans, trialOffer, trialDays: TRIAL_DAYS, trialEligible, trial: !!rec.trial && p.paid, packageName: play.packageName ?? null, status: p.status, paid: p.paid, always: !!p.always, period: rec.period ?? null, until: p.until, periodEnd: rec.periodEnd ?? null, autoRenew: rec.autoRenew ?? null, grace: !!rec.grace, pending: !!rec.pending, source: rec.source ?? null };
     },
-    /** 구독 시작. toss면 카드 등록 창을 열 값을, fake면 바로 결제 완료. */
-    async start(uid, period) {
-      if (!PRICES[period]) throw Object.assign(new Error('기간은 month나 year예요.'), { status: 400 });
-      if (mode === 'off') throw Object.assign(new Error('결제가 아직 준비되지 않았어요.'), { status: 503 });
-      const cur = await plans.get(uid);
-      if (cur.paid && cur.status !== 'canceled') throw Object.assign(new Error('이미 유료 플랜을 쓰고 있어요.'), { status: 409 });
-      const rec = await plans.raw(uid);
-      const customerKey = rec.customerKey ?? `tmc_${randomToken(24)}`;
-      await plans.set(uid, { ...rec, customerKey, pendingPeriod: period });
-      if (mode === 'fake') return this.confirm(uid, { authKey: 'fake', customerKey });
-      return { mode, clientKey: toss.clientKey, customerKey, amount: PRICES[period], orderName: ORDER_NAME[period] };
+    /** 앱에서 결제를 마치거나 예전 구매를 되살릴 때: 토큰을 구글에 확인하고 이 사람에게 묶습니다. */
+    async verify(uid, { purchaseToken, productId }) {
+      if (mode === 'off') throw err(503, '결제가 아직 준비되지 않았어요.');
+      const token = String(purchaseToken ?? '');
+      if (!token || token.length > 4096) throw err(400, '구매 정보가 없어요.');
+      if (productId && !periodOf(String(productId))) throw err(400, '때마침 구독 상품이 아니에요.');
+      const sub = await getSub(token);
+      const owner = await ownerOf(token, sub);
+      // 한 구글 계정의 구독을 다른 때마침 계정이 가져가지 못하게 합니다.
+      if (owner && owner !== uid) throw err(409, '이 구독은 다른 때마침 계정에 연결돼 있어요. 처음 구독한 계정으로 로그인해 주세요.');
+      await apply(uid, token, sub);
+      return this.view(uid);
     },
-    /** 카드 등록 창에서 돌아온 authKey로 빌링키를 받고 첫 결제. */
-    async confirm(uid, { authKey, customerKey }) {
+    /** 탈퇴: 다음 결제를 멈추고(사용자 요청 해지와 달리 되살릴 수 없음) 연결을 지웁니다. 실패해도 탈퇴는 진행합니다. */
+    async forget(uid) {
       const rec = await plans.raw(uid);
-      if (!rec.pendingPeriod || !customerKey || customerKey !== rec.customerKey) throw Object.assign(new Error('구독 요청을 찾지 못했어요. 처음부터 다시 해 주세요.'), { status: 400 });
-      let billingKey, card = null;
-      if (mode === 'toss') {
-        const b = await tossCall('POST', '/v1/billing/authorizations/issue', { authKey, customerKey });
-        billingKey = box.seal(b.billingKey);
-        // 2024-06-01 버전부터 card.issuerCode, card.number(일부 가림)만 옵니다.
-        card = b.card ? { issuerCode: b.card.issuerCode ?? null, last4: /\d{4}$/.exec(String(b.card.number ?? ''))?.[0] ?? null, type: b.card.cardType ?? null } : null;
-      } else billingKey = box.seal('fake');
-      const start = iso(), period = rec.pendingPeriod;
-      const next = { ...rec, billingKey, card, period, pendingPeriod: undefined };
-      try {
-        const pay = await chargeOnce(uid, next, start);
-        await plans.set(uid, { ...next, status: 'active', periodStart: start, periodEnd: addPeriod(start, period), consentAt: start, history: pushHistory(rec, { ...pay, ok: true }) });
-      } catch (e) {
-        await removeKey(next);
-        await plans.set(uid, { ...rec, pendingPeriod: undefined });
-        throw Object.assign(new Error(`첫 결제가 되지 않았어요. ${e.message}`), { status: 402 });
+      if (rec.token) {
+        let token = null;
+        try { token = box.open(rec.token); } catch {}
+        if (token) {
+          if (mode === 'play' && ['active', 'canceled'].includes(rec.status) && rec.autoRenew !== false) {
+            try { await playCall('POST', `/purchases/subscriptionsv2/tokens/${encodeURIComponent(token)}:cancel`, { cancellationContext: { cancellationType: 'DEVELOPER_REQUESTED_STOP_PAYMENTS' } }); }
+            catch (e) { log.error('[billing] 탈퇴 해지 실패', e.code ?? e.message); }
+          }
+          await store.del?.(tokKey(token));
+        }
       }
-      await addSub(uid);
-      return this.view(uid);
+      await dropSub(uid);
     },
-    /** 해지: 이번 기간 끝까지는 쓰고 다음 결제는 하지 않음. 확인은 화면에서 한 번만. */
-    async cancel(uid) {
+    /**
+     * 1달 무료이용권: 구글 결제일 미루기(purchases.subscriptionsv2.defer). 다음 결제일이 한 달 뒤로 밀려 그달 결제가 0원.
+     * 구글 문서: 미루는 동안 구독은 유지되고 요금은 청구되지 않음, 한 번에 하루~1년. etag는 방금 읽은 구독 값.
+     * developers.google.com/android-publisher/api-ref/rest/v3/purchases.subscriptionsv2/defer
+     */
+    async defer(uid) {
+      if (mode === 'off') throw err(503, '결제가 아직 준비되지 않았어요.');
       const rec = await plans.raw(uid);
-      if (!['active', 'past_due'].includes(rec.status)) throw Object.assign(new Error('해지할 구독이 없어요.'), { status: 409 });
-      await plans.set(uid, { ...rec, status: rec.status === 'past_due' ? 'free' : 'canceled', canceledAt: iso() });
-      if (rec.status === 'past_due') { await removeKey(rec); await dropSub(uid); }
-      return this.view(uid);
+      if (rec.source !== 'play' || !rec.token) throw err(400, '구글 플레이 구독이 없어요.');
+      const token = box.open(rec.token);
+      const sub = await getSub(token);
+      const line = sub.lineItems?.[0] ?? {};
+      if (sub.subscriptionState !== 'SUBSCRIPTION_STATE_ACTIVE' || !line.autoRenewingPlan?.autoRenewEnabled) throw err(409, '자동 결제 중인 구독에서만 결제일을 미룰 수 있어요.');
+      const to = addPeriod(line.expiryTime, 'month');
+      const seconds = Math.round((Date.parse(to) - Date.parse(line.expiryTime)) / 1000);
+      if (mode === 'fake') { line.expiryTime = to; }
+      else await playCall('POST', `/purchases/subscriptionsv2/tokens/${encodeURIComponent(token)}:defer`, { deferralContext: { etag: sub.etag, deferDuration: `${seconds}s` } });
+      const p = await apply(uid, token, await getSub(token));
+      return { periodEnd: p.periodEnd };
     },
-    /** 해지 취소(기간이 남아 있을 때). */
-    async resume(uid) {
-      const rec = await plans.raw(uid);
-      if (rec.status !== 'canceled' || !(Date.parse(rec.periodEnd) > now())) throw Object.assign(new Error('다시 이어 갈 구독이 없어요. 새로 구독해 주세요.'), { status: 409 });
-      await plans.set(uid, { ...rec, status: 'active', canceledAt: undefined });
-      return this.view(uid);
-    },
-    /** 탈퇴: 빌링키를 지우고 목록에서 뺌(플랜 기록은 users.remove가 지움). */
-    async forget(uid) { await removeKey(await plans.raw(uid)); await dropSub(uid); },
-    /** 하루 한 번: 결제일이 된 구독 결제, 실패 재시도, 끝난 구독 정리. */
+    /** 하루 한 번: 기간이 지난 구독을 구글에 다시 물어 갱신·만료를 반영합니다. */
     async runDaily() {
-      const out = { charged: 0, failed: 0, ended: 0 };
+      const out = { checked: 0, ended: 0, failed: 0 };
       for (const uid of await subs()) {
         const rec = await plans.raw(uid);
-        const due = Date.parse(rec.periodEnd) <= now();
+        if (!rec.token || !(Date.parse(rec.periodEnd) <= now())) continue;
         try {
-          if (rec.status === 'canceled' && due) { await removeKey(rec); await plans.set(uid, { ...rec, status: 'free', billingKey: undefined }); await dropSub(uid); out.ended++; continue; }
-          if (rec.status === 'free') { await dropSub(uid); continue; }
-          if (!(rec.status === 'past_due' || (rec.status === 'active' && due))) continue;
-          try {
-            const pay = await chargeOnce(uid, rec, rec.periodEnd);
-            await plans.set(uid, { ...rec, status: 'active', pastDueSince: undefined, periodStart: rec.periodEnd, periodEnd: addPeriod(rec.periodEnd, rec.period), history: pushHistory(rec, { ...pay, ok: true }) });
-            out.charged++;
-          } catch (e) {
-            out.failed++;
-            const since = rec.pastDueSince ?? iso();
-            const fail = { ok: false, at: iso(), code: e.code ?? 'error' };
-            if (!effectivePlan({ status: 'past_due', pastDueSince: since }, now()).paid) {
-              await removeKey(rec); await plans.set(uid, { ...rec, status: 'free', billingKey: undefined, history: pushHistory(rec, fail) }); await dropSub(uid); out.ended++;
-            } else await plans.set(uid, { ...rec, status: 'past_due', pastDueSince: since, history: pushHistory(rec, fail) });
-          }
-        } catch (e) { log.error('[billing] 처리 실패', uid, e.message); }
+          out.checked++;
+          const p = await apply(uid, box.open(rec.token), await getSub(box.open(rec.token)));
+          if (p.status === 'free') out.ended++;
+        } catch (e) { out.failed++; log.error('[billing] 다시 확인 실패', uid, e.code ?? e.message); }
       }
       return out;
     },
-    /** 웹훅: BILLING_DELETED만 처리. 서명(HMAC SHA-256)과 5분 시각 차이를 확인합니다. */
-    async webhook(raw, headers) {
-      if (!toss.webhookSecret) return { ok: false, status: 404 };
-      const sigHeader = headers['tosspayments-webhook-signature'] ?? '', at = headers['tosspayments-webhook-transmission-time'] ?? '';
-      if (!at || Math.abs(now() - Date.parse(at)) > 5 * 60e3) return { ok: false, status: 400 };
-      // 문서: `{본문}:{전송 시각}`을 보안 키로 HMAC SHA-256, 헤더의 v1: 뒤 값(쉼표로 여러 개)을 base64로 풀어 하나라도 같으면 정상.
-      const expected = createHmac('sha256', toss.webhookSecret).update(`${raw}:${at}`).digest();
-      const sigs = sigHeader.split(',').map(s => s.trim()).filter(s => s.startsWith('v1:')).map(s => Buffer.from(s.slice(3), 'base64'));
-      if (!sigs.some(b => b.length === expected.length && timingSafeEqual(b, expected))) return { ok: false, status: 401 };
-      const evt = JSON.parse(raw);
-      if (evt.eventType !== 'BILLING_DELETED') return { ok: true, status: 200 };
-      for (const uid of await subs()) {
-        const rec = await plans.raw(uid);
-        if (rec.billingKey && box.open(rec.billingKey) === evt.data?.billingKey) {
-          // 카드사·고객이 빌링키를 지움: 이번 기간 끝까지 쓰고 다음 결제 없음.
-          await plans.set(uid, { ...rec, status: rec.status === 'active' ? 'canceled' : rec.status, billingKey: undefined, canceledAt: iso() });
-        }
+    /**
+     * 실시간 개발자 알림(Pub/Sub 푸시). 주소의 ?token=이 PLAY_RTDN_TOKEN과 같아야 받습니다.
+     * 알림 내용은 믿지 않고 토큰만 꺼내 구글에 다시 물어보므로, 가짜 알림이 와도 유료가 되지는 않습니다.
+     * 처리하지 못하면 5xx를 돌려 Pub/Sub이 다시 보내게 합니다.
+     */
+    async rtdn(raw, queryToken) {
+      if (!play.rtdnToken || !safeEqual(String(queryToken ?? ''), play.rtdnToken)) return { status: 401 };
+      let msg, n;
+      try { msg = JSON.parse(raw).message; n = JSON.parse(Buffer.from(msg.data, 'base64').toString('utf8')); } catch { return { status: 400 }; }
+      if (n.packageName && play.packageName && n.packageName !== play.packageName) return { status: 200 };
+      if (msg.messageId && await store.get(`play:msg:${msg.messageId}`)) return { status: 200 };
+      const token = n.subscriptionNotification?.purchaseToken ?? (n.voidedPurchaseNotification?.productType === 1 ? n.voidedPurchaseNotification.purchaseToken : null);
+      if (token) {
+        try { await refresh(token); }
+        catch (e) { if (e.status === 400) log.error('[billing] 알림 토큰 확인 실패', e.code ?? e.message); else return { status: 503 }; }
       }
-      return { ok: true, status: 200 };
-    }
+      if (msg.messageId) await store.set(`play:msg:${msg.messageId}`, 1, 7 * DAY / 1000);
+      return { status: 200 };
+    },
+    /** fake 모드 전용: 시험에서 구글 쪽 구독을 만들고 바꿉니다. */
+    _fake: mode === 'fake' ? {
+      buy(token, productId, { state = 'SUBSCRIPTION_STATE_ACTIVE', trial = false, expiry = new Date(now() + (trial ? TRIAL_DAYS : 30) * DAY).toISOString(), linked } = {}) {
+        fakeSubs.set(token, { subscriptionState: state, acknowledgementState: 'ACKNOWLEDGEMENT_STATE_PENDING', linkedPurchaseToken: linked, testPurchase: {}, lineItems: [{ productId, expiryTime: expiry, offerPhase: trial ? { freeTrial: {} } : { basePrice: {} }, offerDetails: { basePlanId: 'monthly', ...(trial ? { offerId: trialOffer } : {}) }, autoRenewingPlan: { autoRenewEnabled: state === 'SUBSCRIPTION_STATE_ACTIVE' }, latestSuccessfulOrderId: `GPA.fake-${fakeSubs.size}` }] });
+      },
+      set(token, patch) { const s = fakeSubs.get(token); Object.assign(s, patch.top ?? {}); Object.assign(s.lineItems[0], patch.line ?? {}); },
+      get: token => fakeSubs.get(token)
+    } : undefined
   };
 }

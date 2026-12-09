@@ -7,6 +7,7 @@
 //   user:<id>:people     상대 정보(3단계, 동의한 경우만)
 //   user:<id>:plan       유료 플랜 상태(5단계, plans.js)
 //   user:<id>:push       휴대폰 알림 설정과 기기 구독(push.js)
+//   user:<id>:ref        추천 코드·추천인·친구·1달 무료이용권(referrals.js)
 //   user:<id>:export     내 캘린더로 내보내기 구독 주소(export.js)
 //   user:<id>:usage:ai:<날짜>  하루 AI 사용 횟수(이틀 뒤 저절로 지워짐)
 //   idp:<google|kakao>:<sub 해시>  로그인 계정 -> 사용자 아이디
@@ -14,10 +15,10 @@
 // 카카오 번호만 계정에 그대로 둡니다: 탈퇴할 때 카카오 연결 끊기(unlink)에 필요해서입니다.
 import { randomToken, sha256hex } from './auth.js';
 
-export const USER_KINDS = ['schedule', 'history', 'profile', 'people', 'plan', 'calendars', 'push', 'export', 'kakaocal', 'weather', 'prefs', 'acts'];
+export const USER_KINDS = ['schedule', 'history', 'profile', 'people', 'plan', 'calendars', 'push', 'export', 'kakaocal', 'weather', 'prefs', 'acts', 'ref', 'prelaunch'];
 const ID = /^[\w-]{1,40}$/;
 
-export function createUsers(store) {
+export function createUsers(store, { now = () => Date.now() } = {}) {
   const key = (uid, kind) => (kind ? `user:${uid}:${kind}` : `user:${uid}`);
   const idpKey = (provider, sub) => `idp:${provider}:${sha256hex(`${provider}|${sub}`).slice(0, 40)}`;
   const check = uid => { if (!ID.test(uid ?? '')) throw new RangeError('잘못된 사용자 아이디'); return uid; };
@@ -32,7 +33,7 @@ export function createUsers(store) {
       let uid = await store.get(k);
       if (uid && await store.get(key(uid))) return { uid, created: false };
       uid = randomToken(12);
-      await store.set(key(uid), { id: uid, provider, name: typeof name === 'string' ? name.slice(0, 40) : null, createdAt: new Date().toISOString(), idp: k, ...(provider === 'kakao' ? { sub: String(sub) } : {}) });
+      await store.set(key(uid), { id: uid, provider, name: typeof name === 'string' ? name.slice(0, 40) : null, createdAt: new Date(now()).toISOString(), idp: k, ...(provider === 'kakao' ? { sub: String(sub) } : {}) });
       await store.set(k, uid);
       return { uid, created: true };
     },

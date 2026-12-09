@@ -17,7 +17,10 @@ export const METRICS = {
   after_saved: '미팅 후 한 줄을 남긴 자리',
   next_click: '다음 만남 잡기 누른 수',
   chat_total: '마침이 대화 답',
-  chat_fallback: '검증기가 바꾼 답'
+  chat_fallback: '검증기가 바꾼 답',
+  chat_basic: '기본 마침이 답(모델 없음)',
+  pre_join: '프리런칭 참여',
+  pre_chat: '프리런칭 똑똑한 마침이 대화'
 };
 /** 화면에서 보내도 되는 이름(나머지는 서버가 직접 세요). */
 export const CLIENT_METRICS = new Set(['why_open', 'next_click']);
@@ -77,7 +80,7 @@ export function createMetrics({ store, today }) {
 
 const md = d => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
 // 날짜별 표에 보여 줄 칸(짧은 이름)
-const COLS = [['active', '연 사람'], ['return7', '재방문'], ['why_open', '왜?'], ['act_shown', '한 가지'], ['act_answer', '응답'], ['after_ask', '후 물음'], ['after_saved', '후 기록'], ['next_click', '다음 만남'], ['chat_total', '대화'], ['chat_fallback', '폴백']];
+const COLS = [['active', '연 사람'], ['return7', '재방문'], ['why_open', '왜?'], ['act_shown', '한 가지'], ['act_answer', '응답'], ['after_ask', '후 물음'], ['after_saved', '후 기록'], ['next_click', '다음 만남'], ['chat_total', '대화'], ['chat_basic', '기본 대화'], ['chat_fallback', '폴백'], ['pre_join', '프리 참여'], ['pre_chat', '프리 대화']];
 
 /** 운영자 확인 화면(스크립트 없음). */
 export function metricsPage(t, days) {
