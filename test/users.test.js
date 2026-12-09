@@ -596,3 +596,32 @@ test('7일 무료 체험: 처음인 사람만 안내, 체험 중은 유료·체�
     assert.equal(cv.trial, false); assert.equal(cv.trialEligible, false);
   } finally { await s.close(); }
 });
+
+test('심사용 비밀번호: 앱에서 review 계정으로 들어가고 유료가 켜지며 운영자와 섞이지 않는다', async () => {
+  const s = await start({ ownerPassword: 'owner-pass-1234', reviewPassword: 'review-pass-5678' });
+  try {
+    const post = (path, body, headers = {}) => fetch(`${s.base}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-ttemachim': '1', ...headers }, body: JSON.stringify(body) });
+    const r = await post('/api/app/password', { password: 'review-pass-5678' });
+    assert.equal(r.status, 200);
+    const auth = { authorization: `Bearer ${(await r.json()).token}` };
+    const bill = await (await fetch(`${s.base}/api/billing`, { headers: auth })).json();
+    assert.equal(bill.paid ?? bill.plan?.paid, true);
+    const st = await (await fetch(`${s.base}/api/state`, { headers: auth })).json();
+    assert.equal(st.account.name, '심사용 계정');
+    // 운영 화면(사용 숫자)은 안 열림
+    assert.notEqual((await fetch(`${s.base}/admin/metrics`, { headers: auth })).status, 200);
+    // 웹 로그인도 같은 비밀번호로 review 세션
+    const web = await fetch(`${s.base}/login`, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded', origin: s.base }, body: 'password=review-pass-5678&next=/' });
+    assert.equal(web.status, 302);
+    assert.match(cookieOf(web, 'tm_session'), /^tm_session=review\./);
+  } finally { await s.close(); }
+});
+
+test('심사용 비밀번호만 있어도 비밀번호 칸이 보이고, 운영자 비밀번호는 그대로 owner', async () => {
+  const s = await start({ ownerPassword: 'owner-pass-1234', reviewPassword: 'review-pass-5678' });
+  try {
+    assert.equal((await (await fetch(`${s.base}/api/app/login-options`)).json()).password, true);
+    const r = await fetch(`${s.base}/login`, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded', origin: s.base }, body: 'password=owner-pass-1234&next=/' });
+    assert.match(cookieOf(r, 'tm_session'), /^tm_session=owner\./);
+  } finally { await s.close(); }
+});

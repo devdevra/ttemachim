@@ -71,6 +71,7 @@ export function todayInfo(date) {
  * @param {() => number} [opts.clock] 지금 시각(밀리초). 테스트용이며 요청으로는 바꿀 수 없습니다.
  * @param {string} [opts.publicUrl] 바깥에서 보이는 주소. OAuth issuer, MCP 리소스, 소셜 로그인 돌아올 주소의 기준입니다.
  * @param {string} [opts.ownerPassword] 운영자 비밀번호 로그인(사용자 아이디 'owner').
+ * @param {string} [opts.reviewPassword] 구글 플레이 심사 전용 비밀번호(사용자 아이디 'review', 유료 기능 켜짐).
  * @param {object} [opts.social] { google:{clientId,clientSecret}, kakao:{clientId,clientSecret,adminKey} }
  * @param {string} [opts.secret] 세션 서명용 비밀값(32자 이상).
  * @param {number} [opts.aiDailyLimit] 무료·유료 구분 없이 하루 AI 대화 횟수를 하나로 고정(체험 모드는 제한 없음).
@@ -81,7 +82,7 @@ export function todayInfo(date) {
  * @param {typeof fetch} [opts.fetch] 소셜 로그인 서버 호출(테스트용).
  * @param {Function} [opts.pushSend] 알림 보내기(테스트용 web-push sendNotification 대체).
  */
-export async function createApp({ dataFile, today = () => kstToday(), ai = { kind: 'demo' }, providerFactory = createProvider, publicUrl, mcpToken, store = memoryStore(), ownerPassword, social: socialConfig = {}, secret, aiDailyLimit, aiLimits = AI_LIMITS, billing: billingConfig = {}, cronSecret, trustProxy = false, fetch: fetchImpl, pushSend, kmaKey, kmaEndpoint, clock = () => Date.now(), adminUids = [], twa = {}, fcm: fcmOpt, fcmKey, prelaunch: prelaunchOpt = {} } = {}) {
+export async function createApp({ dataFile, today = () => kstToday(), ai = { kind: 'demo' }, providerFactory = createProvider, publicUrl, mcpToken, store = memoryStore(), ownerPassword, reviewPassword, social: socialConfig = {}, secret, aiDailyLimit, aiLimits = AI_LIMITS, billing: billingConfig = {}, cronSecret, trustProxy = false, fetch: fetchImpl, pushSend, kmaKey, kmaEndpoint, clock = () => Date.now(), adminUids = [], twa = {}, fcm: fcmOpt, fcmKey, prelaunch: prelaunchOpt = {} } = {}) {
   const remote = !!store.persistent;
   const socialOn = Object.values(socialConfig).some(c => c?.clientId);
   const loginOn = !!ownerPassword || socialOn;
@@ -92,7 +93,7 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
   if (remote && !loginOn) throw new Error('배포 저장소를 쓸 때는 로그인 방식이 꼭 필요합니다: TTEMACHIM_OWNER_PASSWORD 또는 GOOGLE_CLIENT_ID·KAKAO_REST_API_KEY.');
   if (loginOn && !publicUrl) throw new Error('로그인을 켜려면 TTEMACHIM_PUBLIC_URL이 필요합니다.');
   const secure = !!publicUrl?.startsWith('https://');
-  const auth = loginOn ? createAuth({ password: ownerPassword, secret, secure }) : null;
+  const auth = loginOn ? createAuth({ password: ownerPassword, reviewPassword, secret, secure }) : null;
   const appAuth = auth ? createAppAuth({ store }) : null;
   const social = auth ? createSocialLogin({ base: publicUrl, store, config: socialConfig, secure, ...(fetchImpl ? { fetch: fetchImpl } : {}) }) : null;
   const users = createUsers(store, { now: clock });
@@ -903,9 +904,10 @@ ${cfg.open
         }
         if (!auth.passwordLogin) return send(400, { error: '비밀번호 로그인은 꺼져 있어요.' });
         if (!(await allowAttempt(store, clientIp(req), 'login', 10, 900))) return send(429, { error: '시도가 너무 많아요. 15분 뒤에 다시 해 주세요.' });
-        if (!auth.checkPassword(b.password)) return send(401, { error: '비밀번호가 맞지 않아요.' });
-        await users.ensure('owner', 'password');
-        return send(200, { token: await appAuth.issueToken('owner') });
+        const pwUid = auth.passwordUser(b.password);
+        if (!pwUid) return send(401, { error: '비밀번호가 맞지 않아요.' });
+        await users.ensure(pwUid, 'password');
+        return send(200, { token: await appAuth.issueToken(pwUid) });
       }
       // 앱이 쓸 수 있는 로그인 방식(로그인 문 앞, 비밀값 없음)
       if (url.pathname === '/api/app/login-options' && req.method === 'GET') {
@@ -923,9 +925,10 @@ ${cfg.open
         const next = safeNext(form.next);
         if (!auth.passwordLogin) return loginPage(res, 400, next, '비밀번호 로그인은 꺼져 있어요.');
         if (!(await allowAttempt(store, clientIp(req), 'login', 10, 900))) return loginPage(res, 429, next, '시도가 너무 많아요. 15분 뒤에 다시 해 주세요.');
-        if (!auth.checkPassword(form.password)) return loginPage(res, 401, next, '비밀번호가 맞지 않아요.');
-        await users.ensure('owner', 'password');
-        return redirect(next, { 'set-cookie': auth.sessionCookie('owner') });
+        const pwUid = auth.passwordUser(form.password);
+        if (!pwUid) return loginPage(res, 401, next, '비밀번호가 맞지 않아요.');
+        await users.ensure(pwUid, 'password');
+        return redirect(next, { 'set-cookie': auth.sessionCookie(pwUid) });
       }
       // 소셜 로그인: /auth/<google|kakao> 로 시작해서 /auth/<…>/callback 으로 돌아옵니다.
       const ssoPath = /^\/auth\/(google|kakao)(\/callback)?$/.exec(url.pathname);

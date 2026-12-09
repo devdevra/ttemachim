@@ -42,7 +42,7 @@ export function createUsers(store, { now = () => Date.now() } = {}) {
       check(uid);
       const u = await store.get(key(uid));
       if (u) return u;
-      const rec = { id: uid, provider, name: uid === 'owner' ? '운영자' : null, createdAt: new Date().toISOString() };
+      const rec = { id: uid, provider, name: uid === 'owner' ? '운영자' : uid === 'review' ? '심사용 계정' : null, createdAt: new Date().toISOString() };
       await store.set(key(uid), rec);
       return rec;
     },
