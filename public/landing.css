@@ -181,3 +181,79 @@ main { overflow: hidden }
   .sticky-cta { display: none }
 }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto } .btn, .sticky-cta { transition: none } }
+
+/* ── 휴대폰 다듬기 ── */
+.lp-top { transition: box-shadow 200ms }
+.lp-top.scrolled { box-shadow: 0 6px 20px rgba(0,0,0,.18) }
+.lp-top::after { content: ''; position: absolute; left: 0; bottom: 0; height: 2px; width: calc(var(--p, 0) * 100%); background: var(--mint); opacity: .9 }
+.brief-head { position: relative }
+.live { margin-left: auto; align-self: flex-start; font-style: normal; font-size: 11.5px; font-weight: 700; color: var(--accent); background: var(--soft); padding: 3px 8px 3px 18px; border-radius: 999px; position: relative; white-space: nowrap }
+.live::before { content: ''; position: absolute; left: 7px; top: 50%; width: 6px; height: 6px; margin-top: -3px; border-radius: 50%; background: #2BA56F }
+.badge { display: inline-block; vertical-align: 3px; margin-left: 6px; padding: 3px 9px; border-radius: 999px; background: var(--gold-soft); color: var(--gold); font-family: var(--body); font-size: 12.5px; font-weight: 700; letter-spacing: 0 }
+.dots { display: flex; justify-content: center; gap: 6px; margin-top: 14px }
+.dots i { width: 6px; height: 6px; border-radius: 999px; background: var(--line); transition: width 260ms cubic-bezier(.23,1,.32,1), background 260ms }
+.dots i.on { width: 20px; background: var(--accent) }
+.vslot { box-shadow: 0 10px 30px rgba(24,51,43,.10) }
+.scene, .plan, .steps li, .rules li, .mock.card { transition: transform 160ms cubic-bezier(.23,1,.32,1) }
+.scene:active, .plan:active, .steps li:active { transform: scale(.985) }
+
+@media (max-width: 599px) {
+  .sec { padding: 56px 20px }
+  .hero { padding-bottom: 40px }
+  .lead { font-size: 16px }
+  .scenes { grid-auto-columns: 84% }
+  .duty-table { border-collapse: separate; border-spacing: 0 }
+  .duty-table thead { display: none }
+  .duty-table, .duty-table tbody, .duty-table tr, .duty-table th, .duty-table td { display: block }
+  .duty-table tr { padding: 14px 16px; border-top: 1px solid var(--line) }
+  .duty-table tr:first-child { border-top: 0 }
+  .duty-table th, .duty-table td { padding: 0; border: 0 }
+  .duty-table tbody th { font-size: 16px; display: inline }
+  .duty-table td:nth-child(2) { display: inline; margin-left: 8px; font-size: 13px; padding: 2px 8px; background: var(--soft); border-radius: 999px }
+  .duty-table td:last-child { margin-top: 6px; color: var(--muted) }
+  .cards3 { gap: 8px }
+  .plan { padding: 20px 18px }
+  .outro h2 { font-size: 28px }
+}
+@media (min-width: 900px) { .dots { display: none } }
+
+/* ── 효과(움직임 줄이기면 모두 꺼짐) ── */
+.hero-band { position: relative; overflow: hidden }
+.hero-band::before { content: ''; position: absolute; width: 520px; height: 520px; right: -180px; top: -140px; border-radius: 50%; background: radial-gradient(circle, rgba(188,231,172,.20), rgba(188,231,172,0) 65%); pointer-events: none }
+.hero { position: relative }
+.fx .hero-band::before { animation: drift 14s ease-in-out infinite alternate }
+@keyframes drift { to { transform: translate(-90px, 120px) scale(1.15) } }
+.fx .hero-copy > * { animation: rise 700ms cubic-bezier(.2,.7,.2,1) both }
+.fx .hero-copy > :nth-child(2) { animation-delay: 80ms } .fx .hero-copy > :nth-child(3) { animation-delay: 160ms }
+.fx .hero-copy > :nth-child(4) { animation-delay: 240ms } .fx .hero-copy > :nth-child(5) { animation-delay: 300ms }
+.fx .brief { animation: rise 800ms 260ms cubic-bezier(.2,.7,.2,1) both }
+.fx .agenda li { animation: rise 600ms cubic-bezier(.2,.7,.2,1) both }
+.fx .agenda li:nth-child(1) { animation-delay: 520ms } .fx .agenda li:nth-child(2) { animation-delay: 640ms } .fx .agenda li:nth-child(3) { animation-delay: 760ms }
+.fx .agenda li.key { animation: rise 600ms 640ms cubic-bezier(.2,.7,.2,1) both, glow 1.6s 1.3s ease-out 2 }
+@keyframes glow { 0% { box-shadow: 0 0 0 0 rgba(9,93,73,.35) } 100% { box-shadow: 0 0 0 10px rgba(9,93,73,0) } }
+.fx .live::before { animation: ping 1.6s ease-out infinite }
+@keyframes ping { 0% { box-shadow: 0 0 0 0 rgba(43,165,111,.6) } 100% { box-shadow: 0 0 0 7px rgba(43,165,111,0) } }
+@keyframes rise { from { opacity: 0; transform: translateY(18px) } to { opacity: 1; transform: none } }
+.fx .hero .btn.primary { position: relative; overflow: hidden }
+.fx .hero .btn.primary::after { content: ''; position: absolute; inset: 0; background: linear-gradient(105deg, transparent 35%, rgba(255,255,255,.55) 50%, transparent 65%); transform: translateX(-120%); animation: shine 4.5s 1.6s ease-in-out infinite }
+@keyframes shine { 0%, 70% { transform: translateX(-120%) } 100% { transform: translateX(120%) } }
+
+/* 스크롤하면 나타나기 */
+.fx .rv { opacity: 0; transform: translateY(22px); transition: opacity 650ms cubic-bezier(.2,.7,.2,1), transform 650ms cubic-bezier(.2,.7,.2,1); transition-delay: calc(var(--i, 0) * 70ms) }
+.fx .rv.in { opacity: 1; transform: none }
+.fx .vslot.rv { transform: translateY(22px) scale(.96) }
+.fx .vslot.rv.in { transform: none }
+.fx .asks li.rv { transform: translateY(10px) scale(.92); transform-origin: left bottom }
+.fx .asks li.rv.in { transform: none }
+.fx .cards3 img.rv { transform: translateY(30px) rotate(0) }
+.fx .cards3 img.rv.in:nth-child(1) { transform: rotate(-5deg) translateY(4px) }
+.fx .cards3 img.rv.in:nth-child(2) { transform: translateY(-8px) }
+.fx .cards3 img.rv.in:nth-child(3) { transform: rotate(5deg) translateY(4px) }
+.slot.best { position: relative; overflow: hidden }
+.fx .slot.best.in::after { content: ''; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, rgba(255,255,255,.7) 50%, transparent 70%); transform: translateX(-120%); animation: shine 3.6s 700ms ease-in-out infinite; pointer-events: none }
+.fx .plan.pro.in { animation: lift 900ms 300ms cubic-bezier(.2,.7,.2,1) both }
+@keyframes lift { 50% { transform: translateY(-6px); box-shadow: 0 18px 40px rgba(9,93,73,.18) } 100% { transform: none; box-shadow: 0 10px 30px rgba(9,93,73,.10) } }
+@media (hover: hover) and (min-width: 900px) {
+  .brief { transition: transform 250ms cubic-bezier(.2,.7,.2,1) }
+  .scene:hover, .plan:hover, .steps li:hover { transform: translateY(-4px); box-shadow: 0 14px 30px rgba(24,51,43,.10) }
+}
