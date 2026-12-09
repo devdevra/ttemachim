@@ -272,3 +272,7 @@ main { overflow: hidden }
 .fx .pp-ico::before { content: ''; position: absolute; inset: 0; border-radius: 50%; animation: pp 2.2s ease-out infinite }
 @keyframes pp { from { box-shadow: 0 0 0 0 rgba(255,255,255,.6) } to { box-shadow: 0 0 0 22px rgba(255,255,255,0) } }
 @media (min-width: 900px) { .promo { grid-template-columns: 340px 1fr; gap: 64px } .promo-media .vslot { max-width: 340px } }
+
+/* 실제 앱 화면(3D 목업) */
+.vslot.app { max-width: 300px; margin: 0 auto; background: #0F3B30 }
+@media (min-width: 900px) { .feature-media .vslot.app { max-width: 320px } }
