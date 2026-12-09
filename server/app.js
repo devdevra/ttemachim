@@ -10,6 +10,7 @@ import { ruleTurn } from '../src/assistant/rulebot.js';
 import { eventsBlock } from '../src/assistant/blocks.js';
 import { randomUUID } from 'node:crypto';
 import { createProvider } from '../src/ai/index.js';
+import { SERVICE_MODEL } from '../src/ai/claude.js';
 import { fourPillars } from '../src/engine/pillars.js';
 import { lunarToSolar, lunarMonths, solarToLunar } from '../src/engine/lunar.js';
 import { holidayName } from '../src/content/holidays.js';
@@ -44,6 +45,8 @@ import { createKakaoCal, KakaoCalError } from './kakaocal.js';
 import { createSocialLogin, ssoButton } from './social.js';
 import { createAppAuth, APP_ORIGINS, APP_SCHEME, isChallenge, backToApp } from './appauth.js';
 import { createOAuthServer, SCOPE } from './oauth.js';
+import { reportOverview, reportTopic, freeView, TOPICS as REPORT_TOPICS, PILLAR_TOPICS } from '../src/content/report.js';
+import { polishTopic, polishKey } from '../src/content/report-polish.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const PUBLIC = join(ROOT, 'public');
@@ -71,6 +74,7 @@ export function todayInfo(date) {
  * @param {() => number} [opts.clock] 지금 시각(밀리초). 테스트용이며 요청으로는 바꿀 수 없습니다.
  * @param {string} [opts.publicUrl] 바깥에서 보이는 주소. OAuth issuer, MCP 리소스, 소셜 로그인 돌아올 주소의 기준입니다.
  * @param {string} [opts.ownerPassword] 운영자 비밀번호 로그인(사용자 아이디 'owner').
+ * @param {string} [opts.reviewPassword] 구글 플레이 심사 전용 비밀번호(사용자 아이디 'review', 유료 기능 켜짐).
  * @param {object} [opts.social] { google:{clientId,clientSecret}, kakao:{clientId,clientSecret,adminKey} }
  * @param {string} [opts.secret] 세션 서명용 비밀값(32자 이상).
  * @param {number} [opts.aiDailyLimit] 무료·유료 구분 없이 하루 AI 대화 횟수를 하나로 고정(체험 모드는 제한 없음).
@@ -81,7 +85,7 @@ export function todayInfo(date) {
  * @param {typeof fetch} [opts.fetch] 소셜 로그인 서버 호출(테스트용).
  * @param {Function} [opts.pushSend] 알림 보내기(테스트용 web-push sendNotification 대체).
  */
-export async function createApp({ dataFile, today = () => kstToday(), ai = { kind: 'demo' }, providerFactory = createProvider, publicUrl, mcpToken, store = memoryStore(), ownerPassword, social: socialConfig = {}, secret, aiDailyLimit, aiLimits = AI_LIMITS, billing: billingConfig = {}, cronSecret, trustProxy = false, fetch: fetchImpl, pushSend, kmaKey, kmaEndpoint, clock = () => Date.now(), adminUids = [], twa = {}, fcm: fcmOpt, fcmKey, prelaunch: prelaunchOpt = {} } = {}) {
+export async function createApp({ dataFile, today = () => kstToday(), ai = { kind: 'demo' }, providerFactory = createProvider, publicUrl, mcpToken, store = memoryStore(), ownerPassword, reviewPassword, social: socialConfig = {}, secret, aiDailyLimit, aiLimits = AI_LIMITS, billing: billingConfig = {}, cronSecret, trustProxy = false, fetch: fetchImpl, pushSend, kmaKey, kmaEndpoint, clock = () => Date.now(), adminUids = [], twa = {}, fcm: fcmOpt, fcmKey, prelaunch: prelaunchOpt = {} } = {}) {
   const remote = !!store.persistent;
   const socialOn = Object.values(socialConfig).some(c => c?.clientId);
   const loginOn = !!ownerPassword || socialOn;
@@ -92,7 +96,7 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
   if (remote && !loginOn) throw new Error('배포 저장소를 쓸 때는 로그인 방식이 꼭 필요합니다: TTEMACHIM_OWNER_PASSWORD 또는 GOOGLE_CLIENT_ID·KAKAO_REST_API_KEY.');
   if (loginOn && !publicUrl) throw new Error('로그인을 켜려면 TTEMACHIM_PUBLIC_URL이 필요합니다.');
   const secure = !!publicUrl?.startsWith('https://');
-  const auth = loginOn ? createAuth({ password: ownerPassword, secret, secure }) : null;
+  const auth = loginOn ? createAuth({ password: ownerPassword, reviewPassword, secret, secure }) : null;
   const appAuth = auth ? createAppAuth({ store }) : null;
   const social = auth ? createSocialLogin({ base: publicUrl, store, config: socialConfig, secure, ...(fetchImpl ? { fetch: fetchImpl } : {}) }) : null;
   const users = createUsers(store, { now: clock });
@@ -109,6 +113,40 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
   // 서비스 AI는 운영자가 정한 하나(기본 Claude Haiku 5.5)만 씁니다. 사용자가 AI를 연결하지 않습니다.
   const providerCfg = ai;
   const provider = providerFactory(providerCfg);
+  // 사주 리포트 다듬기: 같은 모델, 추론은 낮게(글만 다듬으니까). 체험 모드에선 다듬지 않아요.
+  // 처음 다듬을 때 만들어요(서비스 AI 설정은 하나, 추론 강도만 낮춤).
+  const canPolish = providerCfg.kind !== 'demo';
+  let polisherInst = null;
+  // 리포트 다듬기는 Haiku만 써요(제이크 결정 2026-12-09). 대화 모델 설정이 바뀌어도 그대로.
+  const polisher = () => (polisherInst ??= providerFactory({ ...providerCfg, ...(providerCfg.kind === 'claude' ? { model: SERVICE_MODEL } : {}), effort: 'low' }));
+  const REPORT_KEYS = new Set([...REPORT_TOPICS.map(t => t.key), ...PILLAR_TOPICS]);
+  const POLISH_PER_DAY = 60;
+  const REPORT_WAIT_MS = 25000;
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  /**
+   * 주제 하나의 완성본(AI가 이어 쓴 이야기). 저장돼 있으면 그대로, 없으면 한 번만 만들어 저장해요.
+   * 같은 주제를 다른 요청이 만드는 중이면 waitMs 동안 기다렸다가 저장본을 돌려줘요. 실패하면 null(뼈대를 씀).
+   */
+  async function storyOf(uid, topic, { waitMs = 0 } = {}) {
+    if (!canPolish || !topic?.sections?.length) return null;
+    const ck = `report:${uid}:${topic.key}:${polishKey(topic)}`;
+    const saved = await store.get(ck);
+    if (saved) return saved.fail ? null : saved;
+    if ((await store.incr(`${ck}:lock`, 90)) > 1) {
+      for (let t = 0; t < waitMs; t += 1000) { await sleep(1000); const s = await store.get(ck); if (s) return s.fail ? null : s; }
+      return null;
+    }
+    if ((await store.incr(`reportpolish:${uid}:${today()}`, 86400)) > POLISH_PER_DAY) return null;
+    const make = (async () => {
+      const issues = [];
+      const out = await polishTopic(polisher(), topic, { onCheck: x => issues.push(...x) });
+      if (issues.length) console.log('[report] 이야기 검사', JSON.stringify({ key: topic.key, issues: [...new Set(issues)], ok: !!out }));
+      // 실패도 6시간 저장해서 같은 뼈대로 계속 다시 부르지 않아요.
+      await store.set(ck, out ?? { fail: true }, out ? 400 * 86400 : 6 * 3600);
+      return out;
+    })();
+    return waitMs ? Promise.race([make, sleep(waitMs).then(() => null)]) : make;
+  }
 
   // 내 컴퓨터 모드: 'local' 사용자의 일정을 파일에서 읽어 오고, 바뀌면 파일에도 씁니다.
   if (!auth) {
@@ -511,6 +549,35 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
       const birth = birthOf(ctx.profile);
       return birth ? [200, natalChart(birth)] : [404, { error: '생년월일을 먼저 넣어 주세요.' }];
     },
+    // 사주 리포트 첫 화면(주제 카드·네 기둥)
+    'GET /api/report': async ctx => {
+      const birth = birthOf(ctx.profile);
+      if (!birth) return [404, { error: '생년월일을 먼저 넣어 주세요.' }];
+      const paid = await paidOf(ctx);
+      return [200, { ...reportOverview(birth, today()), paid, prepare: paid && canPolish }];
+    },
+    // 주제 하나: 뼈대는 알고리즘, 유료는 AI가 이어 쓴 완성본(미리 만들어 저장). 화면은 완성본만 받아요. ?key=self
+    'GET /api/report/topic': async (ctx, body, res, url) => {
+      const birth = birthOf(ctx.profile);
+      if (!birth) return [404, { error: '생년월일을 먼저 넣어 주세요.' }];
+      const key = url.searchParams.get('key') ?? '';
+      if (!REPORT_KEYS.has(key)) return [400, { error: '없는 주제예요.' }];
+      const topic = reportTopic(birth, key, today());
+      const paid = await paidOf(ctx);
+      if (!paid) return [200, { ...freeView(topic), paid }];
+      const story = await storyOf(ctx.uid, topic, { waitMs: REPORT_WAIT_MS });
+      return [200, { ...topic, ...(story ?? {}), paid, locked: false }];
+    },
+    // '내 사주'를 열면 유료 사용자의 주제 12개를 한꺼번에 미리 만들어 둬요(이미 있으면 건너뜀).
+    'POST /api/report/prepare': async ctx => {
+      const birth = birthOf(ctx.profile);
+      if (!birth) return [404, { error: '생년월일을 먼저 넣어 주세요.' }];
+      if (!(await paidOf(ctx)) || !canPolish) return [200, { ready: 0, skipped: true }];
+      const day = today();
+      const topics = [...REPORT_KEYS].map(k => reportTopic(birth, k, day)).filter(t => t && t.sections.length && !t.needsTime && !t.needsGender);
+      const out = await Promise.all(topics.map(t => storyOf(ctx.uid, t, { waitMs: 0 }).catch(() => null)));
+      return [200, { ready: out.filter(Boolean).length, total: topics.length }];
+    },
     // 오늘을 만든 네 겹(10년·올해·이번 달·오늘)과 "그래서" 한 줄
     'GET /api/flow': async ctx => {
       const birth = birthOf(ctx.profile);
@@ -698,12 +765,13 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
     ...(oauth ? { resourceMetadataUrl: oauth.prmUrl, scope: SCOPE } : {})
   });
   const sameOrigin = req => { const o = req.headers.origin; return !o || o === 'null' || (publicUrl && o === new URL(publicUrl).origin) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(o); };
-  const loginPage = (res, code, next, error, extraHeaders = {}) => {
+  // 소셜 로그인이 켜져 있으면 운영자 비밀번호 칸은 숨깁니다(제이크 12/9). 운영자는 /login?owner=1 로 엽니다.
+  const loginPage = (res, code, next, error, extraHeaders = {}, showPw = false) => {
     const n = encodeURIComponent(next);
     const sso = (social?.enabled ?? []).map(p => ssoButton(p, `/auth/${p}?next=${escapeHtml(n)}`)).join('');
-    const pw = auth?.passwordLogin ? `<form method="post" action="/login" class="auth-form"><input type="hidden" name="next" value="${escapeHtml(next)}"><label for="pw">운영자 비밀번호</label><input id="pw" name="password" type="password" autocomplete="current-password" required${sso ? '' : ' autofocus'}><button type="submit" class="btn${sso ? ' ghost' : ' primary'}">들어가기</button></form>` : '';
+    const pw = auth?.passwordLogin && (!sso || showPw) ? `<form method="post" action="/login" class="auth-form"><input type="hidden" name="next" value="${escapeHtml(next)}"><label for="pw">운영자 비밀번호</label><input id="pw" name="password" type="password" autocomplete="current-password" required${sso ? '' : ' autofocus'}><button type="submit" class="btn${sso ? ' ghost' : ' primary'}">들어가기</button></form>` : '';
     res.writeHead(code, { ...PAGE_HEADERS, ...extraHeaders });
-    res.end(page('로그인', `<h1>때마침 시작하기</h1><p class="muted">마침이가 기다리고 있어요.</p>${error ? `<p class="auth-error" role="alert">${escapeHtml(error)}</p>` : ''}${sso ? `<div class="sso-list">${sso}</div><p class="small muted">이메일은 받지 않아요. 로그인 계정의 고유 번호만 써서 내 일정을 구분해요.</p>` : ''}${sso && pw ? `<details class="owner-login"><summary>운영자 로그인</summary>${pw}</details>` : pw}<p class="auth-links"><a href="/about">때마침 소개</a> · <a href="/privacy">개인정보처리방침</a></p>`));
+    res.end(page('로그인', `<h1>때마침 시작하기</h1><p class="muted">마침이가 기다리고 있어요.</p>${error ? `<p class="auth-error" role="alert">${escapeHtml(error)}</p>` : ''}${sso ? `<div class="sso-list">${sso}</div><p class="small muted">이메일은 받지 않아요. 로그인 계정의 고유 번호만 써서 내 일정을 구분해요.</p>` : ''}${pw}<p class="auth-links"><a href="/about">때마침 소개</a> · <a href="/privacy">개인정보처리방침</a></p>`));
   };
   // 로그인 없이 보는 공개 페이지(구글 OAuth 확인·플레이 콘솔이 요구하는 홈페이지와 개인정보처리방침)
   const PAGE_ALIAS = { '/privacy': '/privacy.html', '/about': '/about.html' };
@@ -964,18 +1032,20 @@ ${inboxHtml}
         }
         if (!auth.passwordLogin) return send(400, { error: '비밀번호 로그인은 꺼져 있어요.' });
         if (!(await allowAttempt(store, clientIp(req), 'login', 10, 900))) return send(429, { error: '시도가 너무 많아요. 15분 뒤에 다시 해 주세요.' });
-        if (!auth.checkPassword(b.password)) return send(401, { error: '비밀번호가 맞지 않아요.' });
-        await users.ensure('owner', 'password');
-        return send(200, { token: await appAuth.issueToken('owner') });
+        const pwUid = auth.passwordUser(b.password);
+        if (!pwUid) return send(401, { error: '비밀번호가 맞지 않아요.' });
+        await users.ensure(pwUid, 'password');
+        return send(200, { token: await appAuth.issueToken(pwUid) });
       }
       // 앱이 쓸 수 있는 로그인 방식(로그인 문 앞, 비밀값 없음)
       if (url.pathname === '/api/app/login-options' && req.method === 'GET') {
-        return send(200, { providers: social?.enabled ?? [], password: !!auth?.passwordLogin, base: publicUrl ?? null });
+        // review: 심사 전용 비밀번호가 켜져 있으면 앱이 소셜 로그인 아래에 '심사용 로그인' 칸을 보여 줘요.
+        return send(200, { providers: social?.enabled ?? [], password: !!auth?.passwordLogin, review: !!reviewPassword, base: publicUrl ?? null });
       }
       if (oauth && await oauth.handle(req, res, url)) return;
       if (url.pathname === '/login') {
         if (!auth) return redirect('/');
-        if (req.method === 'GET') return (await currentUser(req)) ? redirect(safeNext(url.searchParams.get('next'))) : loginPage(res, 200, safeNext(url.searchParams.get('next')));
+        if (req.method === 'GET') return (await currentUser(req)) ? redirect(safeNext(url.searchParams.get('next'))) : loginPage(res, 200, safeNext(url.searchParams.get('next')), undefined, {}, url.searchParams.get('owner') === '1');
         if (req.method !== 'POST') return send(405, { error: 'GET과 POST만 됩니다.' });
         if (!sameOrigin(req)) return send(403, { error: '허용되지 않은 요청입니다.' });
         let raw = '';
@@ -983,10 +1053,11 @@ ${inboxHtml}
         const form = Object.fromEntries(new URLSearchParams(raw));
         const next = safeNext(form.next);
         if (!auth.passwordLogin) return loginPage(res, 400, next, '비밀번호 로그인은 꺼져 있어요.');
-        if (!(await allowAttempt(store, clientIp(req), 'login', 10, 900))) return loginPage(res, 429, next, '시도가 너무 많아요. 15분 뒤에 다시 해 주세요.');
-        if (!auth.checkPassword(form.password)) return loginPage(res, 401, next, '비밀번호가 맞지 않아요.');
-        await users.ensure('owner', 'password');
-        return redirect(next, { 'set-cookie': auth.sessionCookie('owner') });
+        if (!(await allowAttempt(store, clientIp(req), 'login', 10, 900))) return loginPage(res, 429, next, '시도가 너무 많아요. 15분 뒤에 다시 해 주세요.', {}, true);
+        const pwUid = auth.passwordUser(form.password);
+        if (!pwUid) return loginPage(res, 401, next, '비밀번호가 맞지 않아요.', {}, true);
+        await users.ensure(pwUid, 'password');
+        return redirect(next, { 'set-cookie': auth.sessionCookie(pwUid) });
       }
       // 소셜 로그인: /auth/<google|kakao> 로 시작해서 /auth/<…>/callback 으로 돌아옵니다.
       const ssoPath = /^\/auth\/(google|kakao)(\/callback)?$/.exec(url.pathname);

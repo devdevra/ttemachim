@@ -14,6 +14,8 @@ export function configFromEnv(env = process.env, { defaultUrl, vercel = false } 
     publicUrl,
     dataFile: store.persistent ? undefined : (env.TTEMACHIM_DATA ?? join(dirname(fileURLToPath(import.meta.url)), '..', '.data', 'state.json')),
     ownerPassword: env.TTEMACHIM_OWNER_PASSWORD || undefined,
+    // 구글 플레이 심사 전용 비밀번호. 앱의 '운영자 로그인' 칸에 넣으면 심사용 계정('review', 유료 켜짐)으로 들어가요.
+    reviewPassword: env.TTEMACHIM_REVIEW_PASSWORD || undefined,
     // 사용 숫자 화면을 볼 수 있는 계정 번호(쉼표로). 비밀번호 로그인 운영자는 늘 볼 수 있어요.
     // 프리런칭(웹 체험): 저장된 설정이 없을 때 이 코드로 열린 상태로 시작. TTEMACHIM_PRELAUNCH=off는 비상 종료.
     prelaunch: { code: (env.TTEMACHIM_PRELAUNCH_CODE ?? '').trim().toUpperCase() || null, off: env.TTEMACHIM_PRELAUNCH === 'off', url: (env.TTEMACHIM_PRELAUNCH_URL ?? '').trim().replace(/\/+$/, '') || null },

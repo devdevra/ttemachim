@@ -294,6 +294,30 @@
       <div class="ps-hero"><span class="ps-av" id="ps-av" aria-hidden="true"></span><h2 id="ps-name"></h2><p class="muted" id="ps-sub"></p><div class="ps-tags" id="ps-tags"></div></div>
       <div class="ps-body" id="ps-body"></div>
     </dialog>
+    <dialog class="sheet page" id="report" aria-labelledby="rp-t">
+      <div class="pg-bar"><button type="button" class="pg-back" id="rp-close" aria-label="뒤로 가기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg><span>내 사주</span></button></div>
+      <p class="rp-kick" id="rp-kick"></p>
+      <h2 class="rp-big" id="rp-t"></h2>
+      <div class="rp-wait" id="rp-wait" role="status" aria-live="polite" hidden>
+        <div class="rw-stage" aria-hidden="true">
+          <span class="rw-ring"></span>
+          <span class="rw-orb o1">木</span><span class="rw-orb o2">火</span><span class="rw-orb o3">土</span><span class="rw-orb o4">金</span><span class="rw-orb o5">水</span>
+          <span class="rw-spark s1">✦</span><span class="rw-spark s2">✧</span><span class="rw-spark s3">✦</span>
+          <img class="rw-pet" id="rw-pet" src="/assets/moods/machimi-thinking-water.webp" alt="" width="112" height="112">
+        </div>
+        <p class="rw-line" id="rw-line">마침이가 사주를 펼치는 중이에요</p>
+        <p class="rw-dots" aria-hidden="true"><i></i><i></i><i></i></p>
+      </div>
+      <p class="rp-open" id="rp-open"></p>
+      <div class="rp-story" id="rp-story"></div>
+      <div class="rp-extra" id="rp-extra"></div>
+      <div class="rp-say" id="rp-say" hidden><img src="/assets/machimi.webp" alt="" width="48" height="48"><p><b>마침이 한마디</b><span id="rp-say-t"></span></p></div>
+      <div class="rp-do" id="rp-do"><b>이럴 땐 이렇게</b><ul id="rp-acts"></ul></div>
+      <div class="rp-care" id="rp-care" hidden><b>조심할 장면</b><p id="rp-care-t"></p></div>
+      <div class="card gold rp-lock" id="rp-lock" hidden><p class="card-title">나머지 이야기는 유료 플랜에서</p><p class="small" id="rp-lock-t"></p><button type="button" class="btn primary" data-card="plan-card">플랜 보기</button></div>
+      <details class="rp-why"><summary>왜 이렇게 봤나요</summary><ul class="rp-facts" id="rp-facts"></ul><dl class="rp-terms" id="rp-terms"></dl><p class="small muted" id="rp-basis"></p></details>
+      <button type="button" class="btn ghost rp-ask" id="rp-ask">마침이에게 더 물어보기</button>
+    </dialog>
     <dialog class="sheet page" id="new-event" aria-labelledby="ne-title">
       <div class="pg-bar"><button type="button" class="pg-back" id="ne-close" aria-label="뒤로 가기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg><span class="pg-back-l">뒤로</span></button></div>
       <h2 class="pg-title" id="ne-title">새 일정</h2>
@@ -438,7 +462,7 @@
         <div class="fx-seg" role="tablist" aria-label="운세 보기">
           <button type="button" role="tab" data-fx="month" aria-selected="true">이번 달 흐름</button>
           <button type="button" role="tab" data-fx="year" aria-selected="false">신년운세</button>
-          <button type="button" role="tab" data-fx="chart" aria-selected="false">내 명식</button>
+          <button type="button" role="tab" data-fx="chart" aria-selected="false">내 사주</button>
         </div>
         <div class="fx-pane" data-pane="month" role="tabpanel">
         <div class="card month" id="month-card" hidden>
@@ -470,6 +494,16 @@
         </div>
         </div>
         <div class="fx-pane" data-pane="chart" role="tabpanel" hidden>
+        <div class="rp-home" id="rp-home">
+          <div class="rp-hero"><img src="/assets/machimi.webp" alt="" width="76" height="76"><div><p class="rp-hk">내 일주 <b id="rp-hanja"></b></p><h2 id="rp-title"></h2><div class="rp-chips" id="rp-chips"></div></div></div>
+          <button type="button" class="rp-now" id="rp-now" hidden><b>지금 읽어 볼 이야기</b><span id="rp-now-t"></span></button>
+          <h3 class="rp-h">궁금한 걸 골라 보세요</h3>
+          <div class="rp-grid" id="rp-topics"></div>
+          <h3 class="rp-h">네 기둥 하나씩</h3>
+          <div class="rp-pil" id="rp-pillars"></div>
+          <p class="small muted rp-basis" id="rp-home-basis"></p>
+        </div>
+        <details class="rp-detail" id="rp-detail"><summary>자세히 보기 <span class="small muted">오행 · 기둥 관계 · 지장간 표 · 대운</span></summary>
         <div class="card cz-sum">
           <p class="cz-meta" id="chart-birth"></p>
           <p class="cz-h" id="chart-summary"></p>
@@ -507,6 +541,7 @@
         <details class="block daeun-fold"><summary><h2 id="daeun-title">대운 전체</h2></summary>
         <p class="muted small" id="daeun-note"></p>
         <ol class="daeun" id="daeun"></ol></details>
+        </details>
         <button type="button" class="btn ghost" id="profile-edit">내 정보 고치기</button>
         </div>
       </div>
