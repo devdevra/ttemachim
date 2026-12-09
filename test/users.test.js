@@ -319,8 +319,10 @@ test('예전 배포 데이터(state 문서)는 운영자 계정으로 복사되�
     assert.ok(await store.get('state'));
     const ctx = await s.app.openUser('owner');
     assert.equal(ctx.schedule.snapshot().events[0].title, '예전 일정');
-    // 비밀번호 로그인도 함께 켜져 있으면 로그인 화면에 운영자 로그인이 접혀 있다
-    assert.match(await (await fetch(`${s.base}/login`)).text(), /<summary>운영자 로그인<\/summary>/);
+    // 소셜 로그인이 켜져 있으면 로그인 화면에 운영자 로그인이 보이지 않고, /login?owner=1 에서만 열린다
+    const plain = await (await fetch(`${s.base}/login`)).text();
+    assert.doesNotMatch(plain, /운영자/);
+    assert.match(await (await fetch(`${s.base}/login?owner=1`)).text(), /운영자 비밀번호/);
     // 운영자가 탈퇴한 뒤 서버가 다시 떠도 예전 데이터를 또 복사하지 않는다
     await s.app.users.remove('owner');
     const again = await start({ store, ownerPassword: 'owner-pass-1234' });
@@ -620,7 +622,9 @@ test('심사용 비밀번호: 앱에서 review 계정으로 들어가고 유료�
 test('심사용 비밀번호만 있어도 비밀번호 칸이 보이고, 운영자 비밀번호는 그대로 owner', async () => {
   const s = await start({ ownerPassword: 'owner-pass-1234', reviewPassword: 'review-pass-5678' });
   try {
-    assert.equal((await (await fetch(`${s.base}/api/app/login-options`)).json()).password, true);
+    const opts = await (await fetch(`${s.base}/api/app/login-options`)).json();
+    assert.equal(opts.password, true);
+    assert.equal(opts.review, true);
     const r = await fetch(`${s.base}/login`, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded', origin: s.base }, body: 'password=owner-pass-1234&next=/' });
     assert.match(cookieOf(r, 'tm_session'), /^tm_session=owner\./);
   } finally { await s.close(); }

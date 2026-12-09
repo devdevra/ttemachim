@@ -40,7 +40,7 @@ const later = fn => (window.requestIdleCallback ? requestIdleCallback(fn, { time
 const shown = new Set();
 
 const VIEWS = ['today', 'cal', 'chat', 'people', 'saju', 'settings'];
-const SHEETS = ['#meeting', '#person', '#new-event', '#search'];
+const SHEETS = ['#meeting', '#person', '#new-event', '#search', '#report'];
 /** 시트를 닫을 때는 아래로 내려가는 움직임을 먼저 보여 줘요(열 때보다 짧게) */
 function closeSheet(d) {
   if (!d.open || d.classList.contains('closing')) return;
@@ -1356,6 +1356,7 @@ async function renderSaju() {
     el('span', { class: 'phidden muted', role: 'cell', title: '지장간' }, x.hidden.map(h => h.hanja).join(' ')),
     ...(c.relations?.stages[x.key] ? [el('span', { class: 'pstage', role: 'cell', title: `12운성 · ${c.relations.stages[x.key].plain}` }, c.relations.stages[x.key].stage)] : []))));
   renderRelations(c);
+  renderReportHome();
   renderMonth();
   renderFortune();
   renderFlowCard();
@@ -1370,6 +1371,75 @@ async function renderSaju() {
     }));
   }
 }
+// ───── 사주 리포트: 주제로 들어가서 이야기로 읽기. 뼈대는 서버 알고리즘, 유료는 AI가 다듬은 글 ─────
+let reportHome = null, reportKey = null;
+async function renderReportHome() {
+  try { reportHome = await api('/api/report'); } catch { reportHome = null; }
+  $('#rp-home').hidden = !reportHome;
+  if (!reportHome) return;
+  const r = reportHome;
+  $('#rp-hanja').textContent = r.hero.hanja;
+  $('#rp-title').textContent = r.hero.title;
+  $('#rp-chips').replaceChildren(...r.hero.keywords.map(k => el('span', {}, k)));
+  $('#rp-now').hidden = !r.now; $('#rp-now-t').textContent = r.now?.line ?? '';
+  $('#rp-topics').replaceChildren(...r.topics.map(t => el('button', { type: 'button', class: 'rp-tile', 'data-topic': t.key },
+    el('b', {}, t.title), el('span', {}, t.preview), !r.paid && ['work', 'money', 'people', 'rhythm', 'decade'].includes(t.key) ? el('em', {}, '앞부분 무료') : null)));
+  $('#rp-pillars').replaceChildren(...r.pillars.map(p => el('button', { type: 'button', class: `rp-pc${p.key === 'p-day' ? ' me' : ''}`, 'data-topic': p.key, ...(p.hanja ? {} : { disabled: '', title: '태어난 시각을 넣으면 볼 수 있어요' }) },
+    el('small', {}, p.name), el('b', {}, p.hanja ?? '?'), el('small', {}, p.ko ?? '시각 모름'))));
+  $('#rp-home-basis').textContent = r.basis;
+}
+const md2 = d => `${Number(d.slice(5, 7))}월`;
+function fillReport(t) {
+  $('#rp-kick').textContent = t.title + (t.year ? ` · ${t.year}` : '') + (t.polished ? ' · 마침이가 다듬은 이야기' : '');
+  $('#rp-t').textContent = t.headline;
+  $('#rp-story').replaceChildren(...t.sections.flatMap(s => [el('h3', {}, s.h), el('p', {}, s.body)]),
+    ...(t.locked && t.hiddenSections?.length ? [el('p', { class: 'rp-hid' }, `이어지는 이야기: ${t.hiddenSections.join(' · ')}`)] : []));
+  const extra = [];
+  if (t.months?.length) extra.push(el('div', { class: 'rp-ribbon', role: 'img', 'aria-label': '12달 흐름: 진한 칸은 미팅에 힘이 실리는 달, 붉은 칸은 일정이 바뀌기 쉬운 달' },
+    ...t.months.map(m => el('span', { class: m.good ? 'good' : m.caution ? 'caution' : '', title: m.word }, md2(m.start)))));
+  if (t.list?.length) extra.push(el('div', { class: 'rp-dlist' }, ...t.list.slice(0, 9).map(x => el('span', { class: x.now ? 'now' : '' }, el('b', {}, x.hanja), el('small', {}, `${x.startYear}~`)))));
+  $('#rp-extra').replaceChildren(...extra);
+  $('#rp-do').hidden = !t.actions?.length;
+  $('#rp-acts').replaceChildren(...(t.actions ?? []).map(a => el('li', {}, a)));
+  $('#rp-lock').hidden = !t.locked;
+  $('#rp-lock-t').textContent = t.locked ? '유료 플랜에서는 이 주제의 이야기 전체와 해 볼 일, 마침이가 다듬은 글을 볼 수 있어요.' : '';
+  $('#rp-facts').replaceChildren(...(t.facts ?? []).map(f => el('li', {}, f)));
+  $('#rp-terms').replaceChildren(...(t.terms ?? []).flatMap(x => [el('dt', {}, x.word), el('dd', {}, x.mean)]));
+  $('#rp-basis').textContent = t.basis ?? '';
+  $('#rp-ask').hidden = !!t.locked;
+}
+async function openReport(key) {
+  reportKey = key;
+  const d = $('#report'), st = $('#rp-state');
+  let t;
+  try { t = await api(`/api/report/topic?key=${encodeURIComponent(key)}`); } catch (e) { toast(e.message); return; }
+  fillReport(t);
+  st.hidden = true;
+  if (!d.open) { d.showModal(); d.scrollTop = 0; history.pushState({ view: current, sheet: true }, '', location.href); }
+  if (t.polished || !t.canPolish) return;
+  st.hidden = false; st.replaceChildren(el('i', { 'aria-hidden': 'true' }), '마침이가 이야기로 다듬는 중이에요. 먼저 기본 풀이를 보여 드려요.');
+  try {
+    const p = await api(`/api/report/topic?key=${encodeURIComponent(key)}&polish=1`);
+    if (reportKey !== key || !d.open) return;
+    st.hidden = true;
+    if (!p.polished) return;
+    $('#rp-story').classList.add('fading');
+    setTimeout(() => { fillReport(p); $('#rp-story').classList.remove('fading'); }, 200);
+  } catch { if (reportKey === key) st.hidden = true; }
+}
+$('#rp-home').addEventListener('click', e => {
+  const b = e.target.closest('[data-topic]');
+  if (b && !b.disabled) openReport(b.dataset.topic);
+  else if (e.target.closest('#rp-now') && reportHome?.now) openReport(reportHome.now.topic);
+});
+$('#rp-close').addEventListener('click', () => closeSheet($('#report')));
+$('#rp-lock').addEventListener('click', e => { if (e.target.closest('[data-card]')) $('#report').close(); });
+$('#rp-ask').addEventListener('click', () => {
+  const title = $('#rp-kick').textContent.split(' · ')[0];
+  closeSheet($('#report'));
+  go('chat');
+  setTimeout(() => { $('#input').value = `내 사주 '${title}' 이야기에서 더 궁금한 게 있어요. `; $('#input').focus(); }, 260);
+});
 // 흐름 네 겹(GET /api/flow): 오늘 탭 "왜 그런가요"와 내 명식 "지금 나는 어디쯤"이 같은 답을 써요. 날짜가 바뀌면 다시 받아요.
 let flowCache = null;
 async function loadFlow() {
