@@ -1371,8 +1371,8 @@ async function renderSaju() {
     }));
   }
 }
-// ───── 사주 리포트: 주제로 들어가서 이야기로 읽기. 뼈대는 서버 알고리즘, 유료는 AI가 다듬은 글 ─────
-let reportHome = null, reportKey = null;
+// ───── 사주 리포트: 주제로 들어가서 이야기로 읽기. 뼈대는 서버 알고리즘, 유료는 AI가 이어 쓴 완성본(미리 만들어 둠) ─────
+let reportHome = null, reportKey = null, reportPrepared = false;
 async function renderReportHome() {
   try { reportHome = await api('/api/report'); } catch { reportHome = null; }
   $('#rp-home').hidden = !reportHome;
@@ -1387,11 +1387,16 @@ async function renderReportHome() {
   $('#rp-pillars').replaceChildren(...r.pillars.map(p => el('button', { type: 'button', class: `rp-pc${p.key === 'p-day' ? ' me' : ''}`, 'data-topic': p.key, ...(p.hanja ? {} : { disabled: '', title: '태어난 시각을 넣으면 볼 수 있어요' }) },
     el('small', {}, p.name), el('b', {}, p.hanja ?? '?'), el('small', {}, p.ko ?? '시각 모름'))));
   $('#rp-home-basis').textContent = r.basis;
+  // 유료: 주제 이야기를 미리 만들어 두라고 한 번 알려요(기다리지 않아요).
+  if (r.prepare && !reportPrepared) { reportPrepared = true; api('/api/report/prepare', {}).catch(() => { reportPrepared = false; }); }
 }
 const md2 = d => `${Number(d.slice(5, 7))}월`;
 function fillReport(t) {
-  $('#rp-kick').textContent = t.title + (t.year ? ` · ${t.year}` : '') + (t.polished ? ' · 마침이가 다듬은 이야기' : '');
+  $('#rp-wait').hidden = true;
+  $('#rp-kick').textContent = t.title + (t.year ? ` · ${t.year}` : '');
   $('#rp-t').textContent = t.headline;
+  $('#rp-open').textContent = t.opening ?? '';
+  $('#rp-open').hidden = !t.opening;
   $('#rp-story').replaceChildren(...t.sections.flatMap(s => [el('h3', {}, s.h), el('p', {}, s.body)]),
     ...(t.locked && t.hiddenSections?.length ? [el('p', { class: 'rp-hid' }, `이어지는 이야기: ${t.hiddenSections.join(' · ')}`)] : []));
   const extra = [];
@@ -1399,33 +1404,37 @@ function fillReport(t) {
     ...t.months.map(m => el('span', { class: m.good ? 'good' : m.caution ? 'caution' : '', title: m.word }, md2(m.start)))));
   if (t.list?.length) extra.push(el('div', { class: 'rp-dlist' }, ...t.list.slice(0, 9).map(x => el('span', { class: x.now ? 'now' : '' }, el('b', {}, x.hanja), el('small', {}, `${x.startYear}~`)))));
   $('#rp-extra').replaceChildren(...extra);
+  $('#rp-say').hidden = !t.machimi; $('#rp-say-t').textContent = t.machimi ?? '';
   $('#rp-do').hidden = !t.actions?.length;
   $('#rp-acts').replaceChildren(...(t.actions ?? []).map(a => el('li', {}, a)));
+  $('#rp-care').hidden = !t.caution; $('#rp-care-t').textContent = t.caution ?? '';
   $('#rp-lock').hidden = !t.locked;
-  $('#rp-lock-t').textContent = t.locked ? '유료 플랜에서는 이 주제의 이야기 전체와 해 볼 일, 마침이가 다듬은 글을 볼 수 있어요.' : '';
+  $('#rp-lock-t').textContent = t.locked ? '유료 플랜에서는 이 주제의 긴 이야기 전체와 이럴 땐 이렇게, 마침이 한마디를 볼 수 있어요.' : '';
   $('#rp-facts').replaceChildren(...(t.facts ?? []).map(f => el('li', {}, f)));
   $('#rp-terms').replaceChildren(...(t.terms ?? []).flatMap(x => [el('dt', {}, x.word), el('dd', {}, x.mean)]));
   $('#rp-basis').textContent = t.basis ?? '';
   $('#rp-ask').hidden = !!t.locked;
 }
+/** 이야기를 기다리는 동안: 제목만 두고 글자 없는 회색 줄을 보여 줘요. */
+function waitReport(key) {
+  const tile = reportHome?.topics.find(x => x.key === key) ?? reportHome?.pillars.find(x => x.key === key);
+  $('#rp-kick').textContent = tile?.title ?? tile?.name ?? '';
+  $('#rp-t').textContent = '';
+  for (const id of ['#rp-open', '#rp-say', '#rp-do', '#rp-care', '#rp-lock']) $(id).hidden = true;
+  $('#rp-story').replaceChildren(); $('#rp-extra').replaceChildren();
+  $('#rp-ask').hidden = true;
+  $('#rp-wait').hidden = false;
+}
 async function openReport(key) {
   reportKey = key;
-  const d = $('#report'), st = $('#rp-state');
-  let t;
-  try { t = await api(`/api/report/topic?key=${encodeURIComponent(key)}`); } catch (e) { toast(e.message); return; }
-  fillReport(t);
-  st.hidden = true;
+  const d = $('#report');
+  waitReport(key);
   if (!d.open) { d.showModal(); d.scrollTop = 0; history.pushState({ view: current, sheet: true }, '', location.href); }
-  if (t.polished || !t.canPolish) return;
-  st.hidden = false; st.replaceChildren(el('i', { 'aria-hidden': 'true' }), '마침이가 이야기로 다듬는 중이에요. 먼저 기본 풀이를 보여 드려요.');
-  try {
-    const p = await api(`/api/report/topic?key=${encodeURIComponent(key)}&polish=1`);
-    if (reportKey !== key || !d.open) return;
-    st.hidden = true;
-    if (!p.polished) return;
-    $('#rp-story').classList.add('fading');
-    setTimeout(() => { fillReport(p); $('#rp-story').classList.remove('fading'); }, 200);
-  } catch { if (reportKey === key) st.hidden = true; }
+  let t;
+  try { t = await api(`/api/report/topic?key=${encodeURIComponent(key)}`); } catch (e) { if (reportKey === key) { $('#rp-wait').hidden = true; toast(e.message); } return; }
+  if (reportKey !== key || !d.open) return;
+  fillReport(t);
+  d.scrollTop = 0;
 }
 $('#rp-home').addEventListener('click', e => {
   const b = e.target.closest('[data-topic]');
