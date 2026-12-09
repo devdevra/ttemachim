@@ -457,7 +457,7 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
     'POST /api/calendars': async (ctx, body) => { const max = limitsOf(await paidOf(ctx)).feeds; return calCall(() => calendars.addUrl(ctx, { url: body.url, consent: body.consent, max })); },
     'POST /api/calendars/file': async (ctx, body) => { const max = limitsOf(await paidOf(ctx)).feeds; return calCall(() => calendars.addFile(ctx, { text: body.text, name: body.name, consent: body.consent, max })); },
     'POST /api/calendars/sync-stale': ctx => calCall(() => calendars.syncStale(ctx)),
-    'GET /api/state': async ctx => [200, { ...stateOf(ctx, await users.get(ctx.uid)), setup: await setupOf(ctx), chatMode: (await paidOf(ctx)) ? 'smart' : 'basic', limits: await limitsView(ctx), prelaunch: preHere && !!(await prelaunch.memberRec(ctx.uid)) }],
+    'GET /api/state': async ctx => [200, { ...stateOf(ctx, await users.get(ctx.uid)), setup: await setupOf(ctx), chatMode: (await paidOf(ctx)) ? 'smart' : 'basic', limits: await limitsView(ctx), prelaunch: preHere && (!!prelaunchOpt.url || !!(await prelaunch.memberRec(ctx.uid))) }],
     // 일정 탭: 날짜 범위의 일정과 날마다의 일진. 좋은 날·주의 날 표시는 '오늘의 결'과 같은 규칙(내 일지와 합이면 good, 충이면 caution)입니다.
     'GET /api/calendar': async (ctx, body, res, url) => {
       const from = url.searchParams.get('from') ?? today();
