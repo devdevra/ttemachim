@@ -257,3 +257,22 @@ main { overflow: hidden }
   .brief { transition: transform 250ms cubic-bezier(.2,.7,.2,1) }
   .scene:hover, .plan:hover, .steps li:hover { transform: translateY(-4px); box-shadow: 0 14px 30px rgba(24,51,43,.10) }
 }
+
+/* 1-2 소개 영상 */
+.promo { display: grid; gap: 28px; align-items: center }
+.promo-media .vslot { max-width: 300px; margin: 0 auto; box-shadow: 0 24px 60px rgba(15,43,37,.22) }
+.promo-slot > img { object-fit: cover; padding: 0 }
+.promo-slot > video { background: var(--ink) }
+.promo-play { position: absolute; inset: 0; display: flex; align-items: flex-end; justify-content: center; border: 0; padding: 0 0 64px; background: linear-gradient(to top, rgba(15,43,37,.55), rgba(15,43,37,0) 55%); color: #fff; font: 600 14px/1 var(--body); cursor: pointer; -webkit-tap-highlight-color: transparent }
+.pp-ico { width: 72px; height: 72px; border-radius: 50%; background: rgba(255,255,255,.92); box-shadow: 0 10px 30px rgba(0,0,0,.25); position: relative; transition: transform 200ms cubic-bezier(.2,.7,.2,1) }
+.pp-ico::after { content: ''; position: absolute; left: 29px; top: 23px; border-style: solid; border-width: 13px 0 13px 21px; border-color: transparent transparent transparent var(--accent) }
+.pp-len { position: absolute; bottom: 16px; padding: 8px 12px; border-radius: 999px; background: rgba(15,43,37,.6); backdrop-filter: blur(6px) }
+.promo-play:hover .pp-ico, .promo-play:focus-visible .pp-ico { transform: scale(1.08) }
+.promo-play:focus-visible { outline: 3px solid var(--mint); outline-offset: -3px; border-radius: var(--r) }
+.fx .pp-ico::before { content: ''; position: absolute; inset: 0; border-radius: 50%; animation: pp 2.2s ease-out infinite }
+@keyframes pp { from { box-shadow: 0 0 0 0 rgba(255,255,255,.6) } to { box-shadow: 0 0 0 22px rgba(255,255,255,0) } }
+@media (min-width: 900px) { .promo { grid-template-columns: 340px 1fr; gap: 64px } .promo-media .vslot { max-width: 340px } }
+
+/* 실제 앱 화면(3D 목업) */
+.vslot.app { max-width: 300px; margin: 0 auto; background: #0F3B30 }
+@media (min-width: 900px) { .feature-media .vslot.app { max-width: 320px } }

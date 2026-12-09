@@ -53,6 +53,18 @@
     brief.addEventListener('pointerleave', () => { brief.style.transform = ''; });
   }
 
+  // 7) 소개 영상: 누르면 그 자리에서 소리와 함께 재생하고, 화면 밖으로 나가면 멈춰요.
+  const promo = document.querySelector('.promo-slot');
+  promo?.querySelector('.promo-play')?.addEventListener('click', () => {
+    const img = promo.querySelector('img');
+    const v = document.createElement('video');
+    Object.assign(v, { controls: true, playsInline: true, preload: 'auto', poster: img?.currentSrc || '', src: promo.dataset.promo });
+    v.setAttribute('playsinline', ''); v.setAttribute('aria-label', '때마침 40초 소개 영상');
+    promo.replaceChildren(v);
+    v.play().catch(() => {}); v.focus();
+    if ('IntersectionObserver' in window) new IntersectionObserver(es => { for (const e of es) if (!e.isIntersecting) v.pause(); }).observe(promo);
+  });
+
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches || navigator.connection?.saveData;
   if (calm || !('IntersectionObserver' in window)) return;
   const slots = [...document.querySelectorAll('.vslot[data-src]')];
