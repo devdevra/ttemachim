@@ -1544,6 +1544,7 @@ body.typing #view-chat.start .cs-sub, body.typing #view-chat.start .cs-note { di
 @keyframes rw-hop { 0%, 100% { transform: translateY(0) rotate(-3deg) } 50% { transform: translateY(-12px) rotate(3deg) } }
 @keyframes rw-twinkle { 0%, 100% { opacity: .2; transform: scale(.7) } 50% { opacity: 1; transform: scale(1.15) } }
 @keyframes rw-dot { 0%, 100% { opacity: .3; transform: translateY(0) } 40% { opacity: 1; transform: translateY(-4px) } }
+.rp-dmore { margin-top: 8px; font-size: 13px; color: var(--muted) } .rp-dmore summary { cursor: pointer; padding: 4px 0 } .rp-dmore .rp-dlist { margin-top: 6px }
 .rp-open { margin: 2px 0 0; font-size: 15.5px; line-height: 1.72; color: var(--fg); padding: 12px 14px; border-left: 3px solid var(--accent); background: var(--soft); border-radius: 0 12px 12px 0 }
 .rp-say { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: 16px; background: var(--gold-soft) }
 .rp-say img { flex: none; width: 48px; height: 48px; object-fit: contain }

@@ -131,3 +131,18 @@ test('API: 첫 화면, 미리 만들기, 완성본만 주고 다시 쓰지 않�
     assert.ok(p2.body.facts.length && p2.body.terms.length);
   } finally { srv.close(); }
 });
+
+test('나이 반영: 지금 나이 시기, 10년 흐름 나이·접기, 지난 돈 시기 빼기, 기둥 나이 문장', () => {
+  const b = { date: '1986-03-10', time: '10:30', gender: 'male' };
+  const d = reportTopic(b, 'decade', '2026-12-09');
+  assert.match(d.opening, /만 40세인 나는 중심의 시기/);
+  assert.match(d.sections[0].body, /38~47세/);
+  assert.equal(d.facts[0], '지금 나이: 만 40세(중심의 시기)');
+  assert.deepEqual(d.list.filter(x => x.near).map(x => x.age), [28, 38, 48, 58]);
+  const m = reportTopic(b, 'money', '2026-12-09');
+  const timing = m.sections[3].body;
+  assert.ok(!/(^|\D)(8|18|28)~/.test(timing), timing);
+  assert.match(reportTopic(b, 'p-hour', '2026-12-09').sections[0].body, /곧 문이 열리는 이야기/);
+  assert.match(reportTopic({ ...b, date: '2001-08-20' }, 'work', '2026-12-09').sections[1].body, /첫 직장/);
+  assert.match(reportTopic({ ...b, date: '1962-11-02' }, 'p-hour', '2026-12-09').sections[0].body, /이미 펼쳐지고 있는/);
+});

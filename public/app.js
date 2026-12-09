@@ -1402,7 +1402,13 @@ function fillReport(t) {
   const extra = [];
   if (t.months?.length) extra.push(el('div', { class: 'rp-ribbon', role: 'img', 'aria-label': '12달 흐름: 진한 칸은 미팅에 힘이 실리는 달, 붉은 칸은 일정이 바뀌기 쉬운 달' },
     ...t.months.map(m => el('span', { class: m.good ? 'good' : m.caution ? 'caution' : '', title: m.word }, md2(m.start)))));
-  if (t.list?.length) extra.push(el('div', { class: 'rp-dlist' }, ...t.list.slice(0, 9).map(x => el('span', { class: x.now ? 'now' : '' }, el('b', {}, x.hanja), el('small', {}, `${x.startYear}~`)))));
+  if (t.list?.length) {
+    // 지난·지금·다음 10년만 먼저 보이고, 나머지는 '전체 흐름'에 접어 둬요. 칸마다 시작 나이를 붙여요.
+    const cell = x => el('span', { class: x.now ? 'now' : '' }, el('b', {}, x.hanja), el('small', {}, x.age != null ? `${x.age}세~` : `${x.startYear}~`));
+    const near = t.list.filter(x => x.near ?? true), rest = t.list.filter(x => x.near === false);
+    extra.push(el('div', { class: 'rp-dlist' }, ...near.map(cell)));
+    if (rest.length) extra.push(el('details', { class: 'rp-dmore' }, el('summary', {}, '전체 10년 흐름 보기'), el('div', { class: 'rp-dlist' }, ...t.list.slice(0, 10).map(cell))));
+  }
   $('#rp-extra').replaceChildren(...extra);
   $('#rp-say').hidden = !t.machimi; $('#rp-say-t').textContent = t.machimi ?? '';
   $('#rp-do').hidden = !t.actions?.length;
