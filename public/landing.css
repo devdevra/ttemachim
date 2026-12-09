@@ -1,4 +1,4 @@
-/* 때마침 소개 랜딩 (초안) — 앱과 같은 색·글꼴 */
+/* 때마침 소개 랜딩 — 앱과 같은 색·글꼴 */
 :root {
   --bg: #F7F8F4; --surface: #FFFFFF; --fill: #EEF2EC; --soft: #E1EFE4; --fg: #18332B; --muted: #556B61; --faint: #7E9187; --line: #DCE4DC;
   --accent: #095D49; --on-accent: #FFFFFF; --mint: #BCE7AC; --sage: #E3EDCD; --gold: #A9781F; --gold-soft: #FBF1DB;
@@ -38,7 +38,7 @@ h3 { font-size: 18px; line-height: 1.4; font-weight: 650 }
 .vslot.v11 { aspect-ratio: 1 / 1 }
 .vslot > img, .vslot > video { width: 100%; height: 100%; object-fit: cover }
 .vslot.v11 > img { object-fit: contain; padding: 12% }
-.draft-tag { position: absolute; left: 10px; top: 10px; padding: 3px 8px; border-radius: 8px; background: rgba(24,51,43,.78); color: #fff; font-size: 11.5px; font-weight: 600 }
+.vslot.vid > img, .outro .vslot.vid > img { object-fit: cover; padding: 0 }
 
 main { overflow: hidden }
 .sec { max-width: var(--wrap); margin: 0 auto; padding: 72px 20px }
