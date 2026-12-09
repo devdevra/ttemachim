@@ -1526,9 +1526,18 @@ body.typing #view-chat.start .cs-sub, body.typing #view-chat.start .cs-note { di
 .rp-detail[open] { display: flex; flex-direction: column; gap: 12px }
 #report .rp-kick { margin: 2px 0 0; font-size: 12.5px; font-weight: 700; color: var(--accent) }
 .rp-big { margin: 0; font: 700 22px/1.36 var(--display); text-wrap: balance }
-.rp-state { margin: 0; font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 8px }
-.rp-state i { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); animation: rp-pulse 1.1s ease-in-out infinite }
-@keyframes rp-pulse { 50% { opacity: .25 } }
+.rp-wait { display: flex; flex-direction: column; gap: 10px; padding: 6px 0 }
+.rp-wait i { display: block; height: 14px; border-radius: 7px; background: var(--fill); animation: rp-pulse 1.2s ease-in-out infinite }
+.rp-wait i:nth-child(3n) { width: 72% } .rp-wait i:nth-child(1) { height: 22px; width: 86% }
+@keyframes rp-pulse { 50% { opacity: .45 } }
+.rp-open { margin: 2px 0 0; font-size: 15.5px; line-height: 1.72; color: var(--fg); padding: 12px 14px; border-left: 3px solid var(--accent); background: var(--soft); border-radius: 0 12px 12px 0 }
+.rp-say { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: 16px; background: var(--gold-soft) }
+.rp-say img { flex: none; width: 48px; height: 48px; object-fit: contain }
+.rp-say p { margin: 0; display: flex; flex-direction: column; gap: 3px; font-size: 14.5px; line-height: 1.58 }
+.rp-say b { font-size: 12px; color: var(--gold-ink) }
+.rp-care { padding: 12px 14px; border-radius: 14px; background: var(--mark-soft); font-size: 14px }
+.rp-care b { color: var(--mark); font-size: 13px }
+.rp-care p { margin: 4px 0 0; line-height: 1.6 }
 .rp-story { display: flex; flex-direction: column; gap: 4px; transition: opacity 240ms var(--e-out) }
 .rp-story.fading { opacity: .35 }
 .rp-story h3 { margin: 10px 0 2px; font: 700 15px var(--display); color: var(--accent) }
@@ -1552,4 +1561,4 @@ body.typing #view-chat.start .cs-sub, body.typing #view-chat.start .cs-note { di
 .rp-dlist span.now { background: var(--accent); color: var(--on-accent) }
 .rp-dlist small { font-size: 10.5px; opacity: .8 }
 .rp-ask { align-self: stretch }
-@media (prefers-reduced-motion: reduce) { .rp-state i { animation: none } .rp-story { transition: none } }
+@media (prefers-reduced-motion: reduce) { .rp-wait i { animation: none } .rp-story { transition: none } }

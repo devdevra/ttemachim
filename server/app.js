@@ -120,7 +120,33 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
   // 리포트 다듬기는 Haiku만 써요(제이크 결정 2026-12-09). 대화 모델 설정이 바뀌어도 그대로.
   const polisher = () => (polisherInst ??= providerFactory({ ...providerCfg, ...(providerCfg.kind === 'claude' ? { model: SERVICE_MODEL } : {}), effort: 'low' }));
   const REPORT_KEYS = new Set([...REPORT_TOPICS.map(t => t.key), ...PILLAR_TOPICS]);
-  const POLISH_PER_DAY = 40;
+  const POLISH_PER_DAY = 60;
+  const REPORT_WAIT_MS = 25000;
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  /**
+   * 주제 하나의 완성본(AI가 이어 쓴 이야기). 저장돼 있으면 그대로, 없으면 한 번만 만들어 저장해요.
+   * 같은 주제를 다른 요청이 만드는 중이면 waitMs 동안 기다렸다가 저장본을 돌려줘요. 실패하면 null(뼈대를 씀).
+   */
+  async function storyOf(uid, topic, { waitMs = 0 } = {}) {
+    if (!canPolish || !topic?.sections?.length) return null;
+    const ck = `report:${uid}:${topic.key}:${polishKey(topic)}`;
+    const saved = await store.get(ck);
+    if (saved) return saved.fail ? null : saved;
+    if ((await store.incr(`${ck}:lock`, 90)) > 1) {
+      for (let t = 0; t < waitMs; t += 1000) { await sleep(1000); const s = await store.get(ck); if (s) return s.fail ? null : s; }
+      return null;
+    }
+    if ((await store.incr(`reportpolish:${uid}:${today()}`, 86400)) > POLISH_PER_DAY) return null;
+    const make = (async () => {
+      const issues = [];
+      const out = await polishTopic(polisher(), topic, { onCheck: x => issues.push(...x) });
+      if (issues.length) console.log('[report] 이야기 검사', JSON.stringify({ key: topic.key, issues: [...new Set(issues)], ok: !!out }));
+      // 실패도 6시간 저장해서 같은 뼈대로 계속 다시 부르지 않아요.
+      await store.set(ck, out ?? { fail: true }, out ? 400 * 86400 : 6 * 3600);
+      return out;
+    })();
+    return waitMs ? Promise.race([make, sleep(waitMs).then(() => null)]) : make;
+  }
 
   // 내 컴퓨터 모드: 'local' 사용자의 일정을 파일에서 읽어 오고, 바뀌면 파일에도 씁니다.
   if (!auth) {
@@ -528,9 +554,9 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
       const birth = birthOf(ctx.profile);
       if (!birth) return [404, { error: '생년월일을 먼저 넣어 주세요.' }];
       const paid = await paidOf(ctx);
-      return [200, { ...reportOverview(birth, today()), paid, polish: paid && canPolish }];
+      return [200, { ...reportOverview(birth, today()), paid, prepare: paid && canPolish }];
     },
-    // 주제 하나: 뼈대는 알고리즘, 유료는 AI가 다듬은 글(저장해 두고 다시 쓰지 않아요). ?key=self&polish=1
+    // 주제 하나: 뼈대는 알고리즘, 유료는 AI가 이어 쓴 완성본(미리 만들어 저장). 화면은 완성본만 받아요. ?key=self
     'GET /api/report/topic': async (ctx, body, res, url) => {
       const birth = birthOf(ctx.profile);
       if (!birth) return [404, { error: '생년월일을 먼저 넣어 주세요.' }];
@@ -538,19 +564,19 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
       if (!REPORT_KEYS.has(key)) return [400, { error: '없는 주제예요.' }];
       const topic = reportTopic(birth, key, today());
       const paid = await paidOf(ctx);
-      if (!paid) return [200, { ...freeView(topic), polished: false, paid }];
-      const ck = `report:${ctx.uid}:${key}:${polishKey(topic)}`;
-      const saved = await store.get(ck);
-      if (saved) return [200, { ...topic, ...saved, polished: true, paid, locked: false }];
-      if (url.searchParams.get('polish') !== '1' || !canPolish || !topic.sections.length) return [200, { ...topic, polished: false, canPolish: canPolish && topic.sections.length > 0, paid, locked: false }];
-      const used = await store.incr(`reportpolish:${ctx.uid}:${today()}`, 86400);
-      if (used > POLISH_PER_DAY) return [200, { ...topic, polished: false, paid, locked: false, note: '오늘은 다듬기를 많이 써서 기본 문장으로 보여 드려요.' }];
-      const issues = [];
-      const out = await polishTopic(polisher(), topic, { onCheck: x => issues.push(...x) });
-      if (issues.length) console.log('[report] 다듬기 검사', JSON.stringify({ key, issues: [...new Set(issues)], ok: !!out }));
-      if (!out) return [200, { ...topic, polished: false, paid, locked: false }];
-      await store.set(ck, out, 400 * 86400);
-      return [200, { ...topic, ...out, polished: true, paid, locked: false }];
+      if (!paid) return [200, { ...freeView(topic), paid }];
+      const story = await storyOf(ctx.uid, topic, { waitMs: REPORT_WAIT_MS });
+      return [200, { ...topic, ...(story ?? {}), paid, locked: false }];
+    },
+    // '내 사주'를 열면 유료 사용자의 주제 12개를 한꺼번에 미리 만들어 둬요(이미 있으면 건너뜀).
+    'POST /api/report/prepare': async ctx => {
+      const birth = birthOf(ctx.profile);
+      if (!birth) return [404, { error: '생년월일을 먼저 넣어 주세요.' }];
+      if (!(await paidOf(ctx)) || !canPolish) return [200, { ready: 0, skipped: true }];
+      const day = today();
+      const topics = [...REPORT_KEYS].map(k => reportTopic(birth, k, day)).filter(t => t && t.sections.length && !t.needsTime && !t.needsGender);
+      const out = await Promise.all(topics.map(t => storyOf(ctx.uid, t, { waitMs: 0 }).catch(() => null)));
+      return [200, { ready: out.filter(Boolean).length, total: topics.length }];
     },
     // 오늘을 만든 네 겹(10년·올해·이번 달·오늘)과 "그래서" 한 줄
     'GET /api/flow': async ctx => {

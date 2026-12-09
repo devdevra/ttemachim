@@ -297,10 +297,13 @@
       <div class="pg-bar"><button type="button" class="pg-back" id="rp-close" aria-label="뒤로 가기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg><span>내 사주</span></button></div>
       <p class="rp-kick" id="rp-kick"></p>
       <h2 class="rp-big" id="rp-t"></h2>
-      <p class="rp-state" id="rp-state" role="status" hidden></p>
+      <div class="rp-wait" id="rp-wait" aria-hidden="true" hidden><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      <p class="rp-open" id="rp-open"></p>
       <div class="rp-story" id="rp-story"></div>
       <div class="rp-extra" id="rp-extra"></div>
-      <div class="rp-do" id="rp-do"><b>이렇게 해 보세요</b><ul id="rp-acts"></ul></div>
+      <div class="rp-say" id="rp-say" hidden><img src="/assets/machimi.webp" alt="" width="48" height="48"><p><b>마침이 한마디</b><span id="rp-say-t"></span></p></div>
+      <div class="rp-do" id="rp-do"><b>이럴 땐 이렇게</b><ul id="rp-acts"></ul></div>
+      <div class="rp-care" id="rp-care" hidden><b>조심할 장면</b><p id="rp-care-t"></p></div>
       <div class="card gold rp-lock" id="rp-lock" hidden><p class="card-title">나머지 이야기는 유료 플랜에서</p><p class="small" id="rp-lock-t"></p><button type="button" class="btn primary" data-card="plan-card">플랜 보기</button></div>
       <details class="rp-why"><summary>왜 이렇게 봤나요</summary><ul class="rp-facts" id="rp-facts"></ul><dl class="rp-terms" id="rp-terms"></dl><p class="small muted" id="rp-basis"></p></details>
       <button type="button" class="btn ghost rp-ask" id="rp-ask">마침이에게 더 물어보기</button>
