@@ -266,7 +266,7 @@ function topicWork(c) {
   const missing = GROUPS.filter(g => g !== '비겁' && counts[g] === 0);
   const top = GROUPS.filter(g => g !== '비겁').reduce((a, b) => (counts[b] > counts[a] ? b : a), '식상');
   const sections = [
-    { h: '일할 때 내 무기', body: B(WORK_TEXT[mg], GROUP_DEEP[mg].work, fieldLine(c, mg)) },
+    { h: '일할 때 내 무기', body: B(GROUP_DEEP[mg].work, fieldLine(c, mg)) },
     { h: '잘 맞는 자리와 역할', body: B(STEM_DEEP[dm].work, c.W?.work ?? c.L.work, ...interestLines(c, 'work', mg), top !== mg ? `사주 전체로 보면 ${GROUP_PLAIN[top]}도 많아서, ${WORK_TEXT[top].split('.')[0]}.` : '', POS_TEXT.month[mg], stage ? `일터의 자리에는 '${stage.plain}'의 힘이 있어요.` : '') },
     { h: '미팅하고 협상하는 방식', body: B(`미팅은 ${MEETING_STYLE[mg]} 자리에서 내 장점이 가장 잘 보여요.`, MEETING_DEEP[mg]) },
     { h: '지치는 일과 피하는 법', body: B(GROUP_DEEP[mg].tired, missing.length ? missing.slice(0, 2).map(g => MISSING_WORK[g]).join(' ') : '') }
