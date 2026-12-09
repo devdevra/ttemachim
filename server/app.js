@@ -46,6 +46,7 @@ import { createSocialLogin, ssoButton } from './social.js';
 import { createAppAuth, APP_ORIGINS, APP_SCHEME, isChallenge, backToApp } from './appauth.js';
 import { createOAuthServer, SCOPE } from './oauth.js';
 import { reportOverview, reportTopic, freeView, TOPICS as REPORT_TOPICS, PILLAR_TOPICS } from '../src/content/report.js';
+import { cleanNow, nowOptions } from '../src/content/me-now.js';
 import { polishTopic, polishKey } from '../src/content/report-polish.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -127,6 +128,11 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
    * 주제 하나의 완성본(AI가 이어 쓴 이야기). 저장돼 있으면 그대로, 없으면 한 번만 만들어 저장해요.
    * 같은 주제를 다른 요청이 만드는 중이면 waitMs 동안 기다렸다가 저장본을 돌려줘요. 실패하면 null(뼈대를 씀).
    */
+  /** 리포트용 생일 정보 + '지금 나는' */
+  async function reportBirth(ctx) {
+    const birth = birthOf(ctx.profile);
+    return birth ? { ...birth, now: (await users.read(ctx.uid, 'now')) ?? null } : null;
+  }
   async function storyOf(uid, topic, { waitMs = 0 } = {}) {
     if (!canPolish || !topic?.sections?.length) return null;
     const ck = `report:${uid}:${topic.key}:${polishKey(topic)}`;
@@ -550,15 +556,22 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
       return birth ? [200, natalChart(birth)] : [404, { error: '생년월일을 먼저 넣어 주세요.' }];
     },
     // 사주 리포트 첫 화면(주제 카드·네 기둥)
+    // '지금 나는'(하는 일·분야·관심사, 고르기만): 사주 풀이를 지금 상황에 맞추는 데만 써요.
+    'GET /api/me/now': async ctx => [200, { now: (await users.read(ctx.uid, 'now')) ?? null, options: nowOptions() }],
+    'POST /api/me/now': async (ctx, body) => {
+      const v = cleanNow(body);
+      await users.write(ctx.uid, 'now', v);
+      return [200, { now: v }];
+    },
     'GET /api/report': async ctx => {
-      const birth = birthOf(ctx.profile);
+      const birth = await reportBirth(ctx);
       if (!birth) return [404, { error: '생년월일을 먼저 넣어 주세요.' }];
       const paid = await paidOf(ctx);
       return [200, { ...reportOverview(birth, today()), paid, prepare: paid && canPolish }];
     },
     // 주제 하나: 뼈대는 알고리즘, 유료는 AI가 이어 쓴 완성본(미리 만들어 저장). 화면은 완성본만 받아요. ?key=self
     'GET /api/report/topic': async (ctx, body, res, url) => {
-      const birth = birthOf(ctx.profile);
+      const birth = await reportBirth(ctx);
       if (!birth) return [404, { error: '생년월일을 먼저 넣어 주세요.' }];
       const key = url.searchParams.get('key') ?? '';
       if (!REPORT_KEYS.has(key)) return [400, { error: '없는 주제예요.' }];
@@ -570,7 +583,7 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
     },
     // '내 사주'를 열면 유료 사용자의 주제 12개를 한꺼번에 미리 만들어 둬요(이미 있으면 건너뜀).
     'POST /api/report/prepare': async ctx => {
-      const birth = birthOf(ctx.profile);
+      const birth = await reportBirth(ctx);
       if (!birth) return [404, { error: '생년월일을 먼저 넣어 주세요.' }];
       if (!(await paidOf(ctx)) || !canPolish) return [200, { ready: 0, skipped: true }];
       const day = today();

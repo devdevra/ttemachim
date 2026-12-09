@@ -1509,6 +1509,19 @@ body.typing #view-chat.start .cs-sub, body.typing #view-chat.start .cs-note { di
 .rp-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px }
 .rp-tile { display: flex; flex-direction: column; gap: 4px; min-height: 84px; text-align: left; padding: 12px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); cursor: pointer; font: inherit; transition: transform var(--t-press) var(--e-out) }
 .rp-tile:active, .rp-pc:active, .rp-now:active { transform: scale(.98) }
+.rp-tile.mine { border-color: var(--accent); background: var(--soft) }
+.rp-tile em.mine { color: var(--accent); font-style: normal; font-weight: 700 }
+.rp-me { margin: 10px 0 4px; padding: 12px 14px; border-radius: 16px; background: var(--surface); border: 1px solid var(--line) }
+.rp-me summary { display: flex; flex-direction: column; gap: 2px; cursor: pointer; list-style: none }
+.rp-me summary::-webkit-details-marker { display: none }
+.rp-me summary b { font: 700 14px var(--display); color: var(--accent) }
+.rp-me summary span { font-size: 14px; color: var(--fg) }
+.rp-me[open] summary { margin-bottom: 6px }
+.rp-me-h { margin: 12px 0 6px; font-size: 13px; font-weight: 700 }
+.rp-me-c { display: flex; flex-wrap: wrap; gap: 6px }
+.rp-me-c button { min-height: 36px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--fill); color: var(--fg); font: 500 13.5px inherit; cursor: pointer }
+.rp-me-c button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent) }
+.rp-me .row { margin-top: 14px }
 .rp-tile b { font: 700 14px var(--display) }
 .rp-tile span { font-size: 12.5px; line-height: 1.42; color: var(--muted) }
 .rp-tile em { font-style: normal; font-size: 11px; font-weight: 700; color: var(--gold) }

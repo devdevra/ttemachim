@@ -129,6 +129,16 @@ test('API: 첫 화면, 미리 만들기, 완성본만 주고 다시 쓰지 않�
     assert.match(p2.body.sections[0].body, /한 걸음/); assert.equal(calls, 12); // 저장된 글
     await post('/api/report/prepare', {}); assert.equal(calls, 12);
     assert.ok(p2.body.facts.length && p2.body.terms.length);
+    // '지금 나는': 목록 밖 값은 버리고 관심사는 3개까지, 고르면 뼈대가 바뀌어 새로 써요.
+    const me = await post('/api/me/now', { work: 'office', field: 'sales', interests: ['move-job', 'money', 'health', 'love', 'hack'] });
+    assert.deepEqual([me.body.now.work, me.body.now.field, me.body.now.interests], ['office', 'sales', ['move-job', 'money', 'health']]);
+    assert.equal((await post('/api/me/now', { work: 'student', field: 'sales' })).body.now.field, null);
+    await post('/api/me/now', { work: 'office', field: 'sales', interests: ['move-job'] });
+    const o2 = await get('/api/report');
+    assert.deepEqual(o2.body.topics.slice(0, 2).map(t => [t.key, t.mine]), [['self', false], ['work', true]]);
+    assert.equal(o2.body.me.work, 'office');
+    const w = await get('/api/report/topic?key=work');
+    assert.ok(w.body.facts.includes('지금 나는: 직장인 · 영업·마케팅 · 관심 이직'));
   } finally { srv.close(); }
 });
 
@@ -145,4 +155,18 @@ test('나이 반영: 지금 나이 시기, 10년 흐름 나이·접기, 지난 �
   assert.match(reportTopic(b, 'p-hour', '2026-12-09').sections[0].body, /곧 문이 열리는 이야기/);
   assert.match(reportTopic({ ...b, date: '2001-08-20' }, 'work', '2026-12-09').sections[1].body, /첫 직장/);
   assert.match(reportTopic({ ...b, date: '1962-11-02' }, 'p-hour', '2026-12-09').sections[0].body, /이미 펼쳐지고 있는/);
+});
+
+test('지금 나는: 하는 일·분야·관심사 문장이 들어가고, 올해는 관심사별로 힘을 보태는지 말함', () => {
+  const b = { date: '1986-03-10', time: '10:30', gender: 'male', now: { work: 'owner', field: 'it', interests: ['startup', 'love'] } };
+  const w = reportTopic(b, 'work', DAY);
+  assert.match(w.sections[0].body, /개발·IT 일에서는 이 힘이/);
+  assert.match(w.sections[1].body, /내 사업에서는/); assert.match(w.sections[1].body, /창업을 꿈꾼다면/);
+  assert.match(w.actions[2], /남에게 맡길/);
+  assert.match(reportTopic(b, 'money', DAY).sections[0].body, /통장부터 나눠/);
+  assert.match(reportTopic(b, 'people', DAY).sections[1].body, /연애에 관심이 있다면/);
+  assert.match(reportTopic(b, 'year', DAY).sections[0].body, /창업/);
+  const o = reportOverview(b, DAY);
+  assert.deepEqual(o.topics.filter(t => t.mine).map(t => t.key), ['work', 'people']);
+  for (const k of keys) { const t = reportTopic(b, k, DAY); assert.deepEqual(claimIssues([t.headline, ...t.sections.map(s => s.body), ...t.actions].join('\n')), [], k); }
 });

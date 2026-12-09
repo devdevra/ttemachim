@@ -6,7 +6,8 @@ import { natalChart, tenGod, TEN_GODS, STEM_ELEMENT, ELEMENTS } from '../engine/
 import { ELEMENT_PLAIN } from '../engine/depth.js';
 import { flowLayers, SPAN_WORD, SHORT } from './flow.js';
 import { yearlyFortune, fortuneYearFor } from './fortune.js';
-import { STEM_DEEP, DAY_SCENE, MONTH_SEASON, ELEMENT_DEEP, GROUP_DEEP, SITUATIONS, CAUTION, MACHIMI, YEAR_EXTRA, PILLAR_DEEP, DECADE_STAGE, LIFE_STAGE, lifeStageOf } from './report-bank.js';
+import { STEM_DEEP, DAY_SCENE, MONTH_SEASON, ELEMENT_DEEP, GROUP_DEEP, SITUATIONS, CAUTION, MACHIMI, YEAR_EXTRA, PILLAR_DEEP, DECADE_STAGE, LIFE_STAGE, lifeStageOf, WORK_LINE, FIELD_USE, GROUP_POWER, INTEREST_LINE } from './report-bank.js';
+import { cleanNow, nowEmpty, nowTag, FIELD, INTEREST } from './me-now.js';
 
 const GROUPS = ['비겁', '식상', '재성', '관성', '인성'];
 const groupOf = god => (god === '일간' ? '비겁' : GROUPS[Math.floor(TEN_GODS.indexOf(god) / 2)]);
@@ -188,8 +189,13 @@ function ctxOf(birth, today) {
   const by = Number(birth.date.slice(0, 4));
   const age = Math.max(0, year - by - (today.slice(5) < birth.date.slice(5) ? 1 : 0));
   const st = lifeStageOf(age);
-  return { chart, dm, P, S, title, counts, d, cur, today, birth, by, age, st, L: LIFE_STAGE[st] };
+  // '지금 나는'(고르기만): 하는 일·분야·관심사
+  const now = birth.now && !nowEmpty(birth.now) ? cleanNow(birth.now) : null;
+  return { chart, dm, P, S, title, counts, d, cur, today, birth, by, age, st, L: LIFE_STAGE[st], now, W: now?.work ? WORK_LINE[now.work] : null };
 }
+/** 이 주제에 걸린 관심사 문장(그 사람의 기운 묶음 힘을 넣어서) */
+const interestLines = (c, topic, g) => (c.now?.interests ?? []).filter(k => INTEREST[k].topic === topic).map(k => INTEREST_LINE[k].topic.replace('{P}', GROUP_POWER[g]));
+const fieldLine = (c, g) => (c.now?.field && c.now.field !== 'etc' ? `${FIELD[c.now.field].label} 일에서는 이 힘이 ${FIELD_USE[g]}으로 드러나요.` : '');
 /** 그해 생일이 지난 뒤의 만 나이 */
 const ageIn = (c, y) => y - c.by;
 const ageSpan = (c, from, to) => (Number.isFinite(to) ? `${ageIn(c, from)}~${ageIn(c, to)}세` : `${ageIn(c, from)}세부터`);
@@ -260,8 +266,8 @@ function topicWork(c) {
   const missing = GROUPS.filter(g => g !== '비겁' && counts[g] === 0);
   const top = GROUPS.filter(g => g !== '비겁').reduce((a, b) => (counts[b] > counts[a] ? b : a), '식상');
   const sections = [
-    { h: '일할 때 내 무기', body: B(WORK_TEXT[mg], GROUP_DEEP[mg].work) },
-    { h: '잘 맞는 자리와 역할', body: B(STEM_DEEP[dm].work, c.L.work, top !== mg ? `사주 전체로 보면 ${GROUP_PLAIN[top]}도 많아서, ${WORK_TEXT[top].split('.')[0]}.` : '', POS_TEXT.month[mg], stage ? `일터의 자리에는 '${stage.plain}'의 힘이 있어요.` : '') },
+    { h: '일할 때 내 무기', body: B(WORK_TEXT[mg], GROUP_DEEP[mg].work, fieldLine(c, mg)) },
+    { h: '잘 맞는 자리와 역할', body: B(STEM_DEEP[dm].work, c.W?.work ?? c.L.work, ...interestLines(c, 'work', mg), top !== mg ? `사주 전체로 보면 ${GROUP_PLAIN[top]}도 많아서, ${WORK_TEXT[top].split('.')[0]}.` : '', POS_TEXT.month[mg], stage ? `일터의 자리에는 '${stage.plain}'의 힘이 있어요.` : '') },
     { h: '미팅하고 협상하는 방식', body: B(`미팅은 ${MEETING_STYLE[mg]} 자리에서 내 장점이 가장 잘 보여요.`, MEETING_DEEP[mg]) },
     { h: '지치는 일과 피하는 법', body: B(GROUP_DEEP[mg].tired, missing.length ? missing.slice(0, 2).map(g => MISSING_WORK[g]).join(' ') : '') }
   ];
@@ -271,7 +277,7 @@ function topicWork(c) {
     opening: `일할 때의 나를 떠올려 보세요. ${MEETING_STYLE[mg]} 자리에서 유독 말이 잘 나오고 시간이 빨리 가지 않나요? 그 자리가 바로 이 사주가 말하는 일터의 나예요. 무엇을 할 때 힘이 나고 무엇을 할 때 지치는지 알면, 같은 일도 훨씬 덜 힘들게 할 수 있어요.`,
     sections,
     machimi: MACHIMI.work[mg],
-    actions: [...SITUATIONS.work[mg].slice(0, 2), c.L.workAct],
+    actions: [...SITUATIONS.work[mg].slice(0, 2), c.W?.act ?? c.L.workAct],
     caution: CAUTION.work[mg],
     facts: [fact('월주', `${P.month.hanja} ${P.month.stemGod}(${mg})`), ...(stage ? [fact('월지 12운성', `${stage.stage}(${stage.plain})`)] : []), fact('십신 개수', GROUPS.map(g => `${g} ${counts[g]}`).join(', '))],
     terms: ['비겁', '식상', '재성', '관성', '인성', '12운성']
@@ -293,8 +299,8 @@ function topicMoney(c) {
     ? `지금부터 돈과 성과가 커지는 시기는 ${wealth.slice(0, 2).map(x => (x.startYear <= year ? (Number.isFinite(x.end) ? `바로 지금(${ageIn(c, x.end)}세까지)` : '바로 지금') : `${ageSpan(c, x.startYear, x.end)}(${x.startYear}년부터)`)).join(', ')}이에요. 이때 벌인 일은 계약과 숫자로 묶어 두세요. 그 밖의 시기에는 크게 벌이기보다 쌓아 둔 것을 지키는 쪽이 맞아요.`
     : d ? '앞으로의 10년 흐름 중에 돈의 기운이 따로 크게 들어오는 시기는 보이지 않아요. 대신 꾸준한 수입을 오래 쌓는 방식이 이 사주에 잘 맞아요.' : '성별을 넣으면 10년 흐름 중 돈이 커지는 시기를 볼 수 있어요. 지금은 타고난 돈 습관부터 살펴봐요.';
   const sections = [
-    { h: '돈을 대하는 모습', body: B(base, how, c.L.money) },
-    { h: '돈이 들어오는 길', body: B(GROUP_DEEP[top].moneyIn, `내 사주에 필요한 기운으로 보면 ${USEFUL_TEXT[dp.useful.element].how}${jo(USEFUL_TEXT[dp.useful.element].how, '이', '가')} 수입의 길을 넓혀 줘요.`) },
+    { h: '돈을 대하는 모습', body: B(base, how, c.W?.money ?? c.L.money) },
+    { h: '돈이 들어오는 길', body: B(GROUP_DEEP[top].moneyIn, ...interestLines(c, 'money', top), `내 사주에 필요한 기운으로 보면 ${USEFUL_TEXT[dp.useful.element].how}${jo(USEFUL_TEXT[dp.useful.element].how, '이', '가')} 수입의 길을 넓혀 줘요.`) },
     { h: '돈이 새는 습관', body: GROUP_DEEP[top].moneyOut },
     { h: '돈이 커지는 시기', body: B(timing, now ? `지금 10년은 '${SPAN_WORD[groupOf(now.tenGod)]}' 시기예요.` : '') }
   ];
@@ -322,7 +328,7 @@ function topicPeople(c) {
   const peers = counts.비겁 >= 3 ? '주변에 비슷한 사람이 많아 함께 어울리는 걸 좋아하지만, 경쟁심도 같이 커져요.' : counts.비겁 === 0 ? '혼자서도 잘 지내는 편이라, 먼저 연락하는 습관이 관계를 넓혀 줘요.' : '사람 사이에서 적당한 거리를 아는 편이에요.';
   const sections = [
     { h: '끌리는 사람', body: B(GROUP_DEEP[cg].attract, CLOSE_TEXT[cg]) },
-    { h: '가까워지는 방식', body: B(STEM_DEEP[dm].people, peers) },
+    { h: '가까워지는 방식', body: B(STEM_DEEP[dm].people, peers, ...interestLines(c, 'people', cg)) },
     { h: '부딪히는 지점', body: B(GROUP_DEEP[cg].clash, care ? '가까운 자리에 부딪히는 기운도 있어요. 감정이 클 때는 하루 두고 말하는 게 좋아요.' : '') },
     { h: '사람 복과 오래 가는 인연', body: gs.length ? B(...gs.slice(0, 2).map(g => GILSIN_TEXT[g.id]), '이런 표시는 사람 사이에서 기회가 생기기 쉽다는 뜻이에요. 받은 도움은 꼭 다시 돌려주세요.') : '사주에 사람을 끄는 특별한 표시는 따로 없어요. 대신 한번 맺은 인연을 오래 지키는 쪽이 이 사주의 힘이에요. 1년에 한 번씩 고마운 사람에게 안부를 전해 보세요.' }
   ];
@@ -346,7 +352,7 @@ function topicRhythm(c) {
     { h: '내 몸의 계절', body: B(SEASON_TEXT[P.month.branch], `가장 두터운 기운은 ${ELEMENT_PLAIN[t]}예요.`, E.thick) },
     { h: '힘이 차는 시간대', body: B(E.peakLine, `반대로 힘이 떨어지는 시간에는 회의나 결정 대신 정리처럼 가벼운 일을 두면 하루가 덜 지쳐요.`) },
     { h: '쉽게 지치는 신호', body: B(E.signal, RHYTHM_TEXT[t]) },
-    { h: '하루 루틴 처방', body: B(RECOVER[dp.strength], `마음을 회복하는 데는 ${U.how}${jo(U.how, '이', '가')} 도움이 돼요.`, U.acts[1]) }
+    { h: '하루 루틴 처방', body: B(RECOVER[dp.strength], ...interestLines(c, 'rhythm', groupOf(P.day.branchGod)), `마음을 회복하는 데는 ${U.how}${jo(U.how, '이', '가')} 도움이 돼요.`, U.acts[1]) }
   ];
   return {
     headline: `${ELEMENT_PLAIN[t]} 기운이 두터워 ${RHYTHM_TEXT[t].split('.')[0]}.`,
@@ -373,7 +379,7 @@ function topicYear(c) {
   // 계절마다 많이 나오는 달 낱말(봄=2~4월 …)
   const seasons = [0, 1, 2, 3].map(q => { const ws = f.months.slice(q * 3, q * 3 + 3).map(m => m.word); return ws.length ? `${QUARTER[q]}은 ${ws.sort((a, b) => ws.filter(x => x === b).length - ws.filter(x => x === a).length)[0]}` : null; }).filter(Boolean);
   const sections = [
-    { h: '올해는 어떤 해인가', body: B(`${S.img}에게 ${year}년은 ${SHORT[f.group]}에 무게가 실리는 해예요.`, f.theme, c.L.year, f.relationLine ?? '', usefulIn ? '게다가 올해는 내 사주에 필요한 기운이 들어오는 해예요.' : '') },
+    { h: '올해는 어떤 해인가', body: B(`${S.img}에게 ${year}년은 ${SHORT[f.group]}에 무게가 실리는 해예요.`, f.theme, c.W?.year ?? c.L.year, ...(c.now?.interests ?? []).slice(0, 2).map(k => INTEREST_LINE[k][INTEREST[k].fit.includes(f.group) ? 'go' : 'wait']), f.relationLine ?? '', usefulIn ? '게다가 올해는 내 사주에 필요한 기운이 들어오는 해예요.' : '') },
     { h: '일과 돈', body: B(f.areas.find(a => a.key === 'work').line, f.areas.find(a => a.key === 'money').line, turn ? `${md(turn.date)}에는 10년 흐름도 바뀌어요. 그때부터 10년은 '${SPAN_WORD[groupOf(turn.to.tenGod)]}' 시기예요. ${turnLine(turn.from.tenGod, turn.to.tenGod)}` : '') },
     { h: '사람과 컨디션', body: B(f.areas.find(a => a.key === 'people').line, f.areas.find(a => a.key === 'rhythm').line, `바쁜 한 해일수록 내 몸의 신호를 먼저 챙기세요. ${ELEMENT_DEEP[chart.depth.thickest[0]].signal}`) },
     { h: '열두 달 지도', body: B(seasons.length ? `큰 흐름으로 보면 ${seasons.join(', ')}의 계절이에요.` : '', good.length ? `미팅과 제안에 힘이 실리는 때는 ${good.map(span).join(', ')}이에요.` : '미팅에 특히 힘이 실리는 달은 따로 없어요. 고르게 나눠 잡으세요.', caution.length ? `${caution.map(span).join(', ')}에는 약속이 바뀌기 쉬우니 큰 결정은 한 번 더 확인하세요.` : '', '힘이 실리는 달에는 미뤄 둔 제안과 발표를, 그렇지 않은 달에는 정리와 점검을 두면 한 해의 리듬이 맞아요.') }
@@ -428,7 +434,7 @@ function topicDecade(c) {
   const year = Number(today.slice(0, 4));
   const sections = [
     { h: '지금 10년', body: B(`${x.startYear}년부터 ${next ? `${next.startYear - 1}년까지` : '앞으로'}, 나이로는 ${ageSpan(c, x.startYear, next ? next.startYear - 1 : NaN)}가 '${SPAN_WORD[g]}' 시기예요.`, c.L.decade, GROUP_DEEP[g].decadeScene) },
-    { h: '지나온 10년', body: prev ? B(`그 전 ${prev.startYear}~${x.startYear - 1}년은 '${SPAN_WORD[groupOf(prev.tenGod)]}' 시기였어요.`, GROUP_DEEP[groupOf(prev.tenGod)].decadeScene.split('. ')[1] ? `그때는 ${GROUP_DEEP[groupOf(prev.tenGod)].decadeScene.split('. ')[1].replace(/\.$/, '')} 때였죠.` : '', '그때 쌓은 것이 지금 10년의 바탕이에요. 그 시절 배운 것 하나를 떠올려 보세요.') : '지금이 이야기의 첫 흐름이에요. 이 시기에 몸에 밴 습관이 다음 10년의 바탕이 돼요.' },
+    { h: '지나온 10년', body: prev ? B(`그 전 ${prev.startYear}~${x.startYear - 1}년, ${ageSpan(c, prev.startYear, x.startYear - 1)}는 '${SPAN_WORD[groupOf(prev.tenGod)]}' 시기였어요.`, '그때 쌓은 것이 지금 10년의 바탕이에요. 그 시절 배운 것 하나를 떠올려 보세요.') : '지금이 이야기의 첫 흐름이에요. 이 시기에 몸에 밴 습관이 다음 10년의 바탕이 돼요.' },
     { h: '다음 10년의 문', body: next ? B(`${next.startYear}년, 만 ${ageIn(c, next.startYear)}세${next.startYear - year <= 1 ? '(곧)' : `(${next.startYear - year}년 뒤)`}에 10년 흐름이 바뀌어요. 그때부터는 '${SPAN_WORD[groupOf(next.tenGod)]}' 시기예요.`, turnLine(x.tenGod, next.tenGod)) : '앞으로도 지금의 흐름이 길게 이어져요. 서두르지 않고 지금의 결을 깊게 다져 가면 돼요.' },
     { h: '전환기를 건너는 법', body: next ? B('흐름이 바뀌기 전 1~2년은 정리의 시간이에요. 지금 시기에 벌인 일을 마무리하고, 다음 시기에 쓸 힘을 미리 준비해 두세요.', `특히 '${SHORT[groupOf(next.tenGod)]}' 쪽의 준비를 조금씩 시작하면 전환이 부드러워져요.`) : '큰 전환이 없을 때일수록 해마다 한 번 방향을 점검해 보세요. 작은 조정이 쌓여 큰 차이를 만들어요.' }
   ];
@@ -499,14 +505,17 @@ export function reportTopic(birth, key, today, c = ctxOf(birth, today)) {
   if (!build) return null;
   const t = build(c);
   // 모든 주제의 근거 맨 앞에 지금 나이를 둬요(AI가 예시 장면을 그 나이 생활에 맞추게).
-  t.facts = [fact('지금 나이', `만 ${c.age}세(${c.L.name})`), ...t.facts];
+  t.facts = [fact('지금 나이', `만 ${c.age}세(${c.L.name})`), ...(c.now ? [fact('지금 나는', nowTag(c.now))] : []), ...t.facts];
   return { key, title: pillar ? PILLAR_NAME[pillar] : TITLE[key], ...t, terms: [...new Set(t.terms)].map(w => ({ word: w, mean: GLOSSARY[w] })).filter(x => x.mean), basis: BASIS };
 }
 
 /** 첫 화면: 소개, 지금 읽어 볼 이야기, 주제 카드, 네 기둥 */
 export function reportOverview(birth, today) {
   const c = ctxOf(birth, today);
-  const topics = TOPICS.map(t => { const r = reportTopic(birth, t.key, today, c); return { key: t.key, title: t.key === 'year' ? `${r.year} 올해` : t.title, preview: r.preview }; });
+  // 관심사와 이어진 주제는 앞으로(나는 어떤 사람은 늘 맨 앞), '관심' 표시
+  const mine = new Set((c.now?.interests ?? []).map(k => INTEREST[k].topic));
+  const order = [...TOPICS].sort((a, b) => (a.key === 'self' ? -1 : b.key === 'self' ? 1 : (mine.has(b.key) ? 1 : 0) - (mine.has(a.key) ? 1 : 0)));
+  const topics = order.map(t => { const r = reportTopic(birth, t.key, today, c); return { key: t.key, title: t.key === 'year' ? `${r.year} 올해` : t.title, preview: r.preview, mine: mine.has(t.key) }; });
   const yearT = reportTopic(birth, 'year', today, c);
   const turnSoon = yearT.turn;
   const now = turnSoon ? { topic: 'year', line: `${yearT.year}년, 10년 흐름이 바뀌는 해예요. 미리 읽어 보세요.` }
@@ -517,6 +526,8 @@ export function reportOverview(birth, today) {
     now,
     topics,
     pillars: ['year', 'month', 'day', 'hour'].map(k => c.P[k] ? { key: `p-${k}`, name: PILLAR_NAME[k], hanja: c.P[k].hanja, ko: c.P[k].ko } : { key: `p-${k}`, name: PILLAR_NAME[k], hanja: null, ko: null }),
+    age: c.age, life: c.L.name,
+    me: c.now,
     basis: BASIS
   };
 }

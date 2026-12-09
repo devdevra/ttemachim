@@ -1382,14 +1382,56 @@ async function renderReportHome() {
   $('#rp-title').textContent = r.hero.title;
   $('#rp-chips').replaceChildren(...r.hero.keywords.map(k => el('span', {}, k)));
   $('#rp-now').hidden = !r.now; $('#rp-now-t').textContent = r.now?.line ?? '';
-  $('#rp-topics').replaceChildren(...r.topics.map(t => el('button', { type: 'button', class: 'rp-tile', 'data-topic': t.key },
-    el('b', {}, t.title), el('span', {}, t.preview), !r.paid && ['work', 'money', 'people', 'rhythm', 'decade'].includes(t.key) ? el('em', {}, '앞부분 무료') : null)));
+  $('#rp-topics').replaceChildren(...r.topics.map(t => el('button', { type: 'button', class: `rp-tile${t.mine ? ' mine' : ''}`, 'data-topic': t.key },
+    el('b', {}, t.title), el('span', {}, t.preview), t.mine ? el('em', { class: 'mine' }, '내 관심') : !r.paid && ['work', 'money', 'people', 'rhythm', 'decade'].includes(t.key) ? el('em', {}, '앞부분 무료') : null)));
+  renderMe(r);
   $('#rp-pillars').replaceChildren(...r.pillars.map(p => el('button', { type: 'button', class: `rp-pc${p.key === 'p-day' ? ' me' : ''}`, 'data-topic': p.key, ...(p.hanja ? {} : { disabled: '', title: '태어난 시각을 넣으면 볼 수 있어요' }) },
     el('small', {}, p.name), el('b', {}, p.hanja ?? '?'), el('small', {}, p.ko ?? '시각 모름'))));
   $('#rp-home-basis').textContent = r.basis;
   // 유료: 주제 이야기를 미리 만들어 두라고 한 번 알려요(기다리지 않아요).
   if (r.prepare && !reportPrepared) { reportPrepared = true; api('/api/report/prepare', {}).catch(() => { reportPrepared = false; }); }
 }
+/** '지금 나는': 하는 일·분야·관심사 고르기 */
+let meOpts = null, meSel = { work: null, field: null, interests: [] };
+const NO_FIELD = ['student', 'home', 'rest'];
+function meSummary(r) {
+  const o = meOpts, n = r.me;
+  const tags = n && o ? [o.works.find(x => x.key === n.work)?.label, o.fields.find(x => x.key === n.field)?.label, n.interests?.length ? `관심 ${n.interests.map(k => o.interests.find(x => x.key === k)?.label).join(', ')}` : null].filter(Boolean) : [];
+  return [`만 ${r.age}세`, ...(tags.length ? tags : ['하는 일과 관심사 고르기'])].join(' · ');
+}
+function paintMe() {
+  const chip = (list, on, attr) => list.map(x => el('button', { type: 'button', [attr]: x.key, 'aria-pressed': String(on(x.key)) }, x.label));
+  $('#rp-me-work').replaceChildren(...chip(meOpts.works, k => meSel.work === k, 'data-work'));
+  $('#rp-me-field').replaceChildren(...chip(meOpts.fields, k => meSel.field === k, 'data-field'));
+  $('#rp-me-int').replaceChildren(...chip(meOpts.interests, k => meSel.interests.includes(k), 'data-int'));
+  $('#rp-me-fieldbox').hidden = !meSel.work || NO_FIELD.includes(meSel.work);
+}
+async function renderMe(r) {
+  if (!meOpts) { try { const x = await api('/api/me/now'); meOpts = x.options; } catch { $('#rp-me').hidden = true; return; } }
+  $('#rp-me').hidden = false;
+  meSel = { work: r.me?.work ?? null, field: r.me?.field ?? null, interests: [...(r.me?.interests ?? [])] };
+  $('#rp-me-t').textContent = meSummary(r);
+  paintMe();
+}
+$('#rp-me').addEventListener('click', async e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.work) { meSel.work = meSel.work === b.dataset.work ? null : b.dataset.work; if (NO_FIELD.includes(meSel.work)) meSel.field = null; }
+  else if (b.dataset.field) meSel.field = meSel.field === b.dataset.field ? null : b.dataset.field;
+  else if (b.dataset.int) {
+    const k = b.dataset.int, i = meSel.interests.indexOf(k);
+    if (i >= 0) meSel.interests.splice(i, 1);
+    else if (meSel.interests.length < (meOpts?.max ?? 3)) meSel.interests.push(k);
+    else { $('#rp-me-st').textContent = `관심사는 ${meOpts?.max ?? 3}개까지 고를 수 있어요.`; return; }
+  } else if (b.id === 'rp-me-save') {
+    b.disabled = true; $('#rp-me-st').textContent = '';
+    try { await api('/api/me/now', meSel); reportPrepared = false; $('#rp-me').open = false; await renderReportHome(); toast('지금 내 상황에 맞춰 풀이를 바꿨어요.'); }
+    catch (err) { $('#rp-me-st').textContent = err.message; }
+    b.disabled = false; return;
+  } else return;
+  $('#rp-me-st').textContent = '';
+  paintMe();
+});
 const md2 = d => `${Number(d.slice(5, 7))}월`;
 function fillReport(t) {
   stopWait();

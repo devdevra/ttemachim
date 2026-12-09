@@ -496,6 +496,15 @@
         <div class="rp-home" id="rp-home">
           <div class="rp-hero"><img src="/assets/machimi.webp" alt="" width="76" height="76"><div><p class="rp-hk">내 일주 <b id="rp-hanja"></b></p><h2 id="rp-title"></h2><div class="rp-chips" id="rp-chips"></div></div></div>
           <button type="button" class="rp-now" id="rp-now" hidden><b>지금 읽어 볼 이야기</b><span id="rp-now-t"></span></button>
+          <details class="rp-me" id="rp-me">
+            <summary><b>지금 나는</b><span id="rp-me-t"></span></summary>
+            <p class="small muted">고르면 풀이 속 장면과 '이럴 땐 이렇게'가 지금 내 상황에 맞춰져요. 고른 것은 풀이에만 써요.</p>
+            <p class="rp-me-h">하는 일</p><div class="rp-me-c" id="rp-me-work" data-one></div>
+            <div id="rp-me-fieldbox"><p class="rp-me-h">분야 <span class="muted small">(선택)</span></p><div class="rp-me-c" id="rp-me-field" data-one></div></div>
+            <p class="rp-me-h">요즘 관심사 <span class="muted small">(3개까지)</span></p><div class="rp-me-c" id="rp-me-int"></div>
+            <div class="row"><button type="button" class="btn primary" id="rp-me-save">이대로 풀이 보기</button></div>
+            <p class="status" id="rp-me-st" role="status"></p>
+          </details>
           <h3 class="rp-h">궁금한 걸 골라 보세요</h3>
           <div class="rp-grid" id="rp-topics"></div>
           <h3 class="rp-h">네 기둥 하나씩</h3>
