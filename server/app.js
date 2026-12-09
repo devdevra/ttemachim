@@ -738,12 +738,13 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
     ...(oauth ? { resourceMetadataUrl: oauth.prmUrl, scope: SCOPE } : {})
   });
   const sameOrigin = req => { const o = req.headers.origin; return !o || o === 'null' || (publicUrl && o === new URL(publicUrl).origin) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(o); };
-  const loginPage = (res, code, next, error, extraHeaders = {}) => {
+  // 소셜 로그인이 켜져 있으면 운영자 비밀번호 칸은 숨깁니다(제이크 12/9). 운영자는 /login?owner=1 로 엽니다.
+  const loginPage = (res, code, next, error, extraHeaders = {}, showPw = false) => {
     const n = encodeURIComponent(next);
     const sso = (social?.enabled ?? []).map(p => ssoButton(p, `/auth/${p}?next=${escapeHtml(n)}`)).join('');
-    const pw = auth?.passwordLogin ? `<form method="post" action="/login" class="auth-form"><input type="hidden" name="next" value="${escapeHtml(next)}"><label for="pw">운영자 비밀번호</label><input id="pw" name="password" type="password" autocomplete="current-password" required${sso ? '' : ' autofocus'}><button type="submit" class="btn${sso ? ' ghost' : ' primary'}">들어가기</button></form>` : '';
+    const pw = auth?.passwordLogin && (!sso || showPw) ? `<form method="post" action="/login" class="auth-form"><input type="hidden" name="next" value="${escapeHtml(next)}"><label for="pw">운영자 비밀번호</label><input id="pw" name="password" type="password" autocomplete="current-password" required${sso ? '' : ' autofocus'}><button type="submit" class="btn${sso ? ' ghost' : ' primary'}">들어가기</button></form>` : '';
     res.writeHead(code, { ...PAGE_HEADERS, ...extraHeaders });
-    res.end(page('로그인', `<h1>때마침 시작하기</h1><p class="muted">마침이가 기다리고 있어요.</p>${error ? `<p class="auth-error" role="alert">${escapeHtml(error)}</p>` : ''}${sso ? `<div class="sso-list">${sso}</div><p class="small muted">이메일은 받지 않아요. 로그인 계정의 고유 번호만 써서 내 일정을 구분해요.</p>` : ''}${sso && pw ? `<details class="owner-login"><summary>운영자 로그인</summary>${pw}</details>` : pw}<p class="auth-links"><a href="/about">때마침 소개</a> · <a href="/privacy">개인정보처리방침</a></p>`));
+    res.end(page('로그인', `<h1>때마침 시작하기</h1><p class="muted">마침이가 기다리고 있어요.</p>${error ? `<p class="auth-error" role="alert">${escapeHtml(error)}</p>` : ''}${sso ? `<div class="sso-list">${sso}</div><p class="small muted">이메일은 받지 않아요. 로그인 계정의 고유 번호만 써서 내 일정을 구분해요.</p>` : ''}${pw}<p class="auth-links"><a href="/about">때마침 소개</a> · <a href="/privacy">개인정보처리방침</a></p>`));
   };
   // 로그인 없이 보는 공개 페이지(구글 OAuth 확인·플레이 콘솔이 요구하는 홈페이지와 개인정보처리방침)
   const PAGE_ALIAS = { '/privacy': '/privacy.html', '/about': '/about.html' };
@@ -954,7 +955,7 @@ ${cfg.open
       if (oauth && await oauth.handle(req, res, url)) return;
       if (url.pathname === '/login') {
         if (!auth) return redirect('/');
-        if (req.method === 'GET') return (await currentUser(req)) ? redirect(safeNext(url.searchParams.get('next'))) : loginPage(res, 200, safeNext(url.searchParams.get('next')));
+        if (req.method === 'GET') return (await currentUser(req)) ? redirect(safeNext(url.searchParams.get('next'))) : loginPage(res, 200, safeNext(url.searchParams.get('next')), undefined, {}, url.searchParams.get('owner') === '1');
         if (req.method !== 'POST') return send(405, { error: 'GET과 POST만 됩니다.' });
         if (!sameOrigin(req)) return send(403, { error: '허용되지 않은 요청입니다.' });
         let raw = '';
@@ -962,8 +963,8 @@ ${cfg.open
         const form = Object.fromEntries(new URLSearchParams(raw));
         const next = safeNext(form.next);
         if (!auth.passwordLogin) return loginPage(res, 400, next, '비밀번호 로그인은 꺼져 있어요.');
-        if (!(await allowAttempt(store, clientIp(req), 'login', 10, 900))) return loginPage(res, 429, next, '시도가 너무 많아요. 15분 뒤에 다시 해 주세요.');
-        if (!auth.checkPassword(form.password)) return loginPage(res, 401, next, '비밀번호가 맞지 않아요.');
+        if (!(await allowAttempt(store, clientIp(req), 'login', 10, 900))) return loginPage(res, 429, next, '시도가 너무 많아요. 15분 뒤에 다시 해 주세요.', {}, true);
+        if (!auth.checkPassword(form.password)) return loginPage(res, 401, next, '비밀번호가 맞지 않아요.', {}, true);
         await users.ensure('owner', 'password');
         return redirect(next, { 'set-cookie': auth.sessionCookie('owner') });
       }
