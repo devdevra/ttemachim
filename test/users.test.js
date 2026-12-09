@@ -319,8 +319,10 @@ test('예전 배포 데이터(state 문서)는 운영자 계정으로 복사되�
     assert.ok(await store.get('state'));
     const ctx = await s.app.openUser('owner');
     assert.equal(ctx.schedule.snapshot().events[0].title, '예전 일정');
-    // 비밀번호 로그인도 함께 켜져 있으면 로그인 화면에 운영자 로그인이 접혀 있다
-    assert.match(await (await fetch(`${s.base}/login`)).text(), /<summary>운영자 로그인<\/summary>/);
+    // 소셜 로그인이 켜져 있으면 로그인 화면에 운영자 로그인이 보이지 않고, /login?owner=1 에서만 열린다
+    const plain = await (await fetch(`${s.base}/login`)).text();
+    assert.doesNotMatch(plain, /운영자/);
+    assert.match(await (await fetch(`${s.base}/login?owner=1`)).text(), /운영자 비밀번호/);
     // 운영자가 탈퇴한 뒤 서버가 다시 떠도 예전 데이터를 또 복사하지 않는다
     await s.app.users.remove('owner');
     const again = await start({ store, ownerPassword: 'owner-pass-1234' });
@@ -594,5 +596,36 @@ test('7일 무료 체험: 처음인 사람만 안내, 체험 중은 유료·체�
     await c.post('/api/billing/fake-buy', { period: 'year', trial: true });
     const cv = (await c.get('/api/billing')).body;
     assert.equal(cv.trial, false); assert.equal(cv.trialEligible, false);
+  } finally { await s.close(); }
+});
+
+test('심사용 비밀번호: 앱에서 review 계정으로 들어가고 유료가 켜지며 운영자와 섞이지 않는다', async () => {
+  const s = await start({ ownerPassword: 'owner-pass-1234', reviewPassword: 'review-pass-5678' });
+  try {
+    const post = (path, body, headers = {}) => fetch(`${s.base}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-ttemachim': '1', ...headers }, body: JSON.stringify(body) });
+    const r = await post('/api/app/password', { password: 'review-pass-5678' });
+    assert.equal(r.status, 200);
+    const auth = { authorization: `Bearer ${(await r.json()).token}` };
+    const bill = await (await fetch(`${s.base}/api/billing`, { headers: auth })).json();
+    assert.equal(bill.paid ?? bill.plan?.paid, true);
+    const st = await (await fetch(`${s.base}/api/state`, { headers: auth })).json();
+    assert.equal(st.account.name, '심사용 계정');
+    // 운영 화면(사용 숫자)은 안 열림
+    assert.notEqual((await fetch(`${s.base}/admin/metrics`, { headers: auth })).status, 200);
+    // 웹 로그인도 같은 비밀번호로 review 세션
+    const web = await fetch(`${s.base}/login`, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded', origin: s.base }, body: 'password=review-pass-5678&next=/' });
+    assert.equal(web.status, 302);
+    assert.match(cookieOf(web, 'tm_session'), /^tm_session=review\./);
+  } finally { await s.close(); }
+});
+
+test('심사용 비밀번호만 있어도 비밀번호 칸이 보이고, 운영자 비밀번호는 그대로 owner', async () => {
+  const s = await start({ ownerPassword: 'owner-pass-1234', reviewPassword: 'review-pass-5678' });
+  try {
+    const opts = await (await fetch(`${s.base}/api/app/login-options`)).json();
+    assert.equal(opts.password, true);
+    assert.equal(opts.review, true);
+    const r = await fetch(`${s.base}/login`, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded', origin: s.base }, body: 'password=owner-pass-1234&next=/' });
+    assert.match(cookieOf(r, 'tm_session'), /^tm_session=owner\./);
   } finally { await s.close(); }
 });

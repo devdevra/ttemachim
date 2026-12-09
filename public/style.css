@@ -532,6 +532,11 @@ details[open] > summary .chev { transform: rotate(90deg) }
 .btn.sso-google { background: #FFFFFF; box-shadow: inset 0 0 0 1px #747775; color: #1F1F1F }
 .btn.sso:focus-visible { outline: 3px solid var(--accent, #0b5d5e); outline-offset: 2px }
 .owner-login summary { cursor: pointer; min-height: 48px; display: flex; align-items: center; color: var(--muted) }
+.owner-foot { margin-top: 2px; text-align: center }
+.owner-foot summary { min-height: 40px; justify-content: center; font-size: 11.5px; color: var(--faint); list-style: none }
+.owner-foot summary::-webkit-details-marker { display: none }
+.owner-foot[open] summary { color: var(--muted) }
+.owner-foot .auth-form { text-align: left }
 
 /* 넓은 화면: 가운데 한 칸은 그대로, 바탕만 구분 */
 @media (min-width: 720px) { body { background: color-mix(in srgb, var(--bg) 70%, var(--line)) } .app { background: var(--bg); box-shadow: 0 0 0 1px var(--line-soft) } }
