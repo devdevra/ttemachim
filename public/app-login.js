@@ -50,8 +50,18 @@ else {
     }
     $('#sso-note').hidden = !(r.providers ?? []).length;
     // 소셜 로그인이 있으면 운영자 로그인은 보이지 않게 합니다(제이크 12/9).
-    $('#owner-login').hidden = !(r.password && !(r.providers ?? []).length);
-    if (!$('#owner-login').hidden) $('#owner-login').open = true;
+    // 구글 플레이 심사 기간(서버에 심사 전용 비밀번호가 있을 때)만 '심사용 로그인'으로 보여 줘요.
+    const noSso = !(r.providers ?? []).length;
+    $('#owner-login').hidden = !(r.password && (noSso || r.review));
+    // 심사용 로그인은 로그인 카드와 떨어진 화면 왼쪽 아래 구석에 작은 글씨로 둡니다(제이크 12/9).
+    if (!noSso && r.review) {
+      const o = $('#owner-login');
+      o.classList.add('owner-foot');
+      o.querySelector('summary').textContent = '심사용 로그인';
+      o.querySelector('label').textContent = '심사용 비밀번호';
+      document.body.append(o);
+    }
+    if (!$('#owner-login').hidden && noSso) $('#owner-login').open = true;
     if (!r.password && !(r.providers ?? []).length) say('지금은 로그인을 준비하고 있어요. 잠시 뒤에 다시 열어 주세요.');
     $('#login-wait').hidden = true;
   } catch { say('인터넷에 연결되지 않았어요. 연결을 확인하고 앱을 다시 열어 주세요.'); $('#login-wait').hidden = true; }

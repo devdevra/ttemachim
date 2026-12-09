@@ -6,6 +6,7 @@ import { natalChart, tenGod, TEN_GODS, STEM_ELEMENT, ELEMENTS } from '../engine/
 import { ELEMENT_PLAIN } from '../engine/depth.js';
 import { flowLayers, SPAN_WORD, SHORT } from './flow.js';
 import { yearlyFortune, fortuneYearFor } from './fortune.js';
+import { STEM_DEEP, DAY_SCENE, MONTH_SEASON, ELEMENT_DEEP, GROUP_DEEP, SITUATIONS, CAUTION, MACHIMI, YEAR_EXTRA, PILLAR_DEEP, DECADE_STAGE } from './report-bank.js';
 
 const GROUPS = ['비겁', '식상', '재성', '관성', '인성'];
 const groupOf = god => (god === '일간' ? '비겁' : GROUPS[Math.floor(TEN_GODS.indexOf(god) / 2)]);
@@ -44,8 +45,6 @@ export const USEFUL_TEXT = {
   metal: { how: '결정하고 마무리하는 일', acts: ['미뤄 둔 결정을 이번 주에 하나 끝내세요.', '꼭 필요하지 않은 약속을 정리하세요.'], color: '흰색·회색' },
   water: { how: '흘려보내고 소통하는 일', acts: ['혼자 끌어안은 일을 말로 꺼내 나눠 보세요.', '하루를 글로 돌아보는 시간을 10분 가져 보세요.'], color: '검정·남색' }
 };
-const THICK_TEXT = { wood: '하고 싶은 일이 많고 계속 뻗어 나가려 해요.', fire: '열정이 넘치고 표현이 빨라요.', earth: '신중하고 버티는 힘이 커요.', metal: '판단이 분명하고 기준이 단단해요.', water: '생각이 깊고 정보를 많이 모아요.' };
-const LACK_TEXT = { wood: '새로 시작하는 힘', fire: '드러내고 알리는 힘', earth: '중심을 잡고 버티는 힘', metal: '끊고 정리하는 힘', water: '쉬며 돌아보는 힘' };
 /** 가장 가까운 자리(일지)의 십신 묶음 → 가까운 사람과의 모습 */
 const CLOSE_TEXT = {
   비겁: '가까운 사람과 친구처럼 대등하게 지내길 바라요. 서로의 영역을 존중할 때 편해요.',
@@ -136,7 +135,6 @@ export function turnLine(fromGod, toGod) {
   return BOLD.has(fromGod) ? `같은 '${SHORT[b]}'의 흐름이지만, 크게 벌이던 결에서 차분히 다지고 지키는 결로 바뀌어요.` : `같은 '${SHORT[b]}'의 흐름이지만, 차분히 다지던 결에서 크게 벌이고 움직이는 결로 바뀌어요.`;
 }
 const YEAR_ACT = { 비겁: '함께할 사람과 역할·몫을 글로 나눠 두세요.', 식상: '올해 밖에 보여 줄 결과물 하나를 정하세요.', 재성: '단가와 계약 조건을 표로 정리해 두세요.', 관성: '맡은 일의 기한과 범위를 글로 남겨 두세요.', 인성: '올해 딸 자격이나 배울 것 하나를 정하세요.' };
-const MISSING_ACT = { 비겁: '같이 할 사람을 한 명 정해 보세요.', 식상: '초안을 일찍 공유해 보세요.', 재성: '조건을 숫자로 정리해 두세요.', 관성: '스스로 마감을 정해 달력에 적으세요.', 인성: '한 주를 돌아보는 시간을 일정에 넣으세요.' };
 const RECOVER = { strong: '힘이 남아돌 때 오히려 지치는 편이에요. 몸을 쓰는 활동으로 힘을 빼 주세요.', balanced: '한쪽으로 몰리지 않게 일과 쉼을 번갈아 두면 오래 가요.', weak: '기운이 쉽게 빠지는 편이라 잠과 식사 시간을 먼저 지키세요.' };
 /** 붙어 있는 달 범위를 하나로 묶어요. */
 const mergeSpans = ms => ms.reduce((out, m) => { const last = out[out.length - 1]; if (last && last.end >= m.start.slice(0, 10) || (last && Date.parse(m.start) - Date.parse(last.end) <= 864e5)) last.end = m.end; else out.push({ start: m.start, end: m.end }); return out; }, []);
@@ -191,110 +189,161 @@ function ctxOf(birth, today) {
 
 const fact = (label, value) => `${label}: ${value}`;
 
+const B = (...xs) => xs.filter(Boolean).join(' ');
+/** '단단한 쇠처럼 ~' 앞의 비유를 떼요(바로 앞 문장에서 이미 비유를 말했을 때). */
+const selfRest = S => S.self.replace(/^.*?처럼,?\s*/, '');
+const ELEMENT_MACHIMI = { wood: '오늘은 계획 하나를 덜어 내고 일찍 자 봐요. 내일 더 멀리 뻗을 수 있어요.', fire: '불은 쉬어야 다시 타올라요. 오늘 저녁은 아무 약속 없이 비워 봐요.', earth: '한 시간에 한 번, 자리에서 일어나 기지개 한 번. 그거면 충분해요.', metal: '어깨에 힘 들어간 거 느껴져요? 지금 한 번 크게 내려놔 봐요.', water: '생각이 꼬리를 물면 일단 걸어요. 머리는 걸을 때 정리돼요.' };
+const MEETING_DEEP = {
+  비겁: '상대를 경쟁자보다 같은 편으로 만들 때 대화가 부드러워져요. 서로 얻을 것을 먼저 꺼내 보세요.',
+  식상: '말로 설명하는 힘이 좋아서, 그림이나 예시를 곁들이면 상대가 금방 고개를 끄덕여요. 다만 말이 길어지기 쉬우니 결론을 먼저 말하세요.',
+  재성: '조건과 숫자를 정리해 가면 대화의 주도권을 잡기 쉬워요. 원하는 선을 미리 적어 가세요.',
+  관성: '준비된 자료와 절차가 있을 때 신뢰를 얻어요. 보고하듯 결론, 근거, 요청 순서로 말하면 잘 통해요.',
+  인성: '충분히 듣고 정리한 다음 말할 때 무게가 실려요. 회의 전에 질문 세 개를 적어 가면 좋아요.'
+};
+const PILLAR_ACTS = {
+  year: ['어릴 때 칭찬받던 일 하나를 떠올려 적어 보세요.', '집안에서 물려받은 습관 중 지키고 싶은 것을 하나 고르세요.', '오래된 친구에게 안부를 전해 보세요.'],
+  month: ['동료에게 내가 어떤 사람으로 보이는지 물어보세요.', '일할 때 가장 시간이 빨리 가는 일을 적어 보세요.', '이번 달 커리어 목표를 한 줄로 정하세요.'],
+  day: ['혼자 있을 때 가장 편한 시간을 일정에 넣어 두세요.', '가까운 사람에게 고마운 점을 하나 말로 전하세요.', '오늘 나를 지치게 한 일을 한 줄로 적어 보세요.'],
+  hour: ['5년 뒤 내가 남기고 싶은 결과물을 한 줄로 적어 보세요.', '오늘 할 일 중 나중의 나에게 도움 될 일을 하나 고르세요.', '배운 것을 누군가에게 한 번 나눠 보세요.']
+};
+const PILLAR_CAUTION = {
+  year: '어릴 때 익숙했던 방식이 지금도 늘 맞는 건 아니에요. 오래된 습관이 나를 붙잡을 때는 한 번 의심해 보세요.',
+  month: '일터의 모습에 너무 오래 머물면 쉬는 날에도 일하는 얼굴이 돼요. 퇴근 뒤에는 옷을 갈아입듯 마음도 바꿔 입으세요.',
+  day: '가장 가까운 사람에게 가장 날 선 모습을 보이기 쉬워요. 집에 들어가기 전 한 번 숨을 고르세요.',
+  hour: '나중만 생각하다 오늘을 놓치는 장면을 조심하세요. 나중의 나도 오늘의 내가 만들어요.'
+};
+const QUARTER = ['봄', '여름', '가을', '겨울'];
+
 function topicSelf(c) {
-  const { chart, S, title, P } = c, dp = chart.depth;
-  const closeGroup = groupOf(P.day.branchGod);
+  const { chart, S, title, P, dm } = c, dp = chart.depth;
+  const cg = groupOf(P.day.branchGod);
   const lack = dp.absent.length ? dp.absent : dp.hiddenOnly;
+  const D = STEM_DEEP[dm], U = USEFUL_TEXT[dp.useful.element];
   const sections = [
-    { h: '타고난 모습', body: `${title}${jo(S.img, '이에요', '예요')}. ${S.self} ${S.good}` },
-    { h: '기운의 균형', body: `${STRENGTH_TEXT[dp.strength]} 가장 두터운 기운은 ${dp.thickest.map(e => ELEMENT_PLAIN[e]).join('·')}라서 ${THICK_TEXT[dp.thickest[0]]}${lack.length ? ` 반대로 ${lack.map(e => LACK_TEXT[e]).join('과 ')}은 겉으로 잘 드러나지 않아요.` : ''}` },
-    { h: '가까운 사람과', body: CLOSE_TEXT[closeGroup] },
-    { h: '조심할 점', body: `${S.care} 그럴 땐 ${USEFUL_TEXT[dp.useful.element].how}${jo(USEFUL_TEXT[dp.useful.element].how, '이', '가')} 균형을 잡아 줘요.` }
+    { h: '나를 닮은 자연', body: B(`${title}${jo(S.img, '이에요', '예요')}.`, selfRest(S), DAY_SCENE[dm][cg], S.good) },
+    { h: '태어난 계절이 준 성격', body: B(MONTH_SEASON[P.month.branch], `가장 두터운 기운은 ${dp.thickest.map(e => ELEMENT_PLAIN[e]).join('·')}예요.`, ELEMENT_DEEP[dp.thickest[0]].thick, lack.length ? ELEMENT_DEEP[lack[0]].lack : '') },
+    { h: '나를 움직이는 힘', body: B(STRENGTH_TEXT[dp.strength], `내 사주의 균형을 맞춰 주는 기운은 ${ELEMENT_PLAIN[dp.useful.element]}예요. 그래서 ${U.how}${jo(U.how, '을', '를')} 할 때 마음이 한결 가벼워져요.`) },
+    { h: '남이 보는 나, 내가 아는 나', body: B(D.seen, CLOSE_TEXT[cg]) }
   ];
   return {
     headline: `${title}, ${S.one}이에요.`,
     preview: S.one,
+    opening: D.open,
     sections,
-    actions: [...USEFUL_TEXT[dp.useful.element].acts, `나를 소개할 때 '${S.key[0]}'과 '${S.key[1]}'을 한 문장에 넣어 보세요.`],
-    facts: [fact('일주', `${P.day.hanja}(${P.day.ko})`), fact('일간', `${STEMS_HANJA[c.dm]} ${ELEMENT_PLAIN[chart.dayMaster.element]}`), fact('기운 세기', STRENGTH_PLAIN[dp.strength]), fact('가장 두터운 기운', dp.thickest.map(e => ELEMENT_PLAIN[e]).join('·')), fact('쓰임 기운', ELEMENT_PLAIN[dp.useful.element]), fact('일지 십신', `${P.day.branchGod}(${closeGroup})`)],
+    machimi: D.machimi,
+    actions: [`마음이 무거운 날엔, ${U.acts[0].replace(/^./, x => x)}`, `균형이 흐트러졌다 느끼면, ${U.acts[1]}`, `나를 소개할 일이 생기면, '${S.key[0]}'과 '${S.key[1]}'을 한 문장에 넣어 보세요.`],
+    caution: D.shadow,
+    facts: [fact('일주', `${P.day.hanja}(${P.day.ko})`), fact('일간', `${STEMS_HANJA[c.dm]} ${ELEMENT_PLAIN[chart.dayMaster.element]}`), fact('기운 세기', STRENGTH_PLAIN[dp.strength]), fact('가장 두터운 기운', dp.thickest.map(e => ELEMENT_PLAIN[e]).join('·')), fact('쓰임 기운', ELEMENT_PLAIN[dp.useful.element]), fact('일지 십신', `${P.day.branchGod}(${cg})`)],
     terms: ['일주', '일간', '쓰임 기운']
   };
 }
 
 function topicWork(c) {
-  const { P, counts, chart } = c;
+  const { P, counts, chart, dm } = c;
   const mg = groupOf(P.month.stemGod);
   const stage = chart.relations?.stages.month;
   const missing = GROUPS.filter(g => g !== '비겁' && counts[g] === 0);
   const top = GROUPS.filter(g => g !== '비겁').reduce((a, b) => (counts[b] > counts[a] ? b : a), '식상');
   const sections = [
-    { h: '잘 맞는 일', body: `${WORK_TEXT[mg]}${top !== mg ? ` 사주 전체로 보면 ${GROUP_PLAIN[top]}도 많아서 ${WORK_TEXT[top].split('.')[0]}.` : ''}` },
-    { h: '일하는 방식', body: `${POS_TEXT.month[mg]}${stage ? ` 일터의 자리에는 '${stage.plain}'이 있어요.` : ''} 미팅은 ${MEETING_STYLE[mg]} 자리에서 내 장점이 가장 잘 보여요.` },
-    ...(missing.length ? [{ h: '채우면 좋은 점', body: missing.slice(0, 2).map(g => MISSING_WORK[g]).join(' ') }] : [])
+    { h: '일할 때 내 무기', body: B(WORK_TEXT[mg], GROUP_DEEP[mg].work) },
+    { h: '잘 맞는 자리와 역할', body: B(STEM_DEEP[dm].work, top !== mg ? `사주 전체로 보면 ${GROUP_PLAIN[top]}도 많아서, ${WORK_TEXT[top].split('.')[0]}.` : '', POS_TEXT.month[mg], stage ? `일터의 자리에는 '${stage.plain}'의 힘이 있어요.` : '') },
+    { h: '미팅하고 협상하는 방식', body: B(`미팅은 ${MEETING_STYLE[mg]} 자리에서 내 장점이 가장 잘 보여요.`, MEETING_DEEP[mg]) },
+    { h: '지치는 일과 피하는 법', body: B(GROUP_DEEP[mg].tired, missing.length ? missing.slice(0, 2).map(g => MISSING_WORK[g]).join(' ') : '') }
   ];
   return {
     headline: `${MEETING_STYLE[mg]}에서 빛나는 사람이에요.`,
     preview: WORK_TEXT[mg].split('.')[0],
+    opening: `일할 때의 나를 떠올려 보세요. ${MEETING_STYLE[mg]} 자리에서 유독 말이 잘 나오고 시간이 빨리 가지 않나요? 그 자리가 바로 이 사주가 말하는 일터의 나예요. 무엇을 할 때 힘이 나고 무엇을 할 때 지치는지 알면, 같은 일도 훨씬 덜 힘들게 할 수 있어요.`,
     sections,
-    actions: [`다음 ${MEETING_STYLE[mg]} 자리를 이번 달 일정에 하나 넣어 보세요.`, missing.length ? MISSING_ACT[missing[0]] : '잘한 일을 한 줄씩 기록해 두세요.', '내가 맡을 일과 넘길 일을 한 장에 나눠 적어 보세요.'],
+    machimi: MACHIMI.work[mg],
+    actions: SITUATIONS.work[mg],
+    caution: CAUTION.work[mg],
     facts: [fact('월주', `${P.month.hanja} ${P.month.stemGod}(${mg})`), ...(stage ? [fact('월지 12운성', `${stage.stage}(${stage.plain})`)] : []), fact('십신 개수', GROUPS.map(g => `${g} ${counts[g]}`).join(', '))],
     terms: ['비겁', '식상', '재성', '관성', '인성', '12운성']
   };
 }
 
 function topicMoney(c) {
-  const { counts, chart, d } = c, dp = chart.depth, n = counts.재성;
-  const base = n === 0 ? '돈 자체를 쫓기보다 하는 일의 의미를 따라가는 편이에요. 그래서 돈 관리는 규칙으로 정해 두는 게 좋아요.'
-    : n <= 2 ? '돈을 다루는 감각이 적당히 있어요. 들어오는 길을 하나씩 늘려 가면 안정적으로 쌓여요.'
+  const { counts, chart, d, cur } = c, dp = chart.depth, n = counts.재성;
+  const top = GROUPS.filter(g => g !== '비겁').reduce((a, b) => (counts[b] > counts[a] ? b : a), '재성');
+  const base = n === 0 ? '돈 자체를 쫓기보다 하는 일의 의미를 따라가는 편이에요. 그래서 돈 관리는 마음보다 규칙으로 정해 두는 게 좋아요.'
+    : n <= 2 ? '돈을 다루는 감각이 적당히 있어요. 들어오는 길을 하나씩 늘려 가면 차곡차곡 쌓이는 편이에요.'
       : '돈과 기회가 눈에 잘 보이는 사주예요. 벌 기회가 많은 만큼 나가는 돈도 커지기 쉬워요.';
   const how = { strong: '힘이 있어 큰돈을 다룰 수 있는 편이에요. 직접 판을 벌이는 쪽이 맞아요.', weak: '돈을 쫓을수록 지치기 쉬워요. 믿을 사람과 나눠 맡거나 고정 수입을 먼저 다지세요.', balanced: '벌고 지키는 균형이 맞는 편이에요. 계약 조건을 꼼꼼히 보는 습관이 차이를 만들어요.' }[dp.strength];
   const wealth = d ? d.list.map((x, i) => ({ ...x, end: d.list[i + 1]?.startYear - 1 })).filter(x => groupOf(x.tenGod) === '재성' && x.startYear < 2100) : [];
+  const now = d && cur >= 0 ? d.list[cur] : null;
+  const timing = wealth.length
+    ? `10년 흐름 중 돈과 성과가 커지는 시기는 ${wealth.slice(0, 3).map(x => (Number.isFinite(x.end) ? `${x.startYear}~${x.end}년` : `${x.startYear}년부터`)).join(', ')}이에요. 이때 벌인 일은 계약과 숫자로 묶어 두세요. 그 밖의 시기에는 크게 벌이기보다 쌓아 둔 것을 지키는 쪽이 맞아요.`
+    : d ? '10년 흐름 중에 돈의 기운이 따로 크게 들어오는 시기는 보이지 않아요. 대신 꾸준한 수입을 오래 쌓는 방식이 이 사주에 잘 맞아요.' : '성별을 넣으면 10년 흐름 중 돈이 커지는 시기를 볼 수 있어요. 지금은 타고난 돈 습관부터 살펴봐요.';
   const sections = [
-    { h: '돈을 대하는 모습', body: base },
-    { h: '나에게 맞는 방식', body: how },
-    ...(wealth.length ? [{ h: '돈이 커지는 시기', body: `10년 흐름 중 돈과 성과가 커지는 시기는 ${wealth.slice(0, 3).map(x => (Number.isFinite(x.end) ? `${x.startYear}~${x.end}년` : `${x.startYear}년부터`)).join(', ')}이에요. 이때 벌인 일은 계약과 숫자로 묶어 두세요.` }] : [])
+    { h: '돈을 대하는 모습', body: B(base, how) },
+    { h: '돈이 들어오는 길', body: B(GROUP_DEEP[top].moneyIn, `내 사주에 필요한 기운으로 보면 ${USEFUL_TEXT[dp.useful.element].how}${jo(USEFUL_TEXT[dp.useful.element].how, '이', '가')} 수입의 길을 넓혀 줘요.`) },
+    { h: '돈이 새는 습관', body: GROUP_DEEP[top].moneyOut },
+    { h: '돈이 커지는 시기', body: B(timing, now ? `지금 10년은 '${SPAN_WORD[groupOf(now.tenGod)]}' 시기예요.` : '') }
   ];
   return {
     headline: n >= 3 ? '기회가 잘 보이는 만큼 지키는 힘이 중요해요.' : n === 0 ? '의미를 따라가면 돈이 따라오는 편이에요.' : '들어오는 길을 하나씩 늘리면 쌓이는 편이에요.',
     preview: base.split('.')[0],
+    opening: '월급날 통장을 열어 볼 때 어떤 마음이 드나요? 안도감, 아쉬움, 아니면 벌써 나갈 곳부터 떠오르나요? 돈을 대하는 마음은 사람마다 다르고, 사주는 그 습관이 어디서 오는지 보여 줘요. 버는 길과 새는 길을 알면 같은 수입으로도 훨씬 여유롭게 지낼 수 있어요.',
     sections,
-    actions: ['한 달 고정 지출을 한 장에 적어 보세요.', dp.strength === 'weak' ? '돈 이야기는 믿을 사람과 같이 보세요.' : '큰 계약 전에는 조건을 숫자로 한 번 더 확인하세요.', '수입이 들어오는 길을 하나 더 적어 보세요.'],
+    machimi: MACHIMI.money[top],
+    actions: SITUATIONS.money[top],
+    caution: CAUTION.money[top],
     facts: [fact('재성 개수', n), fact('기운 세기', STRENGTH_PLAIN[dp.strength]), ...(wealth.length ? [fact('재성 대운', wealth.map(x => `${x.hanja} ${x.startYear}`).join(', '))] : [])],
     terms: ['재성', '대운']
   };
 }
 
 function topicPeople(c) {
-  const { P, counts, chart } = c;
-  const closeGroup = groupOf(P.day.branchGod);
+  const { P, counts, chart, dm } = c;
+  const cg = groupOf(P.day.branchGod);
   const gs = chart.relations?.gilsin ?? [];
   const dayRel = (chart.relations?.relations ?? []).filter(r => r.where?.includes('day'));
   const care = dayRel.find(r => r.tone === 'care');
   const peers = counts.비겁 >= 3 ? '주변에 비슷한 사람이 많아 함께 어울리는 걸 좋아하지만, 경쟁심도 같이 커져요.' : counts.비겁 === 0 ? '혼자서도 잘 지내는 편이라, 먼저 연락하는 습관이 관계를 넓혀 줘요.' : '사람 사이에서 적당한 거리를 아는 편이에요.';
   const sections = [
-    { h: '가까운 사람과', body: CLOSE_TEXT[closeGroup] },
-    { h: '사람을 만나는 방식', body: `${peers}${gs.length ? ' ' + gs.slice(0, 2).map(g => GILSIN_TEXT[g.id]).join(' ') : ''}` },
-    ...(care ? [{ h: '조심할 점', body: '가까운 자리에 부딪히는 기운이 있어요. 감정이 클 때는 하루 두고 말하는 게 좋아요.' }] : [])
+    { h: '끌리는 사람', body: B(GROUP_DEEP[cg].attract, CLOSE_TEXT[cg]) },
+    { h: '가까워지는 방식', body: B(STEM_DEEP[dm].people, peers) },
+    { h: '부딪히는 지점', body: B(GROUP_DEEP[cg].clash, care ? '가까운 자리에 부딪히는 기운도 있어요. 감정이 클 때는 하루 두고 말하는 게 좋아요.' : '') },
+    { h: '사람 복과 오래 가는 인연', body: gs.length ? B(...gs.slice(0, 2).map(g => GILSIN_TEXT[g.id]), '이런 표시는 사람 사이에서 기회가 생기기 쉽다는 뜻이에요. 받은 도움은 꼭 다시 돌려주세요.') : '사주에 사람을 끄는 특별한 표시는 따로 없어요. 대신 한번 맺은 인연을 오래 지키는 쪽이 이 사주의 힘이에요. 1년에 한 번씩 고마운 사람에게 안부를 전해 보세요.' }
   ];
   return {
-    headline: CLOSE_TEXT[closeGroup].split('.')[0] + '.',
-    preview: CLOSE_TEXT[closeGroup].split('.')[0],
+    headline: CLOSE_TEXT[cg].split('.')[0] + '.',
+    preview: CLOSE_TEXT[cg].split('.')[0],
+    opening: '일할 때의 나와 가까운 사람 앞의 나는 조금 달라요. 회사에서는 똑 부러지던 사람이 집에서는 말이 줄어들기도 하고, 반대로 낯가리던 사람이 친한 사이에선 누구보다 수다스러워지기도 하죠. 사주의 가장 가까운 자리는 그 \'사람 앞의 나\'를 보여 줘요.',
     sections,
-    actions: ['가까운 사람에게 고마운 점을 하나 말로 전해 보세요.', counts.비겁 === 0 ? '이번 주에 먼저 연락할 사람 한 명을 정하세요.' : '함께하는 일은 역할을 글로 나눠 두세요.', '사람 탭에서 자주 만나는 사람과 궁합을 확인해 보세요.'],
-    facts: [fact('일지', `${P.day.hanja[1]} ${P.day.branchGod}(${closeGroup})`), fact('비겁 개수', counts.비겁), ...(gs.length ? [fact('길신', gs.map(g => g.name).join(', '))] : []), ...(dayRel.length ? [fact('일지 관계', dayRel.map(r => r.name).join(', '))] : [])],
+    machimi: MACHIMI.people[cg],
+    actions: SITUATIONS.people[cg],
+    caution: CAUTION.people[cg],
+    facts: [fact('일지', `${P.day.hanja[1]} ${P.day.branchGod}(${cg})`), fact('비겁 개수', counts.비겁), ...(gs.length ? [fact('길신', gs.map(g => g.name).join(', '))] : []), ...(dayRel.length ? [fact('일지 관계', dayRel.map(r => r.name).join(', '))] : [])],
     terms: ['비겁', '합', '충']
   };
 }
 
 function topicRhythm(c) {
   const { chart, P } = c, dp = chart.depth;
-  const t = dp.thickest[0];
+  const t = dp.thickest[0], E = ELEMENT_DEEP[t], U = USEFUL_TEXT[dp.useful.element];
   const sections = [
-    { h: '타고난 리듬', body: `${SEASON_TEXT[P.month.branch]} ${RHYTHM_TEXT[t]}` },
-    { h: '기운이 빠질 때', body: `${RECOVER[dp.strength]} 마음을 회복하는 데는 ${USEFUL_TEXT[dp.useful.element].how}${jo(USEFUL_TEXT[dp.useful.element].how, '이', '가')} 도움이 돼요.` }
+    { h: '내 몸의 계절', body: B(SEASON_TEXT[P.month.branch], `가장 두터운 기운은 ${ELEMENT_PLAIN[t]}예요.`, E.thick) },
+    { h: '힘이 차는 시간대', body: B(E.peakLine, `반대로 힘이 떨어지는 시간에는 회의나 결정 대신 정리처럼 가벼운 일을 두면 하루가 덜 지쳐요.`) },
+    { h: '쉽게 지치는 신호', body: B(E.signal, RHYTHM_TEXT[t]) },
+    { h: '하루 루틴 처방', body: B(RECOVER[dp.strength], `마음을 회복하는 데는 ${U.how}${jo(U.how, '이', '가')} 도움이 돼요.`, U.acts[1]) }
   ];
   return {
     headline: `${ELEMENT_PLAIN[t]} 기운이 두터워 ${RHYTHM_TEXT[t].split('.')[0]}.`,
     preview: RHYTHM_TEXT[t].split('.')[0],
+    opening: `몸은 생각보다 정직해요. 무리한 주에는 꼭 어딘가 신호를 보내죠. 사주로 보면 사람마다 힘이 차는 시간과 쉽게 지치는 패턴이 달라요. 내 리듬을 알면 같은 하루도 덜 지치게 쓸 수 있어요. 이 풀이는 생활 리듬을 위한 참고이고, 몸이 걱정될 땐 전문가와 상담하는 게 먼저예요.`,
     sections,
-    actions: [RHYTHM_TEXT[t].split('. ')[1] ?? RHYTHM_TEXT[t], USEFUL_TEXT[dp.useful.element].acts[1], '건강이 걱정되면 전문가와 상담하세요. 이 풀이는 생활 리듬 참고예요.'],
+    machimi: ELEMENT_MACHIMI[t],
+    actions: [`${E.peak}에, 하루 중 가장 중요한 일 하나를 두세요.`, `${E.signal.split('면')[0]}면, ${RHYTHM_TEXT[t].split('. ')[1] ?? '잠깐 쉬어 가세요.'}`, '건강이 걱정되면, 전문가와 상담하세요.'],
+    caution: `지쳤다는 신호를 '조금만 더'로 넘기는 장면을 피해 가요. ${E.signal}`,
     facts: [fact('태어난 달', `${P.month.hanja[1]}월`), fact('가장 두터운 기운', ELEMENT_PLAIN[t]), fact('쓰임 기운', ELEMENT_PLAIN[dp.useful.element])],
     terms: ['쓰임 기운']
   };
 }
 
 function topicYear(c) {
-  const { birth, d, chart, today } = c;
+  const { birth, d, chart, today, S } = c;
   const year = fortuneYearFor(today);
   const f = yearlyFortune(birth, year);
   const idx = d ? d.list.findIndex(x => x.startYear === year) : -1;
@@ -302,19 +351,24 @@ function topicYear(c) {
   const usefulIn = ELEMENTS[STEM_ELEMENT['甲乙丙丁戊己庚辛壬癸'.indexOf(f.hanja[0])]] === chart.depth.useful.element;
   const span = m => `${md(m.start)}~${md(m.end)}`;
   const good = mergeSpans(f.months.filter(m => m.meetingFit)), caution = mergeSpans(f.months.filter(m => m.caution));
+  // 계절마다 많이 나오는 달 낱말(봄=2~4월 …)
+  const seasons = [0, 1, 2, 3].map(q => { const ws = f.months.slice(q * 3, q * 3 + 3).map(m => m.word); return ws.length ? `${QUARTER[q]}은 ${ws.sort((a, b) => ws.filter(x => x === b).length - ws.filter(x => x === a).length)[0]}` : null; }).filter(Boolean);
   const sections = [
-    { h: '올해의 큰 줄기', body: `${f.theme}${f.relationLine ? ' ' + f.relationLine : ''}${usefulIn ? ' 게다가 올해는 내 사주에 필요한 기운이 들어오는 해예요.' : ''}` },
-    ...(turn ? [{ h: '10년 흐름이 바뀌어요', body: `${md(turn.date)}부터 10년은 '${SPAN_WORD[groupOf(turn.to.tenGod)]}' 시기예요. ${turnLine(turn.from.tenGod, turn.to.tenGod)}` }] : []),
-    { h: '일과 돈', body: `${f.areas.find(a => a.key === 'work').line} ${f.areas.find(a => a.key === 'money').line}` },
-    { h: '사람과 컨디션', body: `${f.areas.find(a => a.key === 'people').line} ${f.areas.find(a => a.key === 'rhythm').line}` },
-    { h: '달마다', body: `${good.length ? `미팅과 제안에 힘이 실리는 때는 ${good.map(span).join(', ')}이에요.` : '미팅에 특히 힘이 실리는 달은 따로 없어요. 고르게 나눠 잡으세요.'}${caution.length ? ` ${caution.map(span).join(', ')}에는 일정이 바뀌기 쉬우니 큰 결정은 한 번 더 확인하세요.` : ''}` }
+    { h: '올해는 어떤 해인가', body: B(`${S.img}에게 ${year}년은 ${SHORT[f.group]}에 무게가 실리는 해예요.`, f.theme, f.relationLine ?? '', usefulIn ? '게다가 올해는 내 사주에 필요한 기운이 들어오는 해예요.' : '') },
+    { h: '일과 돈', body: B(f.areas.find(a => a.key === 'work').line, f.areas.find(a => a.key === 'money').line, turn ? `${md(turn.date)}에는 10년 흐름도 바뀌어요. 그때부터 10년은 '${SPAN_WORD[groupOf(turn.to.tenGod)]}' 시기예요. ${turnLine(turn.from.tenGod, turn.to.tenGod)}` : '') },
+    { h: '사람과 컨디션', body: B(f.areas.find(a => a.key === 'people').line, f.areas.find(a => a.key === 'rhythm').line, `바쁜 한 해일수록 내 몸의 신호를 먼저 챙기세요. ${ELEMENT_DEEP[chart.depth.thickest[0]].signal}`) },
+    { h: '열두 달 지도', body: B(seasons.length ? `큰 흐름으로 보면 ${seasons.join(', ')}의 계절이에요.` : '', good.length ? `미팅과 제안에 힘이 실리는 때는 ${good.map(span).join(', ')}이에요.` : '미팅에 특히 힘이 실리는 달은 따로 없어요. 고르게 나눠 잡으세요.', caution.length ? `${caution.map(span).join(', ')}에는 약속이 바뀌기 쉬우니 큰 결정은 한 번 더 확인하세요.` : '', '힘이 실리는 달에는 미뤄 둔 제안과 발표를, 그렇지 않은 달에는 정리와 점검을 두면 한 해의 리듬이 맞아요.') }
   ];
   return {
     headline: `${SPAN_WORD[f.group]} 해${turn ? ', 10년 흐름도 바뀌어요' : '예요'}.`,
     preview: f.theme.split('.')[0],
     year,
+    turn: !!turn,
+    opening: GROUP_DEEP[f.group].yearScene,
     sections,
+    machimi: YEAR_EXTRA.machimi[f.group],
     actions: [YEAR_ACT[f.group], ...(good[0] ? [`${md(good[0].start)}~${md(good[0].end)}에 중요한 미팅을 몰아 보세요.`] : []), ...(caution[0] ? [`${md(caution[0].start)}~${md(caution[0].end)}에는 계약 전 한 번 더 확인하세요.`] : ['분기마다 올해 목표를 한 번씩 돌아보세요.'])].slice(0, 3),
+    caution: YEAR_EXTRA.caution[f.group],
     months: f.months.map(m => ({ start: m.start, end: m.end, word: m.word, good: m.meetingFit, caution: m.caution })),
     facts: [fact('세운', `${year} ${f.hanja}(${f.pillar}) ${f.god}(${f.group})`), ...(f.relation ? [fact('세운 지지와 내 지지', f.relation === 'hap' ? '합' : '충')] : []), ...(turn ? [fact('대운 전환', `${turn.from.hanja}→${turn.to.hanja} ${turn.date}`)] : []), ...(usefulIn ? [fact('쓰임 기운', '세운 천간과 같음')] : [])],
     terms: ['세운', '대운', '합', '충']
@@ -324,17 +378,23 @@ function topicYear(c) {
 function topicMonth(c) {
   const f = flowLayers(c.birth, c.today);
   const m = f.layers.find(l => l.key === 'month'), y = f.layers.find(l => l.key === 'year');
+  const g = m.group;
   const sections = [
-    { h: '이번 달 흐름', body: `${md(m.from)}부터 ${md(m.to)}까지는 ${MONTH_LINE[m.group]}${m.relation === 'chung' ? ' 내 태어난 날과 부딪히는 달이라 일정이 바뀌기 쉬워요.' : m.relation === 'hap' ? ' 내 태어난 날과 잘 맞물리는 달이라 사람 일이 순조로운 편이에요.' : ''}` },
-    { h: '올해 흐름 속에서', body: y.group === m.group ? `올해 흐름과 같은 방향이라 힘이 겹쳐요. ${SHORT[m.group]}에 집중하면 성과가 커져요.` : `올해는 ${SHORT[y.group]}의 해인데, 이번 달은 ${SHORT[m.group]}이 더해져요. 큰 줄기는 지키고 이번 달 일을 그 위에 얹어 보세요.` }
+    { h: '이달의 날씨', body: B(`${md(m.from)}부터 ${md(m.to)}까지는 ${MONTH_LINE[g]}`, m.relation === 'chung' ? '내 태어난 날과 부딪히는 달이라 약속과 일정이 바뀌기 쉬워요. 여유를 넉넉히 두세요.' : m.relation === 'hap' ? '내 태어난 날과 잘 맞물리는 달이라 사람 일이 순조로운 편이에요.' : '') },
+    { h: '일에서 힘 받을 것', body: B(GROUP_DEEP[g].work.split('. ').slice(0, 2).join('. ').replace(/\.?$/, '.'), `이번 달엔 이 힘을 쓸 일을 하나 골라 먼저 해 보세요.`, GROUP_DEEP[g].tired) },
+    { h: '이달의 만남', body: B(GROUP_DEEP[g].attract.replace('끌려요', '마음이 가기 쉬워요'), GROUP_DEEP[g].clash) },
+    { h: '올해 흐름 속에서', body: y.group === g ? `올해 흐름과 같은 방향이라 힘이 겹쳐요. ${SHORT[g]}에 집중하면 성과가 커지기 쉬워요.` : `올해는 ${SHORT[y.group]}의 해인데, 이번 달은 ${SHORT[g]}이 더해져요. 큰 줄기는 지키고 이번 달 일을 그 위에 얹어 보세요.` + ` ${md(m.to)} 무렵에는 한 달을 돌아보고, 잘된 일 하나와 아쉬운 일 하나를 적어 다음 달로 넘겨 보세요.` }
   ];
   return {
     headline: `이번 달은 ${m.word}${jo(m.word, '이에요', '예요')}.`,
     preview: m.word,
+    opening: B(`${md(m.from)}, 절기가 바뀌며 새 달이 시작됐어요.`, GROUP_DEEP[g].monthScene),
     sections,
-    actions: MONTH_ACTS[m.group],
+    machimi: MACHIMI.month[g],
+    actions: SITUATIONS.month[g],
+    caution: CAUTION.month[g],
     from: m.from, to: m.to,
-    facts: [fact('월운', `${m.hanja}(${m.pillar}) ${m.god}(${m.group})`), fact('세운', `${y.hanja} ${y.god}(${y.group})`), ...(m.relation ? [fact('월지와 내 일지', m.relation === 'hap' ? '합' : '충')] : [])],
+    facts: [fact('월운', `${m.hanja}(${m.pillar}) ${m.god}(${g})`), fact('세운', `${y.hanja} ${y.god}(${y.group})`), ...(m.relation ? [fact('월지와 내 일지', m.relation === 'hap' ? '합' : '충')] : [])],
     terms: ['세운', '합', '충']
   };
 }
@@ -342,21 +402,25 @@ function topicMonth(c) {
 function topicDecade(c) {
   const { d, cur, today } = c;
   if (!d || cur < 0) {
-    return { headline: '성별을 넣으면 10년 흐름을 볼 수 있어요.', preview: '성별을 넣으면 보여요', sections: [{ h: '10년 흐름이란', body: '대운은 10년마다 바뀌는 큰 흐름이에요. 방향을 정하려면 성별이 필요해요. 내 정보에서 넣을 수 있어요.' }], actions: [], facts: [], terms: ['대운'], needsGender: true };
+    return { headline: '성별을 넣으면 10년 흐름을 볼 수 있어요.', preview: '성별을 넣으면 보여요', opening: '', sections: [{ h: '10년 흐름이란', body: '대운은 10년마다 바뀌는 큰 흐름이에요. 방향을 정하려면 성별이 필요해요. 내 정보에서 넣을 수 있어요.' }], machimi: '', actions: [], caution: '', facts: [], terms: ['대운'], needsGender: true };
   }
   const x = d.list[cur], next = d.list[cur + 1], prev = d.list[cur - 1];
   const g = groupOf(x.tenGod);
   const year = Number(today.slice(0, 4));
   const sections = [
-    { h: '지금 10년', body: `${x.startYear}년부터 ${next ? `${next.startYear - 1}년까지` : '앞으로'}는 '${SPAN_WORD[g]}' 시기예요. ${MONTH_LINE[g].replace('달이에요', '시기예요').replace('달이', '시기가')}` },
-    ...(prev ? [{ h: '지나온 10년', body: `그 전 ${prev.startYear}~${x.startYear - 1}년은 '${SPAN_WORD[groupOf(prev.tenGod)]}' 시기였어요. 그때 쌓은 것이 지금의 바탕이에요.` }] : []),
-    ...(next ? [{ h: '다음 전환점', body: `${next.startYear}년${next.startYear - year <= 1 ? '(곧)' : `(${next.startYear - year}년 뒤)`}에 10년 흐름이 바뀌어요. ${turnLine(x.tenGod, next.tenGod)} 남은 시간 동안 지금 시기의 일을 마무리해 두세요.` }] : [])
+    { h: '지금 10년', body: B(`${x.startYear}년부터 ${next ? `${next.startYear - 1}년까지` : '앞으로'}는 '${SPAN_WORD[g]}' 시기예요.`, GROUP_DEEP[g].decadeScene) },
+    { h: '지나온 10년', body: prev ? B(`그 전 ${prev.startYear}~${x.startYear - 1}년은 '${SPAN_WORD[groupOf(prev.tenGod)]}' 시기였어요.`, GROUP_DEEP[groupOf(prev.tenGod)].decadeScene.split('. ')[1] ? `그때는 ${GROUP_DEEP[groupOf(prev.tenGod)].decadeScene.split('. ')[1].replace(/\.$/, '')} 때였죠.` : '', '그때 쌓은 것이 지금 10년의 바탕이에요. 그 시절 배운 것 하나를 떠올려 보세요.') : '지금이 이야기의 첫 흐름이에요. 이 시기에 몸에 밴 습관이 다음 10년의 바탕이 돼요.' },
+    { h: '다음 10년의 문', body: next ? B(`${next.startYear}년${next.startYear - year <= 1 ? '(곧)' : `(${next.startYear - year}년 뒤)`}에 10년 흐름이 바뀌어요. 그때부터는 '${SPAN_WORD[groupOf(next.tenGod)]}' 시기예요.`, turnLine(x.tenGod, next.tenGod)) : '앞으로도 지금의 흐름이 길게 이어져요. 서두르지 않고 지금의 결을 깊게 다져 가면 돼요.' },
+    { h: '전환기를 건너는 법', body: next ? B('흐름이 바뀌기 전 1~2년은 정리의 시간이에요. 지금 시기에 벌인 일을 마무리하고, 다음 시기에 쓸 힘을 미리 준비해 두세요.', `특히 '${SHORT[groupOf(next.tenGod)]}' 쪽의 준비를 조금씩 시작하면 전환이 부드러워져요.`) : '큰 전환이 없을 때일수록 해마다 한 번 방향을 점검해 보세요. 작은 조정이 쌓여 큰 차이를 만들어요.' }
   ];
   return {
     headline: `지금은 ${SPAN_WORD[g]} 10년이에요.`,
     preview: `${SPAN_WORD[g]} 시기`,
+    opening: `인생을 한 권의 책이라고 하면, 10년마다 바뀌는 큰 흐름은 책의 장과 같아요. 지금 나는 ${DECADE_STAGE[Math.min(cur, DECADE_STAGE.length - 1)]}에 있어요. 장이 바뀌면 같은 사람도 전혀 다른 이야기를 쓰게 되죠. 지금 장의 분위기와 다음 장의 문을 미리 알아 두면, 넘어가는 길이 훨씬 덜 흔들려요.`,
     sections,
-    actions: MONTH_ACTS[g].slice(0, 2).concat(next ? [`${next.startYear}년 전환 전에 지금 하는 일의 마무리 계획을 세워 보세요.`] : []),
+    machimi: MACHIMI.decade[g],
+    actions: [...SITUATIONS.decade[g].slice(0, 2), next ? `${next.startYear}년 전환 전에, 지금 하는 일의 마무리 계획을 세워 보세요.` : SITUATIONS.decade[g][2]],
+    caution: CAUTION.decade[g],
     list: d.list.map((y, i) => ({ hanja: y.hanja, ko: y.ko, startYear: y.startYear, word: SPAN_WORD[groupOf(y.tenGod)], now: i === cur })),
     facts: [fact('지금 대운', `${x.hanja}(${x.ko}) ${x.startYear} ${x.tenGod}(${g})`), ...(next ? [fact('다음 대운', `${next.hanja} ${next.startYear} ${next.tenGod}`)] : []), ...(d.approximate ? [fact('주의', '시각을 몰라 정오 기준 근사')] : [])],
     terms: ['대운']
@@ -365,31 +429,35 @@ function topicDecade(c) {
 
 function topicPillar(c, key) {
   const p = c.P[key];
-  if (!p) return { headline: '태어난 시각을 넣으면 볼 수 있어요.', preview: '시각을 넣으면 보여요', sections: [{ h: PILLAR_NAME[key], body: PILLAR_ABOUT[key] }], actions: [], facts: [], terms: [], needsTime: true };
+  if (!p) return { headline: '태어난 시각을 넣으면 볼 수 있어요.', preview: '시각을 넣으면 보여요', opening: '', sections: [{ h: PILLAR_NAME[key], body: PILLAR_ABOUT[key] }], machimi: '', actions: [], caution: '', facts: [], terms: [], needsTime: true };
   const stage = c.chart.relations?.stages[key];
   const bg = groupOf(p.branchGod);
-  const hidden = p.hidden.map(h => `${h.ko}(${groupOf(h.god)})`).join('·');
+  const hidden = p.hidden.map(h => `${h.ko}(${SHORT[groupOf(h.god)]})`).join('·');
+  const PD = PILLAR_DEEP[key];
   let sections;
   if (key === 'day') {
     sections = [
-      { h: '이 자리가 말해 주는 것', body: PILLAR_ABOUT.day },
-      { h: `${p.hanja[0]}: 나 자신`, body: `${c.title}${jo(c.S.img, '이에요', '예요')}. ${c.S.self} ${c.S.good}` },
-      { h: `${p.hanja[1]}: 가까운 자리`, body: `${CLOSE_TEXT[bg]}${stage ? ` 이 자리의 힘은 '${stage.plain}'이에요.` : ''}` }
+      { h: '이 자리가 말해 주는 것', body: B(PILLAR_ABOUT.day, PD.use) },
+      { h: `${p.hanja[0]}: 혼자 있을 때의 나`, body: B(`${c.title}${jo(c.S.img, '이에요', '예요')}.`, selfRest(c.S), DAY_SCENE[c.dm][bg], STEM_DEEP[c.dm].seen) },
+      { h: `${p.hanja[1]}: 가까운 사람 앞의 나`, body: B(CLOSE_TEXT[bg], STEM_DEEP[c.dm].people, stage ? `이 자리의 힘은 '${stage.plain}'이에요.` : '') }
     ];
   } else {
     const sg = groupOf(p.stemGod);
     sections = [
-      { h: '이 자리가 말해 주는 것', body: PILLAR_ABOUT[key] },
-      { h: `${p.hanja[0]}: ${GROUP_PLAIN[sg]}`, body: POS_TEXT[key][sg] },
-      { h: `${p.hanja[1]}: ${GROUP_PLAIN[bg]}`, body: `${bg === sg ? '아래 글자도 같은 기운이라 이 성향이 더 짙어요.' : POS_TEXT[key][bg]}${stage ? ` 이 자리의 힘은 '${stage.plain}'이에요.` : ''}` }
+      { h: '이 자리가 말해 주는 것', body: B(PILLAR_ABOUT[key], PD.use) },
+      { h: `${p.hanja[0]}: ${GROUP_PLAIN[sg]}`, body: B(POS_TEXT[key][sg], PD.habit[sg], GROUP_DEEP[sg].work.split('. ')[0] + '.') },
+      { h: `${p.hanja[1]}: ${GROUP_PLAIN[bg]}`, body: B(bg === sg ? '아래 글자도 같은 기운이라 이 성향이 더 짙어요.' : POS_TEXT[key][bg], bg === sg ? GROUP_DEEP[bg].work.split('. ')[0] + '.' : '', stage ? `이 자리의 힘은 '${stage.plain}'이에요.` : '') }
     ];
   }
-  sections.push({ h: '속에 든 기운', body: `아래 글자 속에는 ${hidden} 기운이 숨어 있어요. 겉으로 잘 보이지 않지만 때가 되면 드러나는 기운이에요.` });
+  sections.push({ h: '속에 숨은 기운', body: `아래 글자 속에는 ${hidden} 기운이 숨어 있어요. 겉으로 잘 보이지 않지만, 그 기운이 들어오는 해나 달이 오면 드러나기 시작해요. 평소에는 잘 쓰지 않던 면이 어느 날 갑자기 나와도 놀라지 마세요. 원래 내 안에 있던 힘이에요.` });
   return {
     headline: key === 'day' ? `${c.title}, ${c.S.one}이에요.` : POS_TEXT[key][groupOf(p.stemGod)],
     preview: p.hanja,
+    opening: PD.scene,
     sections,
-    actions: [],
+    machimi: PD.machimi,
+    actions: PILLAR_ACTS[key],
+    caution: PILLAR_CAUTION[key],
     pillar: { key, hanja: p.hanja, ko: p.ko, stemGod: p.stemGod, branchGod: p.branchGod, stage: stage?.stage ?? null, hidden: p.hidden.map(h => h.hanja).join('') },
     facts: [fact('기둥', `${p.hanja}(${p.ko})`), fact('천간 십신', p.stemGod), fact('지지 십신', p.branchGod), ...(stage ? [fact('12운성', `${stage.stage}(${stage.plain})`)] : []), fact('지장간', p.hidden.map(h => `${h.hanja}${h.god}`).join(' '))],
     terms: ['지장간', '12운성', ...(key === 'day' ? ['일주', '일간'] : [])]
@@ -418,7 +486,7 @@ export function reportOverview(birth, today) {
   const c = ctxOf(birth, today);
   const topics = TOPICS.map(t => { const r = reportTopic(birth, t.key, today, c); return { key: t.key, title: t.key === 'year' ? `${r.year} 올해` : t.title, preview: r.preview }; });
   const yearT = reportTopic(birth, 'year', today, c);
-  const turnSoon = yearT.sections.some(s => s.h === '10년 흐름이 바뀌어요');
+  const turnSoon = yearT.turn;
   const now = turnSoon ? { topic: 'year', line: `${yearT.year}년, 10년 흐름이 바뀌는 해예요. 미리 읽어 보세요.` }
     : Number(today.slice(5, 7)) === 12 ? { topic: 'year', line: `${yearT.year}년 이야기가 나왔어요. ${yearT.headline}` }
       : { topic: 'month', line: `이번 달 이야기: ${reportTopic(birth, 'month', today, c).headline}` };
@@ -434,7 +502,7 @@ export function reportOverview(birth, today) {
 /** 무료 플랜 보기: 잠긴 주제는 한 줄 결론과 첫 문단까지 */
 export function freeView(topic) {
   if (!LOCKED_FREE.has(topic.key)) return { ...topic, locked: false };
-  return { ...topic, sections: topic.sections.slice(0, 1), actions: [], locked: true, hiddenSections: topic.sections.slice(1).map(s => s.h) };
+  return { ...topic, sections: topic.sections.slice(0, 1), actions: [], machimi: '', caution: '', locked: true, hiddenSections: topic.sections.slice(1).map(s => s.h) };
 }
 
 export const _test = { ctxOf, groupOf, STEMS_HANJA, BRANCH_HANJA };

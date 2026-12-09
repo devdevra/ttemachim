@@ -123,6 +123,7 @@ window.addEventListener('popstate', e => {
 
 let pastOpen = false;
 function renderToday() {
+  const preStrip = $('#pre-strip'); if (preStrip) preStrip.hidden = !state?.prelaunch;
   const t = state.today;
   const tday = new Date(`${t.date}T12:00:00+09:00`);
   $('#today-date').textContent = KO_LONG.format(tday);
@@ -911,6 +912,7 @@ async function renderPlan() {
     body.append(manage('구글 플레이에서 구독 관리·해지'));
   } else if (plan.status === 'prelaunch') {
     $('#plan-title').replaceChildren('유료 기능 모두 열림 ', el('span', { class: 'pre-badge' }, '프리런칭'));
+    body.append(el('a', { class: 'btn primary linkbtn', href: '/pre/next' }, '의견 보내기 · 내부 테스트 신청'));
     $('#plan-desc').textContent = `결제 없이 똑똑한 마침이(하루 ${plan.prelaunch?.aiPerDay ?? 20}번)·AI 앱 연결·궁합 보기를 모두 써요. 때마침 앱 출시와 함께 프리런칭이 끝나면 무료 플랜으로 돌아가고, 일정·사람·기록은 그대로 남아요.`;
   } else if (plan.status === 'voucher') {
     $('#plan-title').textContent = '1달 무료이용권 사용 중';
@@ -1371,8 +1373,8 @@ async function renderSaju() {
     }));
   }
 }
-// ───── 사주 리포트: 주제로 들어가서 이야기로 읽기. 뼈대는 서버 알고리즘, 유료는 AI가 다듬은 글 ─────
-let reportHome = null, reportKey = null;
+// ───── 사주 리포트: 주제로 들어가서 이야기로 읽기. 뼈대는 서버 알고리즘, 유료는 AI가 이어 쓴 완성본(미리 만들어 둠) ─────
+let reportHome = null, reportKey = null, reportPrepared = false;
 async function renderReportHome() {
   try { reportHome = await api('/api/report'); } catch { reportHome = null; }
   $('#rp-home').hidden = !reportHome;
@@ -1387,11 +1389,16 @@ async function renderReportHome() {
   $('#rp-pillars').replaceChildren(...r.pillars.map(p => el('button', { type: 'button', class: `rp-pc${p.key === 'p-day' ? ' me' : ''}`, 'data-topic': p.key, ...(p.hanja ? {} : { disabled: '', title: '태어난 시각을 넣으면 볼 수 있어요' }) },
     el('small', {}, p.name), el('b', {}, p.hanja ?? '?'), el('small', {}, p.ko ?? '시각 모름'))));
   $('#rp-home-basis').textContent = r.basis;
+  // 유료: 주제 이야기를 미리 만들어 두라고 한 번 알려요(기다리지 않아요).
+  if (r.prepare && !reportPrepared) { reportPrepared = true; api('/api/report/prepare', {}).catch(() => { reportPrepared = false; }); }
 }
 const md2 = d => `${Number(d.slice(5, 7))}월`;
 function fillReport(t) {
-  $('#rp-kick').textContent = t.title + (t.year ? ` · ${t.year}` : '') + (t.polished ? ' · 마침이가 다듬은 이야기' : '');
+  stopWait();
+  $('#rp-kick').textContent = t.title + (t.year ? ` · ${t.year}` : '');
   $('#rp-t').textContent = t.headline;
+  $('#rp-open').textContent = t.opening ?? '';
+  $('#rp-open').hidden = !t.opening;
   $('#rp-story').replaceChildren(...t.sections.flatMap(s => [el('h3', {}, s.h), el('p', {}, s.body)]),
     ...(t.locked && t.hiddenSections?.length ? [el('p', { class: 'rp-hid' }, `이어지는 이야기: ${t.hiddenSections.join(' · ')}`)] : []));
   const extra = [];
@@ -1399,33 +1406,79 @@ function fillReport(t) {
     ...t.months.map(m => el('span', { class: m.good ? 'good' : m.caution ? 'caution' : '', title: m.word }, md2(m.start)))));
   if (t.list?.length) extra.push(el('div', { class: 'rp-dlist' }, ...t.list.slice(0, 9).map(x => el('span', { class: x.now ? 'now' : '' }, el('b', {}, x.hanja), el('small', {}, `${x.startYear}~`)))));
   $('#rp-extra').replaceChildren(...extra);
+  $('#rp-say').hidden = !t.machimi; $('#rp-say-t').textContent = t.machimi ?? '';
   $('#rp-do').hidden = !t.actions?.length;
   $('#rp-acts').replaceChildren(...(t.actions ?? []).map(a => el('li', {}, a)));
+  $('#rp-care').hidden = !t.caution; $('#rp-care-t').textContent = t.caution ?? '';
   $('#rp-lock').hidden = !t.locked;
-  $('#rp-lock-t').textContent = t.locked ? '유료 플랜에서는 이 주제의 이야기 전체와 해 볼 일, 마침이가 다듬은 글을 볼 수 있어요.' : '';
+  $('#rp-lock-t').textContent = t.locked ? '유료 플랜에서는 이 주제의 긴 이야기 전체와 이럴 땐 이렇게, 마침이 한마디를 볼 수 있어요.' : '';
   $('#rp-facts').replaceChildren(...(t.facts ?? []).map(f => el('li', {}, f)));
   $('#rp-terms').replaceChildren(...(t.terms ?? []).flatMap(x => [el('dt', {}, x.word), el('dd', {}, x.mean)]));
   $('#rp-basis').textContent = t.basis ?? '';
   $('#rp-ask').hidden = !!t.locked;
 }
+/** 이야기를 기다리는 동안: 마침이가 통통 뛰며 재미있는 문구를 바꿔 보여 줘요. */
+const WAIT_FIRST = {
+  self: '마침이가 당신이라는 사람을 그려 보는 중이에요',
+  year: '마침이가 올해 달력을 한 장씩 넘겨 보는 중이에요',
+  work: '마침이가 일터의 당신을 따라가 보는 중이에요',
+  money: '마침이가 돈이 들어오고 나가는 길을 살피는 중이에요',
+  people: '마침이가 당신 곁의 인연을 세어 보는 중이에요',
+  month: '마침이가 이번 달 장면을 고르는 중이에요',
+  rhythm: '마침이가 하루 리듬을 재 보는 중이에요',
+  decade: '마침이가 10년 길을 멀리서 내려다보는 중이에요',
+  'p-year': '마침이가 뿌리 기둥을 들여다보는 중이에요',
+  'p-month': '마침이가 일터의 나 기둥을 들여다보는 중이에요',
+  'p-day': '마침이가 나 자신 기둥을 들여다보는 중이에요',
+  'p-hour': '마침이가 나중의 나 기둥을 들여다보는 중이에요',
+};
+const WAIT_LINES = [
+  '네 기둥을 하나씩 세우고 있어요',
+  '다섯 기운을 저울에 올려 보는 중이에요',
+  '하늘 글자와 땅 글자를 맞춰 보고 있어요',
+  '숨은 기운까지 살금살금 꺼내는 중이에요',
+  '당신만의 장면을 골라 이야기로 엮고 있어요',
+  '재미있는 대목에 밑줄을 긋고 있어요',
+  '마지막 한마디를 고르는 중이에요. 거의 다 됐어요',
+];
+const WAIT_PETS = ['thinking', 'surprised', 'wink', 'happy'];
+const WAIT_TIES = ['wood', 'fire', 'earth', 'metal', 'water'];
+let waitTimer = 0;
+function stopWait() { clearInterval(waitTimer); waitTimer = 0; $('#rp-wait').hidden = true; }
+function waitReport(key) {
+  const tile = reportHome?.topics.find(x => x.key === key) ?? reportHome?.pillars.find(x => x.key === key);
+  $('#rp-kick').textContent = tile?.title ?? tile?.name ?? '';
+  $('#rp-t').textContent = '';
+  for (const id of ['#rp-open', '#rp-say', '#rp-do', '#rp-care', '#rp-lock']) $(id).hidden = true;
+  $('#rp-story').replaceChildren(); $('#rp-extra').replaceChildren();
+  $('#rp-ask').hidden = true;
+  const lines = [WAIT_FIRST[key] ?? '마침이가 사주를 펼치는 중이에요', ...WAIT_LINES];
+  const line = $('#rw-line'), pet = $('#rw-pet');
+  let i = 0;
+  const show = () => {
+    line.classList.add('swap'); pet.classList.add('swap');
+    setTimeout(() => {
+      line.textContent = lines[Math.min(i, lines.length - 1)];
+      pet.src = `/assets/moods/machimi-${WAIT_PETS[i % WAIT_PETS.length]}-${WAIT_TIES[i % WAIT_TIES.length]}.webp`;
+      line.classList.remove('swap'); pet.classList.remove('swap');
+      i++;
+    }, i ? 220 : 0);
+  };
+  clearInterval(waitTimer);
+  show();
+  waitTimer = setInterval(show, 2600);
+  $('#rp-wait').hidden = false;
+}
 async function openReport(key) {
   reportKey = key;
-  const d = $('#report'), st = $('#rp-state');
-  let t;
-  try { t = await api(`/api/report/topic?key=${encodeURIComponent(key)}`); } catch (e) { toast(e.message); return; }
-  fillReport(t);
-  st.hidden = true;
+  const d = $('#report');
+  waitReport(key);
   if (!d.open) { d.showModal(); d.scrollTop = 0; history.pushState({ view: current, sheet: true }, '', location.href); }
-  if (t.polished || !t.canPolish) return;
-  st.hidden = false; st.replaceChildren(el('i', { 'aria-hidden': 'true' }), '마침이가 이야기로 다듬는 중이에요. 먼저 기본 풀이를 보여 드려요.');
-  try {
-    const p = await api(`/api/report/topic?key=${encodeURIComponent(key)}&polish=1`);
-    if (reportKey !== key || !d.open) return;
-    st.hidden = true;
-    if (!p.polished) return;
-    $('#rp-story').classList.add('fading');
-    setTimeout(() => { fillReport(p); $('#rp-story').classList.remove('fading'); }, 200);
-  } catch { if (reportKey === key) st.hidden = true; }
+  let t;
+  try { t = await api(`/api/report/topic?key=${encodeURIComponent(key)}`); } catch (e) { if (reportKey === key) { stopWait(); toast(e.message); } return; }
+  if (reportKey !== key || !d.open) return;
+  fillReport(t);
+  d.scrollTop = 0;
 }
 $('#rp-home').addEventListener('click', e => {
   const b = e.target.closest('[data-topic]');
@@ -1433,6 +1486,7 @@ $('#rp-home').addEventListener('click', e => {
   else if (e.target.closest('#rp-now') && reportHome?.now) openReport(reportHome.now.topic);
 });
 $('#rp-close').addEventListener('click', () => closeSheet($('#report')));
+$('#report').addEventListener('close', stopWait);
 $('#rp-lock').addEventListener('click', e => { if (e.target.closest('[data-card]')) $('#report').close(); });
 $('#rp-ask').addEventListener('click', () => {
   const title = $('#rp-kick').textContent.split(' · ')[0];

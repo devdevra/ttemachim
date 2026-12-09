@@ -6,31 +6,45 @@
 import { createHash } from 'node:crypto';
 import { claimIssues, termLeak } from '../assistant/guard.js';
 
-export const POLISH_VERSION = 1;
-export const POLISH_SYSTEM = `당신은 사주 앱 '때마침'의 글 편집자입니다. 알고리즘이 만든 사주 풀이 뼈대를 받아, 한 사람의 이야기로 읽히게 다듬습니다.
+export const POLISH_VERSION = 2;
+/** 다듬은 글 본문(여는 장면~조심할 장면) 길이 목표. 기획: 주제마다 1,300~1,900자. */
+export const STORY_MIN = 1300, STORY_MAX = 1900;
+export const POLISH_SYSTEM = `당신은 사주 앱 '때마침'의 이야기 작가입니다. 알고리즘이 만든 사주 풀이 뼈대를 받아, 한 사람에게 들려주는 재미있는 이야기로 이어 씁니다.
+
+글의 틀(뼈대와 같은 칸, 같은 순서)
+- headline: 한 줄 결론. 45자 안, 사주 용어 없이.
+- opening: 여는 장면. 읽는 사람이 겪어 봤을 법한 일상 장면 하나로 시작해 공감을 얻어요. 150~260자.
+- sections: 이야기 장. 뼈대와 같은 수, 같은 순서. 장마다 250~380자. 장 제목(h)은 질문이나 장면처럼 바꿔도 되지만 뜻은 지키고 20자 안.
+- machimi: 앱 캐릭터 '마침이'가 친구처럼 건네는 한마디. 40~90자.
+- actions: '이럴 땐 이렇게'. 뼈대와 같은 수, 같은 뜻. 줄마다 "상황이면, 행동하세요" 꼴로 70자 안.
+- caution: 조심할 장면 하나와 대처. 80~160자.
+- 여는 장면부터 조심할 장면까지 합쳐 ${STORY_MIN}~${STORY_MAX}자.
 
 지켜야 할 것
-- 뼈대에 있는 사실만 씁니다. 새로 계산하거나, 뼈대와 근거(facts)에 없는 글자·연도·날짜·숫자·기운을 더하지 마세요.
-- 섹션 수와 순서, 행동(actions) 수를 그대로 둡니다. 섹션 제목(h)은 뜻을 지키며 더 쉽게 고쳐도 됩니다.
-- 해요체, 문장은 짧게. 섹션 본문은 2~4문장, 180자 안. 한 줄 결론(headline)은 45자 안, 사주 용어 없이.
-- 뼈대의 비유(예: 단단한 쇠, 큰 강)를 이야기의 실처럼 섹션끼리 이어 주세요. 앞 섹션과 자연스럽게 연결되게.
+- 뼈대와 근거(facts)에 있는 사실만 씁니다. 새로 계산하거나 뼈대에 없는 글자·연도·날짜·숫자·기운·성향을 더하지 마세요. 길이는 장면 묘사, 예시 상황, 문장 연결로 채웁니다.
+- 뼈대의 비유(예: 단단한 쇠, 큰 강)를 이야기 전체의 실처럼 이어 주세요. 장과 장이 자연스럽게 이어지게.
+- 해요체, 문장은 짧게(한 문장 60자 안). 마주 앉아 말하듯 2인칭으로 쓰되 '당신'은 한 장에 한 번 정도만.
+- 본문에는 한자와 사주 용어(일간·십신·대운 같은 말)를 쓰지 않아요.
 - 강점과 조심할 점을 둘 다 남기고, 조심할 점에는 대처를 붙입니다.
-- 행동은 오늘 바로 할 수 있게 구체적으로, 명령형 '~하세요/~보세요'로 끝냅니다. 뼈대의 행동 뜻을 바꾸지 마세요.
-- 금지: 점수, 길흉 단정(대길·흉일 등), 결과 장담(무조건·반드시 성공·100%), 건강 진단·병명, 투자·주식·코인 권유, 죽음·이혼·사고 예언.
+- 금지: 점수, 길흉 단정(대길·흉일 등), 결과 장담(무조건·반드시·100%·잘 풀려요), 건강 진단·병명, 투자·주식·코인 권유, 죽음·이혼·사고 예언.
 
 출력: 아래 모양의 JSON 하나만. 설명이나 코드 블록 없이.
-{"headline":"...","sections":[{"h":"...","body":"..."}],"actions":["..."]}`;
+{"headline":"...","opening":"...","sections":[{"h":"...","body":"..."}],"machimi":"...","actions":["..."],"caution":"..."}`;
 
-/** AI에 보낼 입력(짧게) */
+const STORY_KEYS = ['headline', 'opening', 'sections', 'machimi', 'actions', 'caution'];
+/** AI에 보낼 입력(뼈대 칸과 근거만) */
 export function polishInput(topic) {
-  return JSON.stringify({ title: topic.title, headline: topic.headline, sections: topic.sections, actions: topic.actions, facts: topic.facts });
+  return JSON.stringify({ title: topic.title, ...Object.fromEntries(STORY_KEYS.map(k => [k, topic[k]])), facts: topic.facts });
 }
+/** 화면에 보이는 본문 길이(여는 장면~조심할 장면) */
+export const storyLength = t => [t.opening, ...(t.sections ?? []).map(s => s.h + s.body), t.machimi, ...(t.actions ?? []), t.caution].filter(Boolean).join('').length;
 
 /** 같은 뼈대면 같은 열쇠: 뼈대 문장이나 지시문 판이 바뀌면 다시 써요. */
 export const polishKey = topic => createHash('sha256').update(`${POLISH_VERSION}|${polishInput(topic)}`).digest('base64url').slice(0, 22);
 
 const HANJA = /[一-鿿]/g;
 const YEARS = /(19|20)\d{2}/g;
+const TERM_BODY = /(일간|일주(?!일)|월주|연주|시주|십신|비겁|식상|재성|관성|인성|대운|세운|월운|지장간|용신|12운성)/;
 const BANNED = /(사망|죽음|죽는|이혼|사고가|암에|질병|병에|수술|주식|코인|투자하세요|대박|반드시)/;
 
 function parseJson(text) {
@@ -47,22 +61,35 @@ function parseJson(text) {
 export function checkPolished(topic, out) {
   const issues = [];
   if (!out || typeof out !== 'object') return { ok: false, issues: ['schema:json'] };
-  const { headline, sections, actions } = out;
-  if (typeof headline !== 'string' || !headline.trim() || headline.length > 70) issues.push('schema:headline');
+  const { headline, opening, sections, machimi, actions, caution } = out;
+  const str = (v, lo, hi) => typeof v === 'string' && v.trim().length >= lo && v.length <= hi;
+  if (!str(headline, 5, 70)) issues.push('schema:headline');
+  if (!str(opening, 60, 400)) issues.push('schema:opening');
   if (!Array.isArray(sections) || sections.length !== topic.sections.length) issues.push('schema:sections');
-  else if (sections.some(s => typeof s?.h !== 'string' || typeof s?.body !== 'string' || !s.h.trim() || s.body.length < 15 || s.body.length > 420 || s.h.length > 30)) issues.push('schema:section');
-  if (!Array.isArray(actions) || actions.length !== topic.actions.length || actions.some(a => typeof a !== 'string' || !a.trim() || a.length > 90)) issues.push('schema:actions');
+  else if (sections.some(s => !str(s?.h, 2, 30) || !str(s?.body, 120, 520))) issues.push('schema:section');
+  if (!str(machimi, 10, 140)) issues.push('schema:machimi');
+  if (!Array.isArray(actions) || actions.length !== topic.actions.length || actions.some(a => !str(a, 5, 100))) issues.push('schema:actions');
+  if (!str(caution, 30, 240)) issues.push('schema:caution');
   if (issues.length) return { ok: false, issues };
+  const len = storyLength(out);
+  if (len < STORY_MIN - 100) issues.push('length:short');
+  if (len > STORY_MAX + 200) issues.push('length:long');
   const src = polishInput(topic);
-  const all = [headline, ...sections.flatMap(s => [s.h, s.body]), ...actions].join('\n');
+  const body = [opening, ...sections.map(s => s.body), machimi, ...actions, caution].join('\n');
+  const all = [headline, ...sections.map(s => s.h), body].join('\n');
   const hanjaOk = new Set(src.match(HANJA) ?? []);
   if ((all.match(HANJA) ?? []).some(h => !hanjaOk.has(h))) issues.push('fact:hanja');
+  if (/[一-鿿]/.test(body)) issues.push('term:hanja-body');
   const yearsOk = new Set(src.match(YEARS) ?? []);
   if ((all.match(YEARS) ?? []).some(y => !yearsOk.has(y))) issues.push('fact:year');
+  const numsOk = new Set(src.match(/\d+/g) ?? []);
+  if ((all.match(/\d+/g) ?? []).some(n => !numsOk.has(n))) issues.push('fact:number');
   for (const x of claimIssues(all)) issues.push(x);
   if (BANNED.test(all)) issues.push('banned');
   if (termLeak(headline)) issues.push('term:headline');
-  return issues.length ? { ok: false, issues } : { ok: true, issues: [], value: { headline: headline.trim(), sections: sections.map(s => ({ h: s.h.trim(), body: s.body.trim() })), actions: actions.map(a => a.trim()) } };
+  if (TERM_BODY.test(body)) issues.push('term:body');
+  const t = v => v.trim();
+  return issues.length ? { ok: false, issues } : { ok: true, issues: [], value: { headline: t(headline), opening: t(opening), sections: sections.map(s => ({ h: t(s.h), body: t(s.body) })), machimi: t(machimi), actions: actions.map(t), caution: t(caution) } };
 }
 
 /**

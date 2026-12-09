@@ -30,6 +30,7 @@ export function createPrelaunch({ store, users, today, now = () => Date.now(), e
     return cfg;
   }
   const memberRec = uid => users.read(uid, 'prelaunch');
+  async function addIndex(k, uid) { const l = (await store.get(k)) ?? []; if (!l.includes(uid)) { l.push(uid); await store.set(k, l.slice(-5000)); } }
   return {
     config,
     async count() { return Number(await store.get(COUNT)) || 0; },
@@ -66,6 +67,30 @@ export function createPrelaunch({ store, users, today, now = () => Date.now(), e
       return used <= cfg.aiBudgetPerDay;
     },
     async aiUsedToday() { return Number(await store.get(`prelaunch:ai:${today()}`)) || 0; },
+    // 의견·내부 테스트 신청(프리런칭 다음 단계). 내용은 사람별 키(탈퇴하면 같이 지워짐), 목록 키에는 계정 번호만.
+    async addFeedback(uid, text) {
+      const list = (await users.read(uid, 'feedback')) ?? [];
+      if (list.filter(f => Date.parse(f.at) > now() - 86400e3).length >= 10) return { reason: 'many' };
+      list.push({ text, at: iso() });
+      await users.write(uid, 'feedback', list.slice(-30));
+      await addIndex('prelaunch:fb-uids', uid);
+      return { ok: true };
+    },
+    async setTester(uid, email) {
+      await users.write(uid, 'tester', { email, at: iso() });
+      await addIndex('prelaunch:tester-uids', uid);
+    },
+    async dropTester(uid) { await store.del(users.key(uid, 'tester')); },
+    tester: uid => users.read(uid, 'tester'),
+    /** 운영자 화면용: 신청 이메일과 최근 의견(탈퇴한 사람은 빠짐) */
+    async inbox() {
+      const testers = [], feedback = [];
+      for (const uid of (await store.get('prelaunch:tester-uids')) ?? []) { const t = await users.read(uid, 'tester'); if (t) testers.push({ uid, ...t }); }
+      for (const uid of (await store.get('prelaunch:fb-uids')) ?? []) for (const f of (await users.read(uid, 'feedback')) ?? []) feedback.push({ uid, ...f });
+      feedback.sort((a, b) => b.at.localeCompare(a.at));
+      testers.sort((a, b) => a.at.localeCompare(b.at));
+      return { testers, feedback };
+    },
     /** 운영자 화면에서 바꾸기 */
     async update(action, form = {}) {
       const cfg = await config();
