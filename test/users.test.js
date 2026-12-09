@@ -71,8 +71,9 @@ test('소셜 로그인: 구글은 공식 주소·PKCE·nonce, 카카오는 사�
   const s = await start();
   try {
     const page = await (await fetch(`${s.base}/login`)).text();
-    assert.match(page, /Google로 시작하기/);
-    assert.match(page, /카카오로 시작하기/);
+    assert.match(page, /Google로 로그인/);
+    assert.match(page, /카카오 로그인/);
+    assert.match(page, /class="sso-logo"/); // 공식 로고가 들어간 버튼
     assert.doesNotMatch(page, /비밀번호/); // 운영자 비밀번호가 없으면 비밀번호 칸도 없다
 
     const g = await socialLogin(s, 'google', '/#today');
@@ -130,21 +131,25 @@ test('소셜 로그인 방어: 쿠키 없는 콜백, state 재사용, nonce·aud
   } finally { await s.close(); }
 });
 
-test('격리: 두 사람의 일정·승인 대기·대화 기록은 서로 보이지도 바뀌지도 않는다', async () => {
+test('격리: 두 사람의 일정·확인 카드는 서로 보이지도 바뀌지도 않는다', async () => {
   const s = await start();
   try {
     const a = api(s, (await socialLogin(s, 'google')).cookie);
     const b = api(s, (await socialLogin(s, 'kakao')).cookie);
-    const chat = await a.post('/api/chat', { text: '다음 주에 김 대표님이랑 미팅 잡아 줘' });
+    const chat = await a.post('/api/chat', { text: '2027년 1월 5일 오후 3시 김대표 미팅 추가' });
     assert.equal(chat.status, 200);
-    const [p] = chat.body.proposals;
-    assert.equal((await a.get('/api/state')).body.pending.length, 1);
-    assert.equal((await b.get('/api/state')).body.pending.length, 0);
-    // B가 A의 후보 아이디로 승인해도 B 공간에는 없는 후보
-    assert.equal((await b.post(`/api/proposals/${p.id}/approve`, { option: 0 })).status, 404);
-    assert.equal((await a.post(`/api/proposals/${p.id}/approve`, { option: 0 })).status, 200);
-    assert.equal((await a.get('/api/state')).body.events.length, 1);
-    assert.equal((await b.get('/api/state')).body.events.length, 0);
+    assert.equal(chat.body.mode, 'basic');
+    const card = chat.body.blocks.find(x => x.type === 'confirm');
+    assert.equal(card.items[0].title, '김대표 미팅');
+    // B가 A의 카드 아이디로 눌러도 B에게는 없는 카드
+    assert.equal((await b.post('/api/chat/confirm', { id: card.id })).status, 410);
+    assert.equal((await a.post('/api/chat/confirm', { id: card.id })).status, 200);
+    const found = who => who.get(`/api/events/search?q=${encodeURIComponent('김대표')}`).then(r => r.body.events.length);
+    assert.equal(await found(a), 1);
+    assert.equal(await found(b), 0);
+    // 같은 카드는 두 번 실행되지 않는다
+    assert.equal((await a.post('/api/chat/confirm', { id: card.id })).status, 410);
+    assert.equal(await found(a), 1);
   } finally { await s.close(); }
 });
 
@@ -179,7 +184,7 @@ test('MCP: 토큰은 허락한 사람의 일정만 연다', async () => {
     assert.match(blocked.content[0].text, /유료 플랜/);
     assert.equal((await api(s, aCookie).get('/api/state')).body.pending.length, 0);
     // 가짜 결제로 구독하면 바로 열린다
-    const sub = await api(s, aCookie).post('/api/billing/start', { period: 'month' });
+    const sub = await api(s, aCookie).post('/api/billing/fake-buy', { period: 'month' });
     assert.equal(sub.status, 200);
     assert.equal(sub.body.status, 'active');
     await c.callTool({ name: 'propose_event', arguments: { title: 'A의 미팅', durationMinutes: 30, options: [{ start: '2026-12-01T14:00:00+09:00', reason: '빈 시간' }] } });
@@ -214,40 +219,94 @@ test('탈퇴: 확인을 받고, 모든 데이터와 로그인 연결을 지우�
   } finally { await s.close(); }
 });
 
-test('하루 AI 한도: 사람마다 따로 세고, 넘으면 429 (체험 모드는 제한 없음)', async () => {
-  const fake = cfg => ({ id: cfg.kind, model: 'm', complete: async () => ({ text: '네', toolCalls: [], stop: 'end' }) });
-  const s = await start({ ai: { kind: 'claude' }, providerFactory: fake, aiDailyLimit: 2 });
+test('무료는 기본 마침이(모델 0번), 유료는 똑똑한 마침이, 한도를 넘으면 기본 마침이로 이어서', async () => {
+  let calls = 0;
+  const fake = cfg => ({ id: cfg.kind, model: 'm', complete: async () => { calls += 1; return { text: '네', toolCalls: [], stop: 'end' }; } });
+  const s = await start({ ai: { kind: 'claude' }, providerFactory: fake, aiLimits: { free: 10, paid: 2 }, billing: { fake: true }, cronSecret: 'cron-1' });
   try {
     const a = api(s, (await socialLogin(s, 'google')).cookie);
     const b = api(s, (await socialLogin(s, 'kakao')).cookie);
-    assert.equal((await a.post('/api/chat', { text: '1' })).status, 200);
-    assert.equal((await a.post('/api/chat', { text: '2' })).status, 200);
-    const third = await a.post('/api/chat', { text: '3' });
-    assert.equal(third.status, 429);
-    assert.equal(third.body.code, 'daily_limit');
-    assert.equal((await b.post('/api/chat', { text: '1' })).status, 200);
+    assert.equal((await a.get('/api/billing')).body.mode, 'fake');
+    for (const text of ['오늘 일정', '다음 주에 김 대표님이랑 미팅 잡아 줘', '안녕', '사주 봐줘']) {
+      const r = await a.post('/api/chat', { text });
+      assert.equal(r.status, 200);
+      assert.equal(r.body.mode, 'basic');
+    }
+    assert.equal(calls, 0, '무료는 모델을 부르지 않는다');
+    assert.equal((await a.post('/api/billing/play/verify', { purchaseToken: '', productId: 'ttemachim_month' })).status, 400);
+    assert.equal((await a.post('/api/billing/fake-buy', { period: 'month' })).body.paid, true);
+    assert.equal((await a.post('/api/chat', { text: '1' })).body.mode, 'smart');
+    assert.equal((await a.post('/api/chat', { text: '2' })).body.mode, 'smart');
+    const over = await a.post('/api/chat', { text: '오늘 일정' });
+    assert.equal(over.status, 200);
+    assert.equal(over.body.mode, 'basic');
+    assert.match(over.body.reply, /똑똑한 마침이와 2번/);
+    assert.equal(calls, 2);
+    // 다른 사람(무료)은 따로
+    assert.equal((await b.post('/api/chat', { text: '1' })).body.mode, 'basic');
+    // 토스 시절 주소는 없다
+    assert.equal((await a.post('/api/billing/start', { period: 'month' })).status, 404);
+    assert.equal((await fetch(`${s.base}/api/cron/billing`)).status, 401);
+    const cron = await fetch(`${s.base}/api/cron/billing`, { headers: { authorization: 'Bearer cron-1' } });
+    assert.deepEqual(await cron.json(), { checked: 0, ended: 0, failed: 0, referrals: { checked: 0, granted: 0 } });
+    // 플레이 알림은 비밀값이 없으면 받지 않는다
+    assert.equal((await fetch(`${s.base}/api/billing/play/rtdn`, { method: 'POST', body: '{}' })).status, 401);
   } finally { await s.close(); }
 });
 
-test('플랜별 AI 한도와 결제 API: 무료 1번, 유료 2번, 크론은 비밀값이 있어야 돈다', async () => {
-  const fake = cfg => ({ id: cfg.kind, model: 'm', complete: async () => ({ text: '네', toolCalls: [], stop: 'end' }) });
-  const s = await start({ ai: { kind: 'claude' }, providerFactory: fake, aiLimits: { free: 1, paid: 2 }, billing: { fake: true }, cronSecret: 'cron-1' });
+test('개인 MCP 주소: 유료만 만들고, 주소만으로 연결, 다시 만들면 예전 주소 막힘, 무료가 되면 403, 끄면 404', async () => {
+  const store = memoryStore();
+  const planKeys = new Set();
+  const set0 = store.set;
+  store.set = async (k, v, ttl) => { if (/:plan$/.test(k)) planKeys.add(k); return set0(k, v, ttl); };
+  const s = await start({ billing: { fake: true }, store });
   try {
-    const a = api(s, (await socialLogin(s, 'google')).cookie);
-    assert.equal((await a.get('/api/billing')).body.mode, 'fake');
-    assert.equal((await a.post('/api/chat', { text: '1' })).status, 200);
-    const over = await a.post('/api/chat', { text: '2' });
-    assert.equal(over.status, 429);
-    assert.match(over.body.error, /유료 플랜은 하루 2번/);
-    assert.equal((await a.post('/api/billing/start', { period: 'week' })).status, 400);
-    assert.equal((await a.post('/api/billing/start', { period: 'month' })).body.paid, true);
-    assert.equal((await a.post('/api/chat', { text: '3' })).status, 429); // 오늘 이미 2번(1번은 막힌 시도)
-    assert.equal((await a.post('/api/billing/cancel', {})).body.status, 'canceled');
-    assert.equal((await fetch(`${s.base}/api/cron/billing`)).status, 401);
-    const cron = await fetch(`${s.base}/api/cron/billing`, { headers: { authorization: 'Bearer cron-1' } });
-    assert.deepEqual(await cron.json(), { charged: 0, failed: 0, ended: 0 });
-    // 웹훅은 보안 키가 없으면 없는 주소
-    assert.equal((await fetch(`${s.base}/api/billing/webhook`, { method: 'POST', body: '{}' })).status, 404);
+    const aCookie = (await socialLogin(s, 'google')).cookie;
+    const a = api(s, aCookie);
+    const b = api(s, (await socialLogin(s, 'kakao')).cookie);
+    assert.equal((await a.get('/api/mcp-key')).body.url, null);
+    assert.equal((await a.post('/api/mcp-key', { consent: true })).status, 403); // 무료는 못 만듦
+    await a.post('/api/billing/fake-buy', { period: 'month' });
+    assert.equal((await a.post('/api/mcp-key', {})).status, 400); // 동의 없이는 안 됨
+    const made = (await a.post('/api/mcp-key', { consent: true })).body;
+    assert.match(made.url, /\/mcp\/k\/[A-Za-z0-9_-]{43}$/);
+    assert.equal((await a.get('/api/mcp-key')).body.url, made.url); // 다시 열어도 같은 주소
+
+    // 로그인·OAuth 없이 주소만으로 연결해 A의 일정에 후보를 올린다
+    const c = new Client({ name: 't', version: '1' });
+    await c.connect(new StreamableHTTPClientTransport(new URL(made.url)));
+    assert.ok((await c.listTools()).tools.some(t => t.name === 'list_events'));
+    const r = await c.callTool({ name: 'propose_event', arguments: { title: '주소로 올린 미팅', durationMinutes: 30, options: [{ start: '2026-12-01T14:00:00+09:00', reason: '빈 시간' }] } });
+    assert.notEqual(r.isError, true);
+    await c.close();
+    assert.equal((await a.get('/api/state')).body.pending[0].title, '주소로 올린 미팅');
+    assert.equal((await b.get('/api/state')).body.pending.length, 0);
+    assert.ok((await a.get('/api/mcp-key')).body.lastUsedAt);
+
+    // 헤더 방식(Bearer tmk_)도 같은 열쇠
+    const token = made.url.split('/').pop();
+    const rpc = (url, headers = {}) => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...headers }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) });
+    assert.equal((await rpc(`${s.base}/mcp`, { authorization: `Bearer tmk_${token}` })).status, 200);
+    assert.equal((await rpc(`${s.base}/mcp`, { authorization: 'Bearer tmk_wrong' })).status, 401);
+    assert.equal((await rpc(`${s.base}/mcp/k/${'x'.repeat(43)}`)).status, 404);
+
+    // 다시 만들면 예전 주소는 바로 막힌다
+    const again = (await a.post('/api/mcp-key/reset', {})).body;
+    assert.notEqual(again.url, made.url);
+    assert.equal((await rpc(made.url)).status, 404);
+    assert.equal((await rpc(again.url)).status, 200);
+
+    // 유료가 끝나면 연결 자체를 막고(403), 열쇠는 남는다
+    for (const k of planKeys) await store.set(k, { status: 'free' });
+    const blocked = await rpc(again.url);
+    assert.equal(blocked.status, 403);
+    assert.match((await blocked.json()).error.message, /유료 플랜이 끝나/);
+    assert.equal((await a.get('/api/mcp-key')).body.url, again.url);
+
+    // 끄면 404
+    await a.post('/api/mcp-key/delete', {});
+    assert.equal((await rpc(again.url)).status, 404);
+    assert.equal((await a.get('/api/mcp-key')).body.url, null);
   } finally { await s.close(); }
 });
 
@@ -260,11 +319,313 @@ test('예전 배포 데이터(state 문서)는 운영자 계정으로 복사되�
     assert.ok(await store.get('state'));
     const ctx = await s.app.openUser('owner');
     assert.equal(ctx.schedule.snapshot().events[0].title, '예전 일정');
-    // 비밀번호 로그인도 함께 켜져 있으면 로그인 화면에 운영자 로그인이 접혀 있다
-    assert.match(await (await fetch(`${s.base}/login`)).text(), /<summary>운영자 로그인<\/summary>/);
+    // 소셜 로그인이 켜져 있으면 로그인 화면에 운영자 로그인이 보이지 않고, /login?owner=1 에서만 열린다
+    const plain = await (await fetch(`${s.base}/login`)).text();
+    assert.doesNotMatch(plain, /운영자/);
+    assert.match(await (await fetch(`${s.base}/login?owner=1`)).text(), /운영자 비밀번호/);
     // 운영자가 탈퇴한 뒤 서버가 다시 떠도 예전 데이터를 또 복사하지 않는다
     await s.app.users.remove('owner');
     const again = await start({ store, ownerPassword: 'owner-pass-1234' });
     try { assert.equal(await again.app.users.get('owner'), null); } finally { await again.close(); }
+  } finally { await s.close(); }
+});
+
+// 안드로이드 앱(Capacitor): 브라우저에서 로그인 → 한 번용 코드로 앱 복귀 → verifier로 열쇠 교환 → Bearer로 API
+test('앱 로그인: 브라우저 로그인 끝에 쿠키 대신 앱 주소, 코드+verifier로 열쇠, 교차 출처는 앱 주소만', async () => {
+  const s = await start({ ownerPassword: 'owner-pass-1234' });
+  try {
+    const verifier = 'v'.repeat(50);
+    const challenge = createHash('sha256').update(verifier).digest('base64url');
+    // 잘못된 challenge는 거절
+    assert.equal((await fetch(`${s.base}/auth/kakao?app=short`, { redirect: 'manual' })).status, 400);
+    const go = await fetch(`${s.base}/auth/kakao?app=${challenge}`, { redirect: 'manual' });
+    const to = new URL(go.headers.get('location'));
+    const back = await fetch(`${s.base}/auth/kakao/callback?code=abc&state=${to.searchParams.get('state')}`, { redirect: 'manual', headers: { cookie: cookieOf(go, 'tm_sso') } });
+    assert.equal(back.status, 302);
+    assert.equal(cookieOf(back, 'tm_session'), undefined, '앱 로그인은 브라우저에 세션 쿠키를 남기지 않음');
+    const appUrl = back.headers.get('location');
+    assert.match(appUrl, /^ttemachim:\/\/auth\?code=/, '앱으로 돌아가는 주소');
+    assert.match(await back.text(), /앱으로 돌아가기/);
+    const code = new URL(appUrl).searchParams.get('code');
+    const post = (p, b, h = {}) => fetch(s.base + p, { method: 'POST', headers: { 'content-type': 'application/json', 'x-ttemachim': '1', origin: 'https://localhost', ...h }, body: JSON.stringify(b) });
+    // verifier가 틀리면 실패하고 코드도 사라짐
+    assert.equal((await post('/api/app/session', { code, verifier: 'x'.repeat(50) })).status, 400);
+    assert.equal((await post('/api/app/session', { code, verifier })).status, 400);
+    // 다시 한 번(새 코드)
+    const go2 = await fetch(`${s.base}/auth/kakao?app=${challenge}`, { redirect: 'manual' });
+    const to2 = new URL(go2.headers.get('location'));
+    const back2 = await fetch(`${s.base}/auth/kakao/callback?code=abc&state=${to2.searchParams.get('state')}`, { redirect: 'manual', headers: { cookie: cookieOf(go2, 'tm_sso') } });
+    const code2 = new URL(back2.headers.get('location')).searchParams.get('code');
+    const ok = await post('/api/app/session', { code: code2, verifier });
+    assert.equal(ok.status, 200);
+    assert.equal(ok.headers.get('access-control-allow-origin'), 'https://localhost');
+    const { token } = await ok.json();
+    assert.match(token, /^tma_/);
+    assert.equal((await post('/api/app/session', { code: code2, verifier })).status, 400, '코드는 한 번만');
+    // Bearer로 API
+    const auth = { authorization: `Bearer ${token}`, origin: 'https://localhost' };
+    const st = await fetch(`${s.base}/api/billing`, { headers: auth });
+    assert.equal(st.status, 200);
+    assert.equal(st.headers.get('access-control-allow-origin'), 'https://localhost');
+    assert.equal((await fetch(`${s.base}/api/billing`, { headers: { authorization: 'Bearer tma_' + 'z'.repeat(40) } })).status, 401);
+    // 미리 확인 요청(OPTIONS): 앱 주소만 허용
+    const pre = await fetch(`${s.base}/api/state`, { method: 'OPTIONS', headers: { origin: 'https://localhost', 'access-control-request-method': 'POST' } });
+    assert.equal(pre.status, 204);
+    assert.match(pre.headers.get('access-control-allow-headers'), /authorization/);
+    const evil = await fetch(`${s.base}/api/billing`, { headers: { ...auth, origin: 'https://evil.example' } });
+    assert.equal(evil.headers.get('access-control-allow-origin'), null);
+    // 로그인 방식 안내, 운영자 비밀번호로 열쇠
+    assert.deepEqual((await (await fetch(`${s.base}/api/app/login-options`)).json()).providers, ['google', 'kakao']);
+    assert.equal((await post('/api/app/password', { password: 'nope' })).status, 401);
+    const own = await post('/api/app/password', { password: 'owner-pass-1234' });
+    assert.match((await own.json()).token, /^tma_/);
+    // 로그아웃하면 그 열쇠만 끝
+    assert.equal((await post('/api/app/logout', {}, { authorization: `Bearer ${token}` })).status, 200);
+    assert.equal((await fetch(`${s.base}/api/billing`, { headers: auth })).status, 401);
+  } finally { await s.close(); }
+});
+
+test('앱 로그인: 탈퇴하면 그 사람의 앱 열쇠가 모두 끝난다', async () => {
+  const s = await start();
+  try {
+    const verifier = 'w'.repeat(60);
+    const challenge = createHash('sha256').update(verifier).digest('base64url');
+    const appLogin = async () => {
+      const go = await fetch(`${s.base}/auth/google?app=${challenge}`, { redirect: 'manual' });
+      const to = new URL(go.headers.get('location'));
+      s.idp.nonce = to.searchParams.get('nonce');
+      const html = await (await fetch(`${s.base}/auth/google/callback?code=abc&state=${to.searchParams.get('state')}`, { redirect: 'manual', headers: { cookie: cookieOf(go, 'tm_sso') } })).text();
+      const code = new URL(/url=(ttemachim:\/\/auth\?code=[^"]+)"/.exec(html)[1]).searchParams.get('code');
+      const r = await fetch(`${s.base}/api/app/session`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-ttemachim': '1' }, body: JSON.stringify({ code, verifier }) });
+      return (await r.json()).token;
+    };
+    const [a, b] = [await appLogin(), await appLogin()]; // 같은 사람, 기기 두 대
+    const h = t => ({ authorization: `Bearer ${t}`, 'content-type': 'application/json', 'x-ttemachim': '1' });
+    assert.equal((await fetch(`${s.base}/api/billing`, { headers: h(b) })).status, 200);
+    assert.equal((await fetch(`${s.base}/api/account/delete`, { method: 'POST', headers: h(a), body: JSON.stringify({ confirm: true }) })).status, 200);
+    assert.equal((await fetch(`${s.base}/api/billing`, { headers: h(a) })).status, 401);
+    assert.equal((await fetch(`${s.base}/api/billing`, { headers: h(b) })).status, 401);
+  } finally { await s.close(); }
+});
+
+test('공개 페이지: 개인정보처리방침과 소개는 로그인 없이, 로그인 화면에서 링크', async () => {
+  let app;
+  const srv = createServer((req, res) => app.handle(req, res));
+  await new Promise(r => srv.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${srv.address().port}`;
+  app = await createApp({ today: () => '2026-12-07', publicUrl: base, ownerPassword: 'owner-pass-1234', secret: 'p'.repeat(32) });
+  try {
+    const pp = await fetch(`${base}/privacy`, { redirect: 'manual' });
+    assert.equal(pp.status, 200);
+    assert.match(await pp.text(), /개인정보처리방침[\s\S]*개인정보 보호책임자[\s\S]*국외 이전/);
+    const ab = await fetch(`${base}/about`, { redirect: 'manual' });
+    assert.equal(ab.status, 200);
+    assert.match(await ab.text(), /href="\/privacy"/);
+    assert.match(await (await fetch(`${base}/login`)).text(), /href="\/privacy"/);
+  } finally { srv.close(); }
+});
+
+test('무료 한도: 사람 3명, 내 쪽 궁합 잠김(상대 계산값은 그대로), 시간 찾기 주 1번, 캘린더 1개 → 유료면 풀림', async () => {
+  const { readFileSync } = await import('node:fs');
+  const ics = readFileSync(new URL('./fixtures/no-vtimezone.ics', import.meta.url), 'utf8');
+  const s = await start({ billing: { fake: true } });
+  try {
+    const a = api(s, (await socialLogin(s, 'google')).cookie);
+    await a.post('/api/profile', { date: '1988-05-14', time: '09:30', consent: true });
+    const st = (await a.get('/api/state')).body;
+    assert.deepEqual(st.limits, { paid: false, people: 3, feeds: 1, timesLeft: 1 });
+    let first;
+    for (let i = 0; i < 3; i++) { const r = await a.post('/api/people', { name: `사람${i}`, date: '1985-11-02', consent: true }); assert.equal(r.status, 200); first ??= r.body; }
+    assert.equal(first.compat, null);
+    assert.equal(first.compatLocked, true);
+    assert.equal(first.person.summary, null);
+    const fourth = await a.post('/api/people', { name: '넷째', consent: true });
+    assert.equal(fourth.status, 403);
+    assert.match(fourth.body.error, /무료 플랜은 만나는 사람을 3명까지/);
+    const id = first.person.id;
+    const p = (await a.get(`/api/people/${id}`)).body;
+    assert.equal(p.compat, null); assert.equal(p.compatLocked, true); assert.equal(p.timesLeft, 1);
+
+    // 시간 찾기: 주 1번
+    const t = await a.post(`/api/people/${id}/times`, { kind: 'first', propose: true });
+    assert.equal(t.status, 200); assert.ok(t.body.proposal);
+    const t2 = await a.post(`/api/people/${id}/times`, { kind: 'first' });
+    assert.equal(t2.status, 403); assert.equal(t2.body.upsell, true);
+    assert.equal((await a.get('/api/state')).body.limits.timesLeft, 0);
+
+    // 미팅 카드: 궁합 줄 잠김
+    const ev = (await a.post(`/api/proposals/${t.body.proposal.id}/approve`, { option: 0 })).body.event;
+    const adv = (await a.get(`/api/events/${ev.id}/advice`)).body;
+    assert.equal(adv.person.line, null); assert.equal(adv.person.locked, true);
+
+    // 캘린더: 무료 1개
+    assert.equal((await a.post('/api/calendars/file', { text: ics, name: '하나.ics', consent: true })).status, 200);
+    const cal2 = await a.post('/api/calendars/file', { text: ics, name: '둘.ics', consent: true });
+    assert.equal(cal2.status, 403); assert.match(cal2.body.error, /무료 플랜은 캘린더를 1개까지/);
+
+    // 유료가 되면 바로 풀림
+    await a.post('/api/billing/fake-buy', { period: 'month' });
+    const pp = (await a.get(`/api/people/${id}`)).body;
+    assert.ok(pp.compat); assert.equal(pp.compatLocked, false); assert.ok(pp.summary);
+    assert.ok((await a.get(`/api/events/${ev.id}/advice`)).body.person.line);
+    assert.equal((await a.post(`/api/people/${id}/times`, { kind: 'first' })).status, 200);
+    assert.equal((await a.post('/api/people', { name: '넷째', consent: true })).status, 200);
+    assert.equal((await a.post('/api/calendars/file', { text: ics, name: '둘.ics', consent: true })).status, 200);
+    assert.equal((await a.get('/api/state')).body.limits.feeds, null);
+  } finally { await s.close(); }
+});
+
+test('추천인·1달 무료이용권: 코드·추천 링크·선물 링크로 추천인, 유료 친구 2명이면 달마다 1장, 쓰기(이용권 유료·결제일 미루기)·선물', async () => {
+  let t = Date.now();
+  const s = await start({ billing: { fake: true }, cronSecret: 'cron-secret', clock: () => t });
+  const login = async (provider, extra = '') => {
+    const go = await fetch(`${s.base}/auth/${provider}?next=/`, { redirect: 'manual' });
+    const to = new URL(go.headers.get('location'));
+    s.idp.nonce = to.searchParams.get('nonce');
+    const back = await fetch(`${s.base}/auth/${provider}/callback?code=abc&state=${to.searchParams.get('state')}`, { redirect: 'manual', headers: { cookie: [cookieOf(go, 'tm_sso'), extra].filter(Boolean).join('; ') } });
+    return cookieOf(back, 'tm_session');
+  };
+  const cron = () => fetch(`${s.base}/api/cron/billing`, { headers: { authorization: 'Bearer cron-secret' } }).then(r => r.json());
+  try {
+    const a = api(s, await login('google'));
+    const me = (await a.get('/api/referral')).body;
+    assert.match(me.code, /^[2-9A-HJ-NP-Z]{6}$/);
+    assert.equal(me.link, `${s.base}/r/${me.code}`);
+    assert.equal((await a.post('/api/referral/set', { code: me.code })).status, 400); // 내 코드
+
+    // B: 코드를 직접 넣음(한 번만)
+    const b = api(s, await login('kakao'));
+    assert.equal((await b.post('/api/referral/set', { code: 'ZZZZZZ' })).status, 404);
+    assert.equal((await b.post('/api/referral/set', { code: me.code.toLowerCase() })).status, 200);
+    assert.equal((await b.post('/api/referral/set', { code: me.code })).status, 409);
+    assert.equal((await a.post('/api/referral/set', { code: (await b.get('/api/referral')).body.code })).status, 400); // 서로 추천 안 됨
+
+    // C: 추천 링크로 들어와 가입하면 자동
+    const r = await fetch(`${s.base}/r/${me.code}`, { redirect: 'manual' });
+    assert.equal(r.headers.get('location'), '/login');
+    s.idp.who.google = 'g-2';
+    const c = api(s, await login('google', cookieOf(r, 'tm_ref')));
+    assert.equal((await c.get('/api/referral')).body.by.via, 'link');
+    let view = (await a.get('/api/referral')).body;
+    assert.equal(view.friends.length, 2); assert.equal(view.paidFriends, 0);
+
+    // 유료 친구 2명 → 이번 달 1장(두 번 돌려도 1장)
+    await b.post('/api/billing/fake-buy', { period: 'month' });
+    assert.equal((await cron()).referrals.granted, 0);
+    await c.post('/api/billing/fake-buy', { period: 'month' });
+    assert.equal((await cron()).referrals.granted, 1);
+    assert.equal((await cron()).referrals.granted, 0);
+    view = (await a.get('/api/referral')).body;
+    assert.equal(view.paidFriends, 2); assert.equal(view.vouchers.length, 1); assert.equal(view.thisMonth, true);
+
+    // 무료인 A가 쓰면 오늘부터 한 달 유료(자동 결제 없음)
+    assert.equal((await a.get('/api/state')).body.chatMode, 'basic');
+    const used = (await a.post('/api/vouchers/use', { id: view.vouchers[0].id })).body;
+    assert.equal(used.how, 'pass');
+    assert.equal((await a.get('/api/state')).body.chatMode, 'smart');
+    assert.equal((await a.get('/api/billing')).body.status, 'voucher');
+    assert.equal((await a.post('/api/vouchers/use', { id: view.vouchers[0].id })).status, 404);
+
+    // 다음 달 → 한 장 더 받아 선물. 취소하면 예전 링크는 못 씀
+    t += 32 * 864e5;
+    assert.equal((await cron()).referrals.granted, 1);
+    const v2 = (await a.get('/api/referral')).body.vouchers[0];
+    const g1 = (await a.post('/api/vouchers/gift', { id: v2.id })).body.url;
+    assert.equal((await a.post('/api/vouchers/cancel-gift', { id: v2.id })).status, 200);
+    assert.equal((await fetch(g1)).status, 404);
+    const g2 = (await a.post('/api/vouchers/gift', { id: v2.id })).body.url;
+    assert.equal((await a.post('/api/vouchers/use', { id: v2.id })).status, 409); // 선물 중
+
+    // D: 선물 링크 → 로그인 → 받기. 보낸 사람이 추천인, 받은 건 다시 선물 못 함
+    const page = await fetch(g2);
+    assert.equal(page.status, 200);
+    assert.match(await page.text(), /로그인하고 받기/);
+    s.idp.who.google = 'g-3';
+    const dCookie = await login('google', cookieOf(page, 'tm_ref'));
+    const claim = await fetch(g2, { method: 'POST', headers: { cookie: dCookie }, redirect: 'manual' });
+    assert.equal(claim.status, 200);
+    const d = api(s, dCookie);
+    const dv = (await d.get('/api/referral')).body;
+    assert.equal(dv.by.via, 'gift');
+    assert.equal(dv.vouchers.length, 1); assert.equal(dv.vouchers[0].giftable, false);
+    assert.equal((await d.post('/api/vouchers/gift', { id: dv.vouchers[0].id })).status, 400);
+    assert.equal((await fetch(g2, { method: 'POST', headers: { cookie: dCookie } })).status, 404); // 한 번만
+    assert.equal((await a.get('/api/referral')).body.friends.length, 3);
+
+    // D가 플레이 구독 중이면 결제일 미루기로 다음 결제가 한 달 뒤
+    await d.post('/api/billing/fake-buy', { period: 'month' });
+    const before = (await d.get('/api/billing')).body.periodEnd;
+    const deferred = (await d.post('/api/vouchers/use', { id: dv.vouchers[0].id })).body;
+    assert.equal(deferred.how, 'defer');
+    assert.ok(Date.parse(deferred.until) - Date.parse(before) >= 28 * 864e5);
+    assert.equal((await d.get('/api/billing')).body.status, 'active');
+
+    // 가입 14일이 지나면 추천인을 정할 수 없음
+    s.idp.who.google = 'g-4';
+    const e = api(s, await login('google'));
+    t += 15 * 864e5;
+    assert.equal((await e.post('/api/referral/set', { code: me.code })).status, 403);
+
+    // 탈퇴하면 친구 목록에서 빠짐
+    await b.post('/api/account/delete', { confirm: true });
+    assert.equal((await a.get('/api/referral')).body.friends.length, 2);
+  } finally { await s.close(); }
+});
+
+test('7일 무료 체험: 처음인 사람만 안내, 체험 중은 유료·체험 표시, 추천 보상의 유료 친구로는 아직 안 셈, 한 번만', async () => {
+  const s = await start({ billing: { fake: true } });
+  try {
+    const a = api(s, (await socialLogin(s, 'google')).cookie);
+    let v = (await a.get('/api/billing')).body;
+    assert.equal(v.trialEligible, true); assert.equal(v.trialDays, 7); assert.equal(v.trialOffer, 'free-trial-7d');
+    await a.post('/api/billing/fake-buy', { period: 'month', trial: true });
+    v = (await a.get('/api/billing')).body;
+    assert.equal(v.paid, true); assert.equal(v.trial, true); assert.equal(v.trialEligible, false);
+    const days = (Date.parse(v.periodEnd) - Date.now()) / 864e5;
+    assert.ok(days > 6.9 && days < 7.1);
+    assert.equal((await a.get('/api/state')).body.chatMode, 'smart');
+    // 추천: 체험 중인 친구는 결제 전이라 세지 않음
+    const code = (await a.get('/api/referral')).body.code;
+    const b = api(s, (await socialLogin(s, 'kakao')).cookie);
+    await b.post('/api/referral/set', { code });
+    await b.post('/api/billing/fake-buy', { period: 'month', trial: true });
+    assert.equal((await a.get('/api/referral')).body.paidFriends, 0);
+    // 이미 구독한 적 있으면 다시 체험 없음(연 구독도 체험 없음)
+    s.idp.who.google = 'g-9';
+    const c = api(s, (await socialLogin(s, 'google')).cookie);
+    await c.post('/api/billing/fake-buy', { period: 'year', trial: true });
+    const cv = (await c.get('/api/billing')).body;
+    assert.equal(cv.trial, false); assert.equal(cv.trialEligible, false);
+  } finally { await s.close(); }
+});
+
+test('심사용 비밀번호: 앱에서 review 계정으로 들어가고 유료가 켜지며 운영자와 섞이지 않는다', async () => {
+  const s = await start({ ownerPassword: 'owner-pass-1234', reviewPassword: 'review-pass-5678' });
+  try {
+    const post = (path, body, headers = {}) => fetch(`${s.base}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-ttemachim': '1', ...headers }, body: JSON.stringify(body) });
+    const r = await post('/api/app/password', { password: 'review-pass-5678' });
+    assert.equal(r.status, 200);
+    const auth = { authorization: `Bearer ${(await r.json()).token}` };
+    const bill = await (await fetch(`${s.base}/api/billing`, { headers: auth })).json();
+    assert.equal(bill.paid ?? bill.plan?.paid, true);
+    const st = await (await fetch(`${s.base}/api/state`, { headers: auth })).json();
+    assert.equal(st.account.name, '심사용 계정');
+    // 운영 화면(사용 숫자)은 안 열림
+    assert.notEqual((await fetch(`${s.base}/admin/metrics`, { headers: auth })).status, 200);
+    // 웹 로그인도 같은 비밀번호로 review 세션
+    const web = await fetch(`${s.base}/login`, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded', origin: s.base }, body: 'password=review-pass-5678&next=/' });
+    assert.equal(web.status, 302);
+    assert.match(cookieOf(web, 'tm_session'), /^tm_session=review\./);
+  } finally { await s.close(); }
+});
+
+test('심사용 비밀번호만 있어도 비밀번호 칸이 보이고, 운영자 비밀번호는 그대로 owner', async () => {
+  const s = await start({ ownerPassword: 'owner-pass-1234', reviewPassword: 'review-pass-5678' });
+  try {
+    const opts = await (await fetch(`${s.base}/api/app/login-options`)).json();
+    assert.equal(opts.password, true);
+    assert.equal(opts.review, true);
+    const r = await fetch(`${s.base}/login`, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded', origin: s.base }, body: 'password=owner-pass-1234&next=/' });
+    assert.match(cookieOf(r, 'tm_session'), /^tm_session=owner\./);
   } finally { await s.close(); }
 });

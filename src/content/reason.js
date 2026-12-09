@@ -21,9 +21,15 @@ export const dayReason = (group, what = '오늘은') => `${what} 나에게 '${GR
 export const attitudeReason = group => `미팅 날이 '${GROUP_PLAIN[group]} 날(${group})'이라 골랐어요.`;
 /** 합·충 표시 아래. subject 예: '이날과', '미팅 시각과' */
 export const relationReason = (rel, subject = '이날과') => (rel ? `${subject} 내 태어난 날의 기운이 ${REL_PLAIN[rel]} 그래요.` : null);
-/** 색을 고른 이유 */
-export const colorReason = (elementKo, colorName, pressured = false) => (pressured
-  ? `책임이 무거운 날이라 나를 받쳐 주는 ${elementKo}(${colorName}) 색을 골랐어요.`
-  : `내 사주에 ${elementKo}(${colorName}) 기운이 가장 적어서 채우는 색이에요.`);
+/** 색을 고른 이유. how: true(관성 날 압박) 또는 쓰임 기운의 이유('support'|'release'|'climate-winter'|'climate-summer'|'thin') */
+export const colorReason = (elementKo, colorName, how = 'thin') => {
+  const c = `${elementKo}(${colorName})`;
+  if (how === true) return `책임이 무거운 날이라 나를 받쳐 주는 ${c} 색을 골랐어요.`;
+  if (how === 'support') return `나를 받치는 힘이 적은 편이라 힘을 보태는 ${c} 색이에요.`;
+  if (how === 'release') return `나를 받치는 힘이 많은 편이라 그 힘을 흘려보낼 ${c} 색이에요.`;
+  if (how === 'climate-winter') return `추운 달에 태어나 온기를 더하는 ${c} 색이에요.`;
+  if (how === 'climate-summer') return `더운 달에 태어나 열을 식히는 ${c} 색이에요.`;
+  return `내 사주에 ${c} 기운이 가장 적어서 채우는 색이에요.`;
+};
 /** 달의 한마디 */
 export const monthReason = group => `'${GROUP_PLAIN[group]} 달(${group})'이에요.`;

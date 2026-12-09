@@ -86,7 +86,7 @@ export function buildMcpServer({ schedule, today, persist, appUrl, profile = nul
 
   tool('find_times_with', {
     title: '함께 만날 시간 찾기',
-    description: '등록된 사람과 함께 만날 시간 후보(서로 다른 날 최대 3개)와 이유. 앞으로 10일 평일 9~18시, 사용자 일정과 겹치지 않는 시간만. 올리려면 propose_event에 personId와 함께 넘기세요.',
+    description: '등록된 사람과 함께 만날 시간 후보(서로 다른 날 최대 3개)와 이유. 앞으로 10일 평일 9~18시, 사용자 일정과 겹치지 않는 시간만. 앞뒤 준비 여유와 점심시간으로 먼저 고르고, 같은 조건끼리만 사주로 가릅니다. 올리려면 propose_event에 personId와 함께 넘기세요.',
     inputSchema: { personId: z.string(), kind: z.enum(['first', 'negotiation', 'presentation', 'internal', 'meal']).optional(), durationMinutes: z.number().int().min(15).max(240).optional() },
     annotations: { readOnlyHint: true, openWorldHint: false }
   }, async input => { try { return json(call('find_times_with', input)); } catch (e) { return fail(e); } });
@@ -158,13 +158,24 @@ const CORS = {
  * @param {(uid:string) => Promise<{schedule, persist}>} o.open 사용자 저장 공간 열기
  * @param {(bearer:string) => Promise<string|null>} [o.authenticate] 토큰 -> 사용자 아이디
  */
-export function createMcpHandler({ open, today, appUrl, gate, authenticate, resourceMetadataUrl, scope = 'schedule', allowedHosts }) {
-  return async function handleMcp(req, res) {
+export function createMcpHandler({ open, today, appUrl, gate, authenticate, resolveKey, resourceMetadataUrl, scope = 'schedule', allowedHosts }) {
+  /**
+   * @param {string} [keyToken] 개인 MCP 주소(/mcp/k/<열쇠>)로 왔을 때의 열쇠
+   */
+  return async function handleMcp(req, res, keyToken) {
     const send = (code, msg, headers = {}) => { res.writeHead(code, { 'content-type': 'application/json', ...CORS, ...headers }); res.end(JSON.stringify({ jsonrpc: '2.0', error: { code: -32000, message: msg }, id: null })); };
     if (req.method === 'OPTIONS') { res.writeHead(204, CORS); return res.end(); }
     const bearer = /^Bearer\s+(\S+)$/i.exec(req.headers.authorization ?? '')?.[1];
     let uid;
-    if (authenticate) {
+    // 개인 MCP 주소(유료): 주소의 열쇠나 Bearer tmk_<열쇠>. 주소는 기록에 남기지 않아요.
+    const key = keyToken !== undefined ? keyToken : bearer?.startsWith('tmk_') ? bearer.slice(4) : undefined;
+    if (key !== undefined) {
+      const r = resolveKey ? await resolveKey(key) : { uid: null };
+      if (!r.uid) return keyToken !== undefined ? send(404, '없는 주소예요. 때마침 앱 설정 › 연동에서 주소를 다시 확인해 주세요.') : send(401, '열쇠가 맞지 않아요.', { 'www-authenticate': 'Bearer error="invalid_token"' });
+      if (r.limited) return send(429, '1분에 60번까지 부를 수 있어요. 잠시 뒤에 다시 시도해 주세요.', { 'retry-after': '60' });
+      if (r.blocked) return send(403, `유료 플랜이 끝나 개인 MCP 주소를 멈췄어요. 다시 구독하면 같은 주소로 이어져요: ${appUrl}/#settings`);
+      uid = r.uid;
+    } else if (authenticate) {
       uid = bearer ? await authenticate(bearer) : null;
       if (!uid) {
         const challenge = resourceMetadataUrl

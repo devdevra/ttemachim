@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { fourPillars } from '../src/engine/pillars.js';
-import { dayPillarIndex, pillarOf, compatCard, findTimes, FIT } from '../src/content/people.js';
+import { dayPillarIndex, pillarOf, compatCard, findTimes, FIT, PREP_MIN } from '../src/content/people.js';
 import { branchRelation } from '../src/content/today.js';
 import { KINDS, meetingAdvice } from '../src/content/meeting.js';
 import { createApp } from '../server/app.js';
@@ -32,7 +32,7 @@ test('궁합 카드: 천간합·일지·부족한 기운, 점수 없음, 금지�
   assert.ok(chung.lines.some(l => /글로 정리/.test(l)));
 });
 
-test('시간 찾기: 평일·업무 시간·빈 시간만, 서로 다른 날, 충 없는 시간 우선, 같은 입력은 같은 답', () => {
+test('시간 찾기: 평일·업무 시간·빈 시간만, 서로 다른 날, 같은 조건이면 충 없는 시간 우선, 같은 입력은 같은 답', () => {
   const busy = [{ start: '2026-12-01T00:00:00Z', end: '2026-12-01T09:00:00Z' }]; // 12/1 9~18시 전부 막음
   const o = findTimes(me, park, { kind: 'negotiation', durationMinutes: 60, from: '2026-11-30', events: busy });
   assert.equal(o.length, 3);
@@ -42,12 +42,52 @@ test('시간 찾기: 평일·업무 시간·빈 시간만, 서로 다른 날, �
     assert.ok(kst.getUTCHours() >= 9 && kst.getUTCHours() <= 17);
     assert.ok(![0, 6].includes(kst.getUTCDay()));
     assert.notEqual(x.date, '2026-12-01');
-    assert.ok(x.noChung, x.reason);
+    // 빈 날이라 앞뒤 여유·점심 피하기가 모두 되는 시간이 있고, 그중에서 충 없는 날이 골라져요.
+    assert.equal(x.real, 5);
+    assert.ok(x.noChung, x.saju);
     const day = fourPillars({ date: x.date }).day.branch;
     assert.notEqual(branchRelation(day, pillarOf(park.pillar).branch), 'chung');
+    assert.match(x.reason, /앞뒤 15분 여유/);
   }
   assert.deepEqual(findTimes(me, park, { kind: 'negotiation', durationMinutes: 60, from: '2026-11-30', events: busy }), o);
   assert.deepEqual(Object.keys(FIT).sort(), [...KINDS].sort());
+});
+
+test('시간 찾기: 현실 조건이 사주보다 먼저(여유 없는 시간은 사주가 좋아도 뒤로)', () => {
+  // 10일 동안 매일 10~11시, 14~15시에 일정. 그러면 9시(뒤 여유 없음), 11시(앞 여유 없음), 13시(뒤 여유 없음), 15시(앞 여유 없음)는 밀리고
+  // 16시처럼 앞뒤가 빈 시간이 먼저 와야 해요.
+  const busy = [];
+  for (let d = 1; d <= 20; d++) {
+    const date = new Date(Date.UTC(2026, 11, d)).toISOString().slice(0, 10);
+    busy.push({ start: `${date}T01:00:00Z`, end: `${date}T02:00:00Z` }, { start: `${date}T05:00:00Z`, end: `${date}T06:00:00Z` });
+  }
+  const o = findTimes(me, park, { kind: 'negotiation', durationMinutes: 60, from: '2026-11-30', events: busy });
+  assert.equal(o.length, 3);
+  for (const x of o) {
+    const s = Date.parse(x.start), e = s + 3600e3, pad = PREP_MIN * 60e3;
+    assert.ok(!busy.some(b => s - pad < Date.parse(b.end) && Date.parse(b.start) < e + pad), `${x.start} 앞뒤 여유`);
+    assert.notEqual(x.hour, 12);
+  }
+  // 어떤 날이든 사주 점수를 0으로 바꿔도(=사주 없이) 현실 점수 순서는 같아요: 고른 시간의 현실 점수가 남은 어떤 시간보다 낮지 않음.
+  assert.ok(o.every(x => x.real === 5));
+});
+
+test('시간 찾기: 식사 자리는 12시를 먼저, 사주로 갈랐으면 이유에 밝힘', () => {
+  const o = findTimes(me, park, { kind: 'meal', durationMinutes: 60, from: '2026-11-30' });
+  assert.ok(o.every(x => x.hour === 12), o.map(x => x.hour).join());
+  assert.ok(o.every(x => /점심 자리/.test(x.reason)));
+  for (const x of o) {
+    if (x.sajuDecided) assert.match(x.reason, /같은 조건 중 사주로 고름/);
+    else assert.doesNotMatch(x.reason, /사주/);
+  }
+  // 60분이 넘는 식사도 12시 시작이 먼저예요(앞당긴 시작이 점심 자리로 잡히지 않음).
+  for (const d of [90, 240]) {
+    const m = findTimes(me, park, { kind: 'meal', durationMinutes: d, from: '2026-11-30' });
+    assert.ok(m.length && m.every(x => x.hour === 12), `${d}분: ${m.map(x => x.hour).join()}`);
+  }
+  // 일반 자리는 점심시간을 피해요.
+  const n = findTimes(me, park, { kind: 'first', durationMinutes: 60, from: '2026-11-30' });
+  assert.ok(n.every(x => x.hour !== 12 && !(x.hour < 13 && x.hour + 1 > 12)));
 });
 
 test('미팅 카드: 상대가 연결되면 상대 한 줄', () => {

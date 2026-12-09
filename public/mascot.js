@@ -25,7 +25,9 @@ export const REACTIONS = {
   approved:     { mood: 'happy',     motion: 'cheer', hold: 4000 },
   declined:     { mood: null,        motion: 'tilt',  hold: 0 },
   error:        { mood: 'sad',       motion: 'shake', hold: 4000 },
-  limit:        { mood: 'sleepy',    motion: null,    hold: 0 }
+  limit:        { mood: 'sleepy',    motion: null,    hold: 0 },
+  flowAligned:  { mood: 'thinking',  motion: 'nod',   hold: 4000 }, // 오늘을 만든 네 겹이 같은 방향
+  flowCrossed:  { mood: 'caution',   motion: 'tilt',  hold: 4000 }  // 네 겹이 엇갈림
 };
 
 /** 반응 하나를 실제 표정·모션으로. 움직임 줄이기면 큰 모션을 뺍니다. pick은 탭 모션 고르기(테스트용으로 바꿀 수 있음). */

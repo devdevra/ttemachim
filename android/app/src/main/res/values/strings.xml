@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">때마침</string>
+    <string name="title_activity_main">때마침</string>
+    <string name="package_name">app.ttemachim.android</string>
+    <string name="custom_url_scheme">app.ttemachim.android</string>
+</resources>

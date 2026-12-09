@@ -156,5 +156,12 @@ test('앱 연결: 로그인한 사람만, 카카오 로그인과 같은 돌아�
     assert.equal((await post('/api/kakaocal/disconnect', {})).status, 200);
     assert.equal(k.events.size, 2); // 기본은 남겨 둠
     assert.equal((await (await fetch(`${base}/api/kakaocal`, { headers: { cookie } })).json()).connected, false);
+    // 안드로이드 앱: 앱 토큰으로 시작하고, 로그인 없는 시스템 브라우저에서 돌아와도 연결한 뒤 ttemachim://로 앱에 돌려보냄
+    const tok = (await (await fetch(`${base}/api/app/password`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-ttemachim': '1' }, body: JSON.stringify({ password: 'owner-pass-1234' }) })).json()).token;
+    const appTo = new URL((await (await fetch(`${base}/api/kakaocal/connect`, { method: 'POST', headers: { authorization: `Bearer ${tok}`, 'content-type': 'application/json', 'x-ttemachim': '1' }, body: JSON.stringify({ consent: true, app: true }) })).json()).location);
+    const appBack = await fetch(`${base}/auth/kakao/callback?code=CODE&state=${appTo.searchParams.get('state')}`, { redirect: 'manual' });
+    assert.equal(appBack.status, 302);
+    assert.equal(appBack.headers.get('location'), 'ttemachim://kakaocal?msg=ok');
+    assert.equal((await (await fetch(`${base}/api/kakaocal`, { headers: { cookie } })).json()).connected, true);
   } finally { srv.close(); srv.closeAllConnections(); }
 });

@@ -10,6 +10,7 @@
 import { hkdfSync, createECDH, randomBytes } from 'node:crypto';
 import * as webpush from 'web-push';
 import { leadOf } from '../src/content/story.js';
+import { FCM_TOKEN } from './fcm.js';
 
 export const MAX_DEVICES = 5;
 export const MORNING_HOURS = [7, 8, 9];
@@ -128,9 +129,10 @@ export function meetingMessage(card, minutes, { hideTitles = false } = {}, { saj
  * @param {string} [o.publicUrl] VAPID subject(애플은 URL이나 mailto만 받음)
  * @param {(uid:string)=>Promise<object|null>} o.load 사람 하나의 { birth, events(from,to), briefing(date), advice(event), story?(date) → { primaryId, sajuVoice } }
  * @param {Function} [o.send] 테스트용 web-push sendNotification 대체
+ * @param {{send:Function}|null} [o.fcm] 안드로이드 앱 알림(createFcm 결과). 없으면 앱 기기 등록을 받지 않음
  * @param {()=>number} [o.now]
  */
-export function createPush({ store, users, secret, publicUrl, load, send = webpush.sendNotification, now = () => Date.now() }) {
+export function createPush({ store, users, secret, publicUrl, load, send = webpush.sendNotification, fcm = null, now = () => Date.now() }) {
   const vapid = vapidFromSecret(secret);
   const vapidDetails = { subject: publicUrl?.startsWith('https://') ? publicUrl : 'mailto:push@ttemachim.invalid', publicKey: vapid.publicKey, privateKey: vapid.privateKey };
 
@@ -151,9 +153,13 @@ export function createPush({ store, users, secret, publicUrl, load, send = webpu
     const gone = [];
     let ok = 0;
     await Promise.all(doc.subs.map(async s => {
-      try { await send({ endpoint: s.endpoint, keys: s.keys }, payload, { vapidDetails, TTL: Math.max(60, Math.round(ttl)), urgency }); ok++; }
+      try {
+        if (s.fcm) { if (!fcm) return; await fcm.send(s.fcm, msg, { ttl, urgency }); }
+        else await send({ endpoint: s.endpoint, keys: s.keys }, payload, { vapidDetails, TTL: Math.max(60, Math.round(ttl)), urgency });
+        ok++;
+      }
       catch (e) {
-        if (e?.statusCode === 404 || e?.statusCode === 410) gone.push(s.id);
+        if (e?.statusCode === 404 || e?.statusCode === 410 || e?.gone) gone.push(s.id);
         else console.warn('[push] send failed', e?.statusCode ?? e?.name ?? 'error'); // 구독 주소는 남기지 않음
       }
     }));
@@ -170,7 +176,21 @@ export function createPush({ store, users, secret, publicUrl, load, send = webpu
 
     async status(uid) {
       const doc = await read(uid);
-      return { publicKey: vapid.publicKey, settings: doc.settings, devices: doc.subs.map(s => ({ id: s.id, label: s.label, createdAt: s.createdAt })), precise: await precise() };
+      return { publicKey: vapid.publicKey, native: !!fcm, settings: doc.settings, devices: doc.subs.map(s => ({ id: s.id, label: s.label, app: !!s.fcm || undefined, createdAt: s.createdAt })), precise: await precise() };
+    },
+
+    /** 안드로이드 앱: 기기의 FCM 토큰을 등록합니다(같은 토큰은 한 번만). */
+    async registerNative(uid, token, label) {
+      if (!fcm) throw new PushError('앱 알림이 아직 준비되지 않았어요.', 503);
+      const t = String(token ?? '');
+      if (!FCM_TOKEN.test(t)) throw new PushError('알림 등록 정보가 올바르지 않아요.');
+      const doc = await read(uid);
+      doc.subs = doc.subs.filter(s => s.fcm !== t);
+      doc.subs.push({ id: randomBytes(6).toString('hex'), fcm: t, label: typeof label === 'string' ? label.slice(0, 40) : '안드로이드 앱', createdAt: new Date(now()).toISOString() });
+      if (doc.subs.length > MAX_DEVICES) doc.subs = doc.subs.slice(-MAX_DEVICES);
+      await write(uid, doc);
+      await setIndexed(uid, true);
+      return this.status(uid);
     },
 
     async subscribe(uid, input, label) {
@@ -186,7 +206,8 @@ export function createPush({ store, users, secret, publicUrl, load, send = webpu
 
     async unsubscribe(uid, endpoint) {
       const doc = await read(uid);
-      doc.subs = doc.subs.filter(s => s.endpoint !== String(endpoint ?? ''));
+      const key = String(endpoint ?? '');
+      doc.subs = doc.subs.filter(s => s.endpoint !== key && s.fcm !== key);
       await write(uid, doc);
       if (!doc.subs.length) await setIndexed(uid, false);
       return this.status(uid);

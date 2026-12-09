@@ -36,7 +36,7 @@ test('오늘의 결: 사람마다 다르고, 날마다 문장이 돌고, 근거�
   assert.equal(ta.why.dayPillar, tb.why.dayPillar); // 같은 날 일진
   assert.notEqual(`${ta.why.tenGod}${ta.color.element}`, `${tb.why.tenGod}${tb.color.element}`); // 해석은 사람마다
   assert.ok(THEMES[ta.why.tenGod].lines.includes(ta.headline));
-  assert.match(ta.why.colorReason, /가장 적어요/);
+  assert.match(ta.why.colorReason, /색이에요\.$/);
   // 60일 동안 같은 십신이 다시 나오면 문장이 바뀌는 날이 있다
   const lines = new Set();
   for (let i = 0; i < 60; i++) lines.add(personalToday(a, new Date(Date.UTC(2026, 11, 1 + i)).toISOString().slice(0, 10)).headline);
