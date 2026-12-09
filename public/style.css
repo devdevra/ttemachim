@@ -1487,3 +1487,12 @@ body.typing #view-chat.start .cs-sub, body.typing #view-chat.start .cs-note { di
 .auth-card form label input[type=number] { width: 96px; font: inherit; font-size: 16px; padding: 6px 8px; border-radius: 10px; border: 1px solid var(--line, #ddd); margin: 4px 0 }
 .pre-badge { display: inline-block; padding: 2px 8px; border-radius: 999px; background: var(--accent-soft, #e3f1ee); color: var(--accent, #0F5C4E); font-size: 12px; font-weight: 700; vertical-align: middle }
 .auth-card form label:has(input[type=number]) { display: flex; justify-content: space-between; align-items: center; gap: 8px }
+.pre-strip { display: flex; align-items: center; gap: 8px; margin: 0 16px 10px; padding: 10px 12px; border-radius: 14px; background: var(--accent-soft, #e3f1ee); color: var(--ink, #10231f); font-size: 14px; text-decoration: none }
+.pre-strip > span:nth-child(2) { flex: 1; min-width: 0 }
+.pre-strip .chev { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; flex: none }
+.pre-strip[hidden] { display: none }
+.auth-card .pre-h { font-size: 17px; margin: 10px 0 0; text-align: left }
+.auth-card .pre-form { display: grid; gap: 8px }
+.auth-card .pre-form input[type=email] { width: 100%; box-sizing: border-box; font: inherit; font-size: 16px; padding: 10px; border-radius: 12px; border: 1px solid var(--line, #ddd) }
+.auth-card .pre-emails { width: 100%; box-sizing: border-box; font-size: 14px }
+.auth-card .pre-fb li { white-space: pre-wrap; overflow-wrap: anywhere }

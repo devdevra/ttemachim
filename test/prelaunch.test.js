@@ -154,3 +154,35 @@ test('프리런칭 전용 주소가 있으면 앱 주소에서는 참여 링크�
     assert.match(adm, /https:\/\/pre\.example\.app\/pre\/ABCD2345/);
   } finally { await main.close(); }
 });
+
+test('다음 단계: 의견 보내기와 내부 테스트 신청(이메일·동의), 취소하면 지워지고 운영자 화면에 목록', async () => {
+  const s = await start({ prelaunch: { code: CODE } });
+  try {
+    assert.match((await get(s, '', '/pre/next')).headers.get('location'), /\/login\?next=%2Fpre%2Fnext/);
+    const a = await login(s, 'g-1');
+    await post(s, a, `/pre/${CODE}`);
+    assert.equal((await json(s, a, '/api/state')).prelaunch, true);
+    const page = await (await get(s, a, '/pre/next')).text();
+    assert.match(page, /의견 보내기/); assert.match(page, /내부 테스트 신청하기/);
+    assert.match(await (await post(s, a, '/pre/next', 'do=feedback&text=' + encodeURIComponent('알림이 <좋아요>'))).text(), /의견을 받았어요/);
+    assert.match(await (await post(s, a, '/pre/next', 'do=tester&email=nope')).text(), /이메일 주소를 다시/);
+    assert.match(await (await post(s, a, '/pre/next', 'do=tester&email=Me%40Gmail.com')).text(), /안내를 확인하고 체크/);
+    const ok = await (await post(s, a, '/pre/next', 'do=tester&email=Me%40Gmail.com&consent=yes')).text();
+    assert.match(ok, /내부 테스트를 신청했어요/); assert.match(ok, /me@gmail\.com/);
+    const b = await login(s, 'g-2');
+    await post(s, b, '/pre/next', 'do=tester&email=b%40gmail.com&consent=yes');
+    const o = await ownerLogin(s);
+    let adm = await (await get(s, o, '/admin/prelaunch')).text();
+    assert.match(adm, /내부 테스트 신청 2명/);
+    assert.match(adm, /me@gmail\.com, b@gmail\.com/);
+    assert.match(adm, /알림이 &lt;좋아요&gt;/);
+    // 다른 사이트에서 보낸 신청은 막힘
+    assert.equal((await fetch(`${s.base}/pre/next`, { method: 'POST', headers: { cookie: a, origin: 'https://evil.example', 'content-type': 'application/x-www-form-urlencoded' }, body: 'do=untester', redirect: 'manual' })).status, 403);
+    assert.match(await (await post(s, a, '/pre/next', 'do=untester')).text(), /이메일을 지웠어요/);
+    adm = await (await get(s, o, '/admin/prelaunch')).text();
+    assert.match(adm, /내부 테스트 신청 1명/);
+    assert.doesNotMatch(adm, /me@gmail\.com/);
+  } finally { await s.close(); }
+  const main = await start({ prelaunch: { code: CODE, url: 'https://pre.example.app' } });
+  try { const a = await login(main, 'g-1'); assert.equal((await get(main, a, '/pre/next')).status, 404); assert.equal((await json(main, a, '/api/state')).prelaunch, false); } finally { await main.close(); }
+});

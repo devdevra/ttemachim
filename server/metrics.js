@@ -20,7 +20,9 @@ export const METRICS = {
   chat_fallback: '검증기가 바꾼 답',
   chat_basic: '기본 마침이 답(모델 없음)',
   pre_join: '프리런칭 참여',
-  pre_chat: '프리런칭 똑똑한 마침이 대화'
+  pre_chat: '프리런칭 똑똑한 마침이 대화',
+  pre_feedback: '프리런칭 의견',
+  pre_tester: '내부 테스트 신청'
 };
 /** 화면에서 보내도 되는 이름(나머지는 서버가 직접 세요). */
 export const CLIENT_METRICS = new Set(['why_open', 'next_click']);

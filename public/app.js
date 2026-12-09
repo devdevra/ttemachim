@@ -123,6 +123,7 @@ window.addEventListener('popstate', e => {
 
 let pastOpen = false;
 function renderToday() {
+  const preStrip = $('#pre-strip'); if (preStrip) preStrip.hidden = !state?.prelaunch;
   const t = state.today;
   const tday = new Date(`${t.date}T12:00:00+09:00`);
   $('#today-date').textContent = KO_LONG.format(tday);
@@ -911,6 +912,7 @@ async function renderPlan() {
     body.append(manage('구글 플레이에서 구독 관리·해지'));
   } else if (plan.status === 'prelaunch') {
     $('#plan-title').replaceChildren('유료 기능 모두 열림 ', el('span', { class: 'pre-badge' }, '프리런칭'));
+    body.append(el('a', { class: 'btn primary linkbtn', href: '/pre/next' }, '의견 보내기 · 내부 테스트 신청'));
     $('#plan-desc').textContent = `결제 없이 똑똑한 마침이(하루 ${plan.prelaunch?.aiPerDay ?? 20}번)·AI 앱 연결·궁합 보기를 모두 써요. 때마침 앱 출시와 함께 프리런칭이 끝나면 무료 플랜으로 돌아가고, 일정·사람·기록은 그대로 남아요.`;
   } else if (plan.status === 'voucher') {
     $('#plan-title').textContent = '1달 무료이용권 사용 중';
