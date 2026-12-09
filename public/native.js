@@ -49,6 +49,9 @@
     if (u.origin === location.origin && a.target !== '_blank') return;
     e.preventDefault();
     if (u.origin === location.origin) open(u.pathname + u.search + u.hash); // 서버 쪽 페이지(약관 등)
+    // data-app: 설치된 그 앱(ChatGPT·Claude·피클 등)으로 넘깁니다. 웹뷰가 바깥 주소로 가려 하면 Capacitor가
+    // 안드로이드에 ACTION_VIEW로 넘기고(Bridge.launchIntent), 그 주소를 받기로 한 앱이 있으면 그 앱이, 없으면 브라우저가 열려요.
+    else if (a.dataset.app && /^https:$/.test(u.protocol)) location.href = u.href;
     else open(u.href);
   }, true);
   // 로그아웃 폼(웹은 쿠키, 앱은 토큰)

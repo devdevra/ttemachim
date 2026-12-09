@@ -10,6 +10,7 @@ import { ruleTurn } from '../src/assistant/rulebot.js';
 import { eventsBlock } from '../src/assistant/blocks.js';
 import { randomUUID } from 'node:crypto';
 import { createProvider } from '../src/ai/index.js';
+import { SERVICE_MODEL } from '../src/ai/claude.js';
 import { fourPillars } from '../src/engine/pillars.js';
 import { lunarToSolar, lunarMonths, solarToLunar } from '../src/engine/lunar.js';
 import { holidayName } from '../src/content/holidays.js';
@@ -32,6 +33,7 @@ import { memoryStore } from './store.js';
 import { createAuth, allowAttempt, escapeHtml, page, PAGE_HEADERS } from './auth.js';
 import { createUsers } from './users.js';
 import { createReferrals, RefError, CODE_RE, GIFT_RE } from './referrals.js';
+import { createPrelaunch } from './prelaunch.js';
 import { createPlans, AI_LIMITS, MCP_PER_MINUTE, limitsOf } from './plans.js';
 import { createBilling, billingMode } from './billing.js';
 import { createCalendars } from './calendars.js';
@@ -43,6 +45,8 @@ import { createKakaoCal, KakaoCalError } from './kakaocal.js';
 import { createSocialLogin, ssoButton } from './social.js';
 import { createAppAuth, APP_ORIGINS, APP_SCHEME, isChallenge, backToApp } from './appauth.js';
 import { createOAuthServer, SCOPE } from './oauth.js';
+import { reportOverview, reportTopic, freeView, TOPICS as REPORT_TOPICS, PILLAR_TOPICS } from '../src/content/report.js';
+import { polishTopic, polishKey } from '../src/content/report-polish.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const PUBLIC = join(ROOT, 'public');
@@ -80,7 +84,7 @@ export function todayInfo(date) {
  * @param {typeof fetch} [opts.fetch] 소셜 로그인 서버 호출(테스트용).
  * @param {Function} [opts.pushSend] 알림 보내기(테스트용 web-push sendNotification 대체).
  */
-export async function createApp({ dataFile, today = () => kstToday(), ai = { kind: 'demo' }, providerFactory = createProvider, publicUrl, mcpToken, store = memoryStore(), ownerPassword, social: socialConfig = {}, secret, aiDailyLimit, aiLimits = AI_LIMITS, billing: billingConfig = {}, cronSecret, trustProxy = false, fetch: fetchImpl, pushSend, kmaKey, kmaEndpoint, clock = () => Date.now(), adminUids = [], twa = {}, fcm: fcmOpt, fcmKey } = {}) {
+export async function createApp({ dataFile, today = () => kstToday(), ai = { kind: 'demo' }, providerFactory = createProvider, publicUrl, mcpToken, store = memoryStore(), ownerPassword, social: socialConfig = {}, secret, aiDailyLimit, aiLimits = AI_LIMITS, billing: billingConfig = {}, cronSecret, trustProxy = false, fetch: fetchImpl, pushSend, kmaKey, kmaEndpoint, clock = () => Date.now(), adminUids = [], twa = {}, fcm: fcmOpt, fcmKey, prelaunch: prelaunchOpt = {} } = {}) {
   const remote = !!store.persistent;
   const socialOn = Object.values(socialConfig).some(c => c?.clientId);
   const loginOn = !!ownerPassword || socialOn;
@@ -95,7 +99,10 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
   const appAuth = auth ? createAppAuth({ store }) : null;
   const social = auth ? createSocialLogin({ base: publicUrl, store, config: socialConfig, secure, ...(fetchImpl ? { fetch: fetchImpl } : {}) }) : null;
   const users = createUsers(store, { now: clock });
-  const plans = createPlans(store, users);
+  // 프리런칭 전용 주소(TTEMACHIM_PRELAUNCH_URL)가 있으면 참여 링크는 그 주소에서만 열려요(앱 주소를 드러내지 않게).
+  const preHere = !prelaunchOpt.url || prelaunchOpt.url === publicUrl;
+  const prelaunch = createPrelaunch({ store, users, today: () => kstParts(new Date(clock()).toISOString()).date, now: clock, envCode: prelaunchOpt.code ?? null, forceOff: !!prelaunchOpt.off });
+  const plans = createPlans(store, users, { prelaunch });
   const calendars = createCalendars({ users, secret, fetch: fetchImpl, today });
   const billing = createBilling({ store, plans, mode: billingMode(billingConfig), play: billingConfig.play ?? {}, secret, fetch: fetchImpl });
   const limits = typeof aiDailyLimit === 'number' ? { free: aiDailyLimit, paid: aiDailyLimit } : aiLimits;
@@ -105,6 +112,14 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
   // 서비스 AI는 운영자가 정한 하나(기본 Claude Haiku 5.5)만 씁니다. 사용자가 AI를 연결하지 않습니다.
   const providerCfg = ai;
   const provider = providerFactory(providerCfg);
+  // 사주 리포트 다듬기: 같은 모델, 추론은 낮게(글만 다듬으니까). 체험 모드에선 다듬지 않아요.
+  // 처음 다듬을 때 만들어요(서비스 AI 설정은 하나, 추론 강도만 낮춤).
+  const canPolish = providerCfg.kind !== 'demo';
+  let polisherInst = null;
+  // 리포트 다듬기는 Haiku만 써요(제이크 결정 2026-12-09). 대화 모델 설정이 바뀌어도 그대로.
+  const polisher = () => (polisherInst ??= providerFactory({ ...providerCfg, ...(providerCfg.kind === 'claude' ? { model: SERVICE_MODEL } : {}), effort: 'low' }));
+  const REPORT_KEYS = new Set([...REPORT_TOPICS.map(t => t.key), ...PILLAR_TOPICS]);
+  const POLISH_PER_DAY = 40;
 
   // 내 컴퓨터 모드: 'local' 사용자의 일정을 파일에서 읽어 오고, 바뀌면 파일에도 씁니다.
   if (!auth) {
@@ -460,14 +475,21 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
       const text = typeof body.text === 'string' ? body.text.trim() : '';
       if (!text || text.length > 2000) return [400, { error: '보낼 말을 2,000자 안으로 적어 주세요.' }];
       // 무료는 기본 마침이(규칙, 모델 0번). 유료는 똑똑한 마침이(모델), 하루 한도를 넘으면 기본 마침이로 이어서.
-      const paid = await plans.isPaid(ctx.uid);
+      const plan = await plans.get(ctx.uid), paid = plan.paid;
       if (!paid) return basicChat(ctx, text);
       // 한 사람이 동시에 두 번 보내면 기록이 엉키므로 사람별로 잠급니다(함수 인스턴스가 달라도 저장소로 막힘).
       const lock = `lock:chat:${ctx.uid}`;
       if ((await store.incr(lock, 90)) > 1) return [409, { error: '앞의 말에 답하는 중이에요. 잠시 뒤에 다시 보내 주세요.' }];
       try {
         const limit = await plans.aiLimit(ctx.uid, limits);
-        if (providerCfg.kind !== 'demo' && limit > 0) {
+        // 프리런칭: 사람별 하루 한도(기본 20)와 참여자 전체 하루 예산(운영자 API 키 비용 상한). 넘으면 기본 마침이.
+        if (plan.prelaunch && providerCfg.kind !== 'demo') {
+          if (limit <= 0) { await store.del(lock); return basicChat(ctx, text, '프리런칭에서는 지금 기본 마침이가 도와드려요. 일정 보기·넣기·옮기기·지우기는 그대로 돼요.'); }
+          const used = await store.incr(users.key(ctx.uid, `usage:ai:${today()}`), 2 * 86400);
+          if (used > limit) { await store.del(lock); return basicChat(ctx, text, `오늘 똑똑한 마침이와 ${limit}번 대화해서 지금은 기본 마침이가 이어서 도와드려요. 일정 보기·넣기·옮기기·지우기는 계속 돼요.`); }
+          if (!(await prelaunch.spendAi())) { await store.del(lock); return basicChat(ctx, text, '오늘은 프리런칭 참여자가 많아 똑똑한 마침이 몫이 다 찼어요. 내일 다시 열려요. 지금은 기본 마침이가 도와드려요.'); }
+          await count(() => metrics.bump('pre_chat'));
+        } else if (providerCfg.kind !== 'demo' && limit > 0) {
           const used = await store.incr(users.key(ctx.uid, `usage:ai:${today()}`), 2 * 86400);
           if (used > limit) {
             await store.del(lock);
@@ -499,6 +521,35 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
     'GET /api/chart': async ctx => {
       const birth = birthOf(ctx.profile);
       return birth ? [200, natalChart(birth)] : [404, { error: '생년월일을 먼저 넣어 주세요.' }];
+    },
+    // 사주 리포트 첫 화면(주제 카드·네 기둥)
+    'GET /api/report': async ctx => {
+      const birth = birthOf(ctx.profile);
+      if (!birth) return [404, { error: '생년월일을 먼저 넣어 주세요.' }];
+      const paid = await paidOf(ctx);
+      return [200, { ...reportOverview(birth, today()), paid, polish: paid && canPolish }];
+    },
+    // 주제 하나: 뼈대는 알고리즘, 유료는 AI가 다듬은 글(저장해 두고 다시 쓰지 않아요). ?key=self&polish=1
+    'GET /api/report/topic': async (ctx, body, res, url) => {
+      const birth = birthOf(ctx.profile);
+      if (!birth) return [404, { error: '생년월일을 먼저 넣어 주세요.' }];
+      const key = url.searchParams.get('key') ?? '';
+      if (!REPORT_KEYS.has(key)) return [400, { error: '없는 주제예요.' }];
+      const topic = reportTopic(birth, key, today());
+      const paid = await paidOf(ctx);
+      if (!paid) return [200, { ...freeView(topic), polished: false, paid }];
+      const ck = `report:${ctx.uid}:${key}:${polishKey(topic)}`;
+      const saved = await store.get(ck);
+      if (saved) return [200, { ...topic, ...saved, polished: true, paid, locked: false }];
+      if (url.searchParams.get('polish') !== '1' || !canPolish || !topic.sections.length) return [200, { ...topic, polished: false, canPolish: canPolish && topic.sections.length > 0, paid, locked: false }];
+      const used = await store.incr(`reportpolish:${ctx.uid}:${today()}`, 86400);
+      if (used > POLISH_PER_DAY) return [200, { ...topic, polished: false, paid, locked: false, note: '오늘은 다듬기를 많이 써서 기본 문장으로 보여 드려요.' }];
+      const issues = [];
+      const out = await polishTopic(polisher(), topic, { onCheck: x => issues.push(...x) });
+      if (issues.length) console.log('[report] 다듬기 검사', JSON.stringify({ key, issues: [...new Set(issues)], ok: !!out }));
+      if (!out) return [200, { ...topic, polished: false, paid, locked: false }];
+      await store.set(ck, out, 400 * 86400);
+      return [200, { ...topic, ...out, polished: true, paid, locked: false }];
     },
     // 오늘을 만든 네 겹(10년·올해·이번 달·오늘)과 "그래서" 한 줄
     'GET /api/flow': async ctx => {
@@ -646,7 +697,7 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
       return [200, { person: personView(birth, person, paid), compat: paid && can ? compatCard(birth, person) : null, compatLocked: !paid && !!can }];
     },
     // 유료 플랜: 안드로이드 앱 안 구글 플레이 결제만. 가입은 앱에서 구글 결제창으로, 해지는 구글 플레이 구독 관리에서.
-    'GET /api/billing': async ctx => [200, await billing.view(ctx.uid)],
+    'GET /api/billing': async ctx => [200, { ...(await billing.view(ctx.uid)), prelaunch: await prelaunchView(ctx.uid) }],
     'POST /api/billing/play/verify': async (ctx, body) => billingCall(() => billing.verify(ctx.uid, { purchaseToken: body.purchaseToken, productId: body.productId })),
     // 시험 모드(운영 배포가 아닐 때만): 구글 결제창 대신 가짜 구매를 만들고 바로 확인합니다.
     ...(billing._fake ? { 'POST /api/billing/fake-buy': async (ctx, body) => billingCall(async () => { const productId = billing.products[body.period === 'year' ? 'year' : 'month']; const token = `fake-${ctx.uid}-${Date.now()}`; const trial = body.trial === true && body.period !== 'year' && (await billing.view(ctx.uid)).trialEligible; billing._fake.buy(token, productId, { trial }); return billing.verify(ctx.uid, { purchaseToken: token, productId }); }) } : {}),
@@ -687,17 +738,98 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
     ...(oauth ? { resourceMetadataUrl: oauth.prmUrl, scope: SCOPE } : {})
   });
   const sameOrigin = req => { const o = req.headers.origin; return !o || o === 'null' || (publicUrl && o === new URL(publicUrl).origin) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(o); };
-  const loginPage = (res, code, next, error, extraHeaders = {}) => {
+  // 소셜 로그인이 켜져 있으면 운영자 비밀번호 칸은 숨깁니다(제이크 12/9). 운영자는 /login?owner=1 로 엽니다.
+  const loginPage = (res, code, next, error, extraHeaders = {}, showPw = false) => {
     const n = encodeURIComponent(next);
     const sso = (social?.enabled ?? []).map(p => ssoButton(p, `/auth/${p}?next=${escapeHtml(n)}`)).join('');
-    const pw = auth?.passwordLogin ? `<form method="post" action="/login" class="auth-form"><input type="hidden" name="next" value="${escapeHtml(next)}"><label for="pw">운영자 비밀번호</label><input id="pw" name="password" type="password" autocomplete="current-password" required${sso ? '' : ' autofocus'}><button type="submit" class="btn${sso ? ' ghost' : ' primary'}">들어가기</button></form>` : '';
+    const pw = auth?.passwordLogin && (!sso || showPw) ? `<form method="post" action="/login" class="auth-form"><input type="hidden" name="next" value="${escapeHtml(next)}"><label for="pw">운영자 비밀번호</label><input id="pw" name="password" type="password" autocomplete="current-password" required${sso ? '' : ' autofocus'}><button type="submit" class="btn${sso ? ' ghost' : ' primary'}">들어가기</button></form>` : '';
     res.writeHead(code, { ...PAGE_HEADERS, ...extraHeaders });
-    res.end(page('로그인', `<h1>때마침 시작하기</h1><p class="muted">마침이가 기다리고 있어요.</p>${error ? `<p class="auth-error" role="alert">${escapeHtml(error)}</p>` : ''}${sso ? `<div class="sso-list">${sso}</div><p class="small muted">이메일은 받지 않아요. 로그인 계정의 고유 번호만 써서 내 일정을 구분해요.</p>` : ''}${sso && pw ? `<details class="owner-login"><summary>운영자 로그인</summary>${pw}</details>` : pw}<p class="auth-links"><a href="/about">때마침 소개</a> · <a href="/privacy">개인정보처리방침</a></p>`));
+    res.end(page('로그인', `<h1>때마침 시작하기</h1><p class="muted">마침이가 기다리고 있어요.</p>${error ? `<p class="auth-error" role="alert">${escapeHtml(error)}</p>` : ''}${sso ? `<div class="sso-list">${sso}</div><p class="small muted">이메일은 받지 않아요. 로그인 계정의 고유 번호만 써서 내 일정을 구분해요.</p>` : ''}${pw}<p class="auth-links"><a href="/about">때마침 소개</a> · <a href="/privacy">개인정보처리방침</a></p>`));
   };
   // 로그인 없이 보는 공개 페이지(구글 OAuth 확인·플레이 콘솔이 요구하는 홈페이지와 개인정보처리방침)
   const PAGE_ALIAS = { '/privacy': '/privacy.html', '/about': '/about.html' };
   const safeNext = n => (typeof n === 'string' && /^\/(?![\/\\])/.test(n) ? n : '/');
 
+  const go = (res, to) => { res.writeHead(302, { location: to, 'cache-control': 'no-store' }); res.end(); };
+  /** 설정 화면에 보낼 프리런칭 상태 */
+  async function prelaunchView(uid) {
+    const rec = await prelaunch.memberRec(uid);
+    if (!rec) return null;
+    const cfg = await prelaunch.config();
+    return { member: true, open: cfg.open, joinedAt: rec.joinedAt, endedAt: cfg.open ? null : (cfg.closedAt ?? null), aiPerDay: cfg.aiPerDay };
+  }
+  /** 프리런칭 링크 페이지(/pre/<코드>). 로그인 전이면 로그인하고 돌아오기, 로그인했으면 참여 버튼. 스크립트 없이 폼만. */
+  async function prelaunchPage(req, res, code) {
+    const html = (status, inner) => { res.writeHead(status, { ...PAGE_HEADERS, 'x-robots-tag': 'noindex, nofollow' }); res.end(page('프리런칭', inner)); };
+    if (!(await allowAttempt(store, clientIp(req), 'pre', 60, 900))) return html(429, '<h1>잠시 뒤에 다시 열어 주세요</h1>');
+    if (!auth) return go(res, '/');
+    if (!preHere) return html(404, '<h1>없는 주소예요</h1>');
+    code = String(code).toUpperCase();
+    const me = await currentUser(req);
+    const already = me ? await prelaunch.memberRec(me) : null;
+    const c = await prelaunch.check(code);
+    if (c.reason === 'closed') return html(410, '<h1>프리런칭이 끝났어요</h1><p class="small">참여해 주셔서 고마워요. 이제 때마침 앱에서 만나요. 참여했던 계정의 일정·사람·기록은 그대로 있어요.</p><p><a class="btn primary" href="/">때마침 열기</a></p>');
+    if (already) return go(res, '/');
+    if (c.reason === 'code') return html(404, '<h1>열 수 없는 프리런칭 링크예요</h1><p class="small">링크가 바뀌었을 수 있어요. 링크를 보낸 분께 새 링크를 받아 주세요.</p>');
+    if (c.reason === 'full') return html(409, '<h1>프리런칭 자리가 다 찼어요</h1><p class="small">지금은 무료로 가입해 쓸 수 있어요. 자리가 늘어나면 다시 알려 드릴게요.</p><p><a class="btn ghost" href="/login">무료로 시작하기</a></p>');
+    const action = `/pre/${escapeHtml(code)}`;
+    if (req.method === 'POST' && me) {
+      if (!sameOrigin(req)) return html(403, '<h1>다른 곳에서 보낸 요청이에요</h1>');
+      const r = await prelaunch.join(me, code);
+      if (!r.ok) return html(409, '<h1>참여하지 못했어요</h1><p class="small">자리가 방금 다 찼어요.</p><p><a class="btn primary" href="/">때마침 열기</a></p>');
+      if (!r.already) await count(() => metrics.bump('pre_join'));
+      return go(res, '/#settings');
+    }
+    if (req.method !== 'GET') return html(405, '<h1>열 수 없는 요청이에요</h1>');
+    const cfg = c.cfg;
+    const head = `<h1>때마침 프리런칭에 초대받았어요</h1>
+<p class="small">때마침은 내 사주를 아는 일정 비서예요. 앱 출시 전까지 웹에서 유료 기능을 결제 없이 모두 써 볼 수 있어요.</p>
+<ul class="small pre-list">
+<li>똑똑한 마침이(AI)와 대화: 하루 ${cfg.aiPerDay}번</li>
+<li>ChatGPT·Claude 같은 AI 앱에 내 일정 연결(개인 MCP 주소)</li>
+<li>만나는 사람 50명, 상대와 궁합 보기, 궁합 맞춘 시간 찾기 제한 없음</li>
+<li>내 캘린더 여러 개 가져오기</li>
+</ul>
+<p class="small"><b>꼭 알아 두세요</b></p>
+<ul class="small pre-list">
+<li>결제는 없어요. 카드나 결제 정보를 묻지 않아요.</li>
+<li>프리런칭은 때마침 앱 출시와 함께 끝나요. 끝나면 무료 플랜으로 돌아가고, 개인 MCP 주소는 멈춰요.</li>
+<li>가입 정보와 일정·사람·대화 기록은 그대로 남아요. 계속 쓰거나 탈퇴할 수 있어요.</li>
+</ul>`;
+    if (me) return html(200, `${head}<form method="post" action="${action}"><button class="btn primary" type="submit">프리런칭 참여하기</button></form>`);
+    return html(200, `${head}<p><a class="btn primary" href="/login?next=${encodeURIComponent(`/pre/${code}`)}">구글·카카오로 시작하기</a></p><p class="small muted">로그인하면 이 화면으로 돌아와요. 처음이면 바로 가입돼요.</p>`);
+  }
+  /** 운영자 프리런칭 화면: 열기·끝내기(스위치), 링크 바꾸기, 자리·대화 한도. */
+  async function prelaunchAdmin(req, res, uid) {
+    const html = (status, inner) => { res.writeHead(status, { ...PAGE_HEADERS, 'x-robots-tag': 'noindex, nofollow' }); res.end(page('프리런칭 관리', inner)); };
+    let notice = '';
+    if (req.method === 'POST') {
+      if (!sameOrigin(req)) return html(403, '<h1>다른 곳에서 보낸 요청이에요</h1>');
+      let raw = '';
+      for await (const chunk of req) { raw += chunk; if (raw.length > 2048) return html(413, '<h1>내용이 너무 길어요</h1>'); }
+      const f = Object.fromEntries(new URLSearchParams(raw));
+      if (f.do === 'close' && f.confirm !== 'yes') notice = '끝내려면 확인 칸을 체크해 주세요.';
+      else {
+        try { await prelaunch.update(f.do, f); notice = { open: '프리런칭을 열었어요.', close: '프리런칭을 끝냈어요. 참여자의 유료 권한을 거뒀어요(가입 정보·기록은 그대로).', newcode: '링크를 바꿨어요. 예전 링크로는 새로 참여할 수 없어요.', limits: '한도를 저장했어요.' }[f.do]; }
+        catch { notice = '알 수 없는 동작이에요.'; }
+      }
+      console.info('[prelaunch] admin', JSON.stringify({ uid, do: f.do }));
+    } else if (req.method !== 'GET') return html(405, '<h1>열 수 없는 요청이에요</h1>');
+    const cfg = await prelaunch.config(), n = await prelaunch.count(), ai = await prelaunch.aiUsedToday();
+    const link = cfg.code ? `${prelaunchOpt.url ?? baseOf(res)}/pre/${cfg.code}` : null;
+    const num = (name, label, v) => `<label class="small">${label} <input type="number" name="${name}" value="${escapeHtml(String(v))}" min="0" inputmode="numeric"></label>`;
+    const btn = (doName, label, extra = '', cls = 'primary') => `<form method="post" action="/admin/prelaunch"><input type="hidden" name="do" value="${doName}">${extra}<button class="btn ${cls}" type="submit">${label}</button></form>`;
+    html(200, `<h1>프리런칭 관리</h1>
+${notice ? `<p class="status good" role="status">${escapeHtml(notice)}</p>` : ''}
+<p class="small">상태: <b>${cfg.open ? '열림' : '닫힘'}</b>${prelaunchOpt.off ? ' (환경 변수 TTEMACHIM_PRELAUNCH=off로 강제 종료 중)' : ''}${cfg.from === 'env' ? ' · 환경 변수 코드로 시작' : ''}</p>
+<p class="small">참여 ${n}명 / 자리 ${cfg.seats}명 · 오늘 똑똑한 마침이 ${ai}번 / 하루 예산 ${cfg.aiBudgetPerDay}번 · 한 사람 하루 ${cfg.aiPerDay}번</p>
+${link ? `<p class="small">참여 링크<br><b class="pre-link">${escapeHtml(link)}</b></p>` : ''}
+${cfg.open
+  ? btn('close', '프리런칭 끝내기', '<label class="check small"><input type="checkbox" name="confirm" value="yes"> 참여자 전원의 유료 권한을 지금 거둬요. 가입 정보·기록은 남아요.</label>', 'danger') + btn('newcode', '링크 바꾸기(예전 링크 막기)', '', 'ghost')
+  : btn('open', cfg.code ? '프리런칭 다시 열기' : '프리런칭 열기(링크 만들기)')}
+<form method="post" action="/admin/prelaunch"><input type="hidden" name="do" value="limits">${num('seats', '자리', cfg.seats)} ${num('aiPerDay', '한 사람 하루 대화(최대 50)', cfg.aiPerDay)} ${num('aiBudgetPerDay', '전체 하루 대화 예산', cfg.aiBudgetPerDay)}<button class="btn ghost" type="submit">한도 저장</button></form>
+<p class="small muted">대화 1번 약 7원(Haiku 추정치, 실측 아님)이라 전체 하루 예산 ${cfg.aiBudgetPerDay}번이면 하루 최대 약 ${(cfg.aiBudgetPerDay * 7).toLocaleString('ko-KR')}원이에요.</p>`);
+  }
   /** 선물 링크 페이지. 로그인했으면 받기 버튼, 아니면 로그인하고 돌아오기. 스크립트 없이 폼만. */
   async function giftPage(req, res, code) {
     const html = (status, inner, headers = {}) => { res.writeHead(status, { ...PAGE_HEADERS, 'x-robots-tag': 'noindex, nofollow', ...headers }); res.end(page('이용권 선물', inner)); };
@@ -823,7 +955,7 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
       if (oauth && await oauth.handle(req, res, url)) return;
       if (url.pathname === '/login') {
         if (!auth) return redirect('/');
-        if (req.method === 'GET') return (await currentUser(req)) ? redirect(safeNext(url.searchParams.get('next'))) : loginPage(res, 200, safeNext(url.searchParams.get('next')));
+        if (req.method === 'GET') return (await currentUser(req)) ? redirect(safeNext(url.searchParams.get('next'))) : loginPage(res, 200, safeNext(url.searchParams.get('next')), undefined, {}, url.searchParams.get('owner') === '1');
         if (req.method !== 'POST') return send(405, { error: 'GET과 POST만 됩니다.' });
         if (!sameOrigin(req)) return send(403, { error: '허용되지 않은 요청입니다.' });
         let raw = '';
@@ -831,8 +963,8 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
         const form = Object.fromEntries(new URLSearchParams(raw));
         const next = safeNext(form.next);
         if (!auth.passwordLogin) return loginPage(res, 400, next, '비밀번호 로그인은 꺼져 있어요.');
-        if (!(await allowAttempt(store, clientIp(req), 'login', 10, 900))) return loginPage(res, 429, next, '시도가 너무 많아요. 15분 뒤에 다시 해 주세요.');
-        if (!auth.checkPassword(form.password)) return loginPage(res, 401, next, '비밀번호가 맞지 않아요.');
+        if (!(await allowAttempt(store, clientIp(req), 'login', 10, 900))) return loginPage(res, 429, next, '시도가 너무 많아요. 15분 뒤에 다시 해 주세요.', {}, true);
+        if (!auth.checkPassword(form.password)) return loginPage(res, 401, next, '비밀번호가 맞지 않아요.', {}, true);
         await users.ensure('owner', 'password');
         return redirect(next, { 'set-cookie': auth.sessionCookie('owner') });
       }
@@ -910,6 +1042,15 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
         const me = await currentUser(req);
         if (me) { await referrals.trySet(me, code, 'link'); return redirect('/'); }
         return redirect('/login', { 'set-cookie': refCookie(code, 'link') });
+      }
+      // 프리런칭 링크와 운영자 화면
+      const pp = /^\/pre\/([^/]{1,16})$/.exec(url.pathname);
+      if (pp) return prelaunchPage(req, res, pp[1]);
+      if (url.pathname === '/admin/prelaunch') {
+        const uid = auth ? await currentUser(req) : 'local';
+        if (!uid) return redirect('/login?next=/admin/prelaunch');
+        if (!admins.has(uid)) { res.writeHead(404, PAGE_HEADERS); return res.end(page('없는 주소', '<h1>없는 주소예요</h1>')); }
+        return prelaunchAdmin(req, res, uid);
       }
       // 선물 링크: 1달 무료이용권 받기
       const gp = /^\/g\/([^/]{1,32})$/.exec(url.pathname);
