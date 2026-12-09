@@ -1,0 +1,683 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>때마침</title>
+<meta name="theme-color" content="#F7F8F4" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0F1916" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="때마침">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;800&display=swap">
+<link rel="stylesheet" href="/pretendard.css"><link rel="stylesheet" href="/wanted-sans.css">
+<link rel="stylesheet" href="/style.css">
+<script src="/native.js"></script>
+<script type="module" src="/app.js"></script>
+</head>
+<body class="booting">
+<div class="app">
+  <main>
+    <!-- 오늘 -->
+    <section id="view-today" class="view" aria-labelledby="today-title">
+      <div class="appbar"><span class="ab-brand"><img src="/assets/brand-mark.svg" alt="" width="27" height="27">때마침</span><span class="ab-acts"><button type="button" class="ab-btn" data-search aria-label="일정 찾기"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.4" cy="10.4" r="6.5"/><path d="m15.1 15.1 5.3 5.3"/></svg></button><button type="button" class="ab-btn" data-go="settings" aria-label="설정"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.6 3.2.6-1h3.6l.6 1 .5 1.5 1.4.8 1.5-.4 1.2.1 1.8 3.2-.5 1.1-1.1 1.1v1.7l1.1 1.1.5 1.1-1.8 3.2-1.2.1-1.5-.4-1.4.8-.5 1.5-.6 1h-3.6l-.6-1-.5-1.5-1.4-.8-1.5.4-1.2-.1-1.8-3.2.5-1.1 1.1-1.1v-1.7L3.8 9.5l-.5-1.1 1.8-3.2 1.2-.1 1.5.4 1.4-.8.4-1.5z"/><circle cx="12" cy="11.5" r="3.1"/></svg></button></span></div>
+      <header class="top today-top">
+        <div><p class="over" id="today-year">&nbsp;</p><h1 id="today-title"><span id="today-md">오늘</span> <small id="today-wd"></small></h1><p class="sr" id="today-date"></p></div>
+        <button type="button" class="add-btn press" id="today-add" aria-label="오늘 일정 넣기"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+      </header>
+      <a class="pre-strip" id="pre-strip" href="/pre/next" hidden><span class="pre-badge">프리런칭</span><span>써 보셨나요? 의견 보내기 · 안드로이드 내부 테스트 신청</span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>
+      <div class="wkstrip" id="wkstrip" role="group" aria-label="이번 주"></div>
+      <div class="boot-skel" aria-hidden="true"><i class="sk-wk"></i><i class="sk-card"></i><i class="sk-row"></i><i class="sk-row"></i><i class="sk-row"></i></div>
+      <span id="next-home" hidden></span>
+      <button type="button" class="next press" id="next-card" hidden>
+        <span class="fx-beam" aria-hidden="true"></span>
+        <span class="next-k"><span class="next-dot" aria-hidden="true"></span><span id="next-when"></span><span class="next-cd" id="next-cd"></span></span>
+        <span class="next-t" id="next-title"></span>
+        <span class="next-time" id="next-time"></span>
+        <svg class="next-clock" id="next-clock" viewBox="0 0 100 100" aria-hidden="true"><circle class="nc-face" cx="50" cy="50" r="46"/><g class="nc-ticks" id="nc-ticks"></g><line class="nc-h" id="nc-h" x1="50" y1="50" x2="50" y2="28"/><line class="nc-m" id="nc-m" x1="50" y1="50" x2="50" y2="16"/><circle class="nc-c" cx="50" cy="50" r="3"/></svg>
+        <span class="next-story" id="next-story" hidden><span class="next-eyebrow" id="next-eyebrow"></span><span class="next-line" id="next-line"></span>
+          <span class="next-brief" id="next-brief" hidden><span class="next-outfit" id="next-outfit"><i class="sw" id="next-swatch" aria-hidden="true"></i><span id="next-outfit-t"></span></span><ul class="next-alerts" id="next-alerts"></ul></span>
+          <span class="next-act" id="next-act"></span></span>
+        <span class="next-foot"><span class="next-m" id="next-meta"></span><span class="next-go">미팅 준비 <i aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></i></span></span>
+      </button>
+      <div class="card story-card" id="story-card" hidden>
+        <p class="eyebrow" id="story-eyebrow"></p>
+        <p class="story-line" id="story-line"></p>
+        <button type="button" class="btn sm" id="story-act" hidden></button>
+      </div>
+      <div class="card why-card" id="why-card" hidden>
+        <button type="button" class="why-head" id="why-toggle" aria-expanded="false" aria-controls="why-body"><span class="why-k">왜 그런가요 · 오늘을 만든 네 겹</span><span class="why-more" id="why-more">펼치기</span></button>
+        <p class="why-so" id="why-so"></p>
+        <div class="why-body" id="why-body" hidden>
+          <ol class="why-layers" id="why-layers" aria-label="넓은 것부터 오늘까지"></ol>
+          <p class="small why-fit" id="why-fit" hidden></p>
+          <ul class="why-marks" id="why-marks" hidden></ul>
+          <button type="button" class="why-link" id="why-chart">내 명식에서 원리 보기 ›</button>
+        </div>
+      </div>
+      <p class="small muted act-recall" id="act-recall" hidden></p>
+      <div class="card act-card" id="act-card" hidden>
+        <p class="eyebrow" id="act-k">오늘 한 가지</p>
+        <p class="act-t" id="act-text"></p>
+        <div class="act-chips" role="group" aria-label="해 봤는지 답하기"><button type="button" class="chip press" data-act="done">했어요</button><button type="button" class="chip press" data-act="skip">못 했어요</button></div>
+        <p class="small muted" id="act-note" role="status" hidden></p>
+      </div>
+      <div class="card week-card" id="week-card" hidden>
+        <p class="eyebrow" id="week-k">이번 주 이야기</p>
+        <ul class="week-grid" id="week-grid"></ul>
+        <p class="small" id="week-line"></p>
+      </div>
+      <div class="card evening-card" id="evening-card" hidden>
+        <p class="card-title">오늘 정리</p>
+        <p class="ec-h">오늘 마친 자리</p>
+        <ul class="events" id="ec-done"></ul>
+        <p class="ec-h">내일</p>
+        <ul class="events" id="ec-tomorrow"></ul>
+        <p class="small" id="ec-outfit" hidden></p>
+        <p class="small muted" id="ec-weather" hidden></p>
+        <button type="button" class="btn sm" id="ec-add" hidden>내일 일정 넣기</button>
+      </div>
+      <details class="brief-row" id="brief-row">
+        <summary>
+          <span class="mascot sm" id="mascot-hero" role="img" aria-label="마침이"><img src="/assets/machimi.webp" alt="" width="44" height="44"></span>
+          <span class="br-text"><b>마침이 브리핑</b><span class="headline" id="today-headline"></span></span>
+          <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+        </summary>
+        <div class="br-body">
+          <p class="sub" id="today-sub" hidden></p>
+          <p class="reason" id="today-reason" hidden></p>
+          <p class="pillar" id="today-pillar"></p>
+          <p class="muted small br-el" id="today-element"></p>
+          <div class="briefing" id="briefing" hidden>
+            <p class="small" id="brief-weather" hidden></p>
+            <p class="small muted" id="brief-weather-setup" hidden>날씨 지역을 정하면 비 소식을 알려 드려요. <button type="button" class="link-btn" id="brief-weather-go">지역 정하기</button></p>
+            <div class="brief-outfit"><span class="swatch" id="brief-swatch" aria-hidden="true"></span><p id="brief-outfit"></p></div>
+            <ul class="brief-alerts" id="brief-alerts"></ul>
+            <p class="small muted" id="brief-free"></p>
+          </div>
+        </div>
+      </details>
+      <div class="block today-list">
+        <div class="block-head"><h2><span id="tl-label">오늘 일정</span> <span class="count" id="today-count"></span></h2><button type="button" class="chip sm tl-back" id="tl-back" hidden>오늘로</button><button type="button" class="link-btn small more" data-go="cal">전체 일정 <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button></div>
+        <ul class="events tl" id="events"></ul>
+        <p class="small muted day-notes" id="day-notes" hidden></p>
+      </div>
+      <div class="block" id="after-ask" hidden>
+        <div class="block-head"><h2>방금 끝난 미팅</h2></div>
+        <ul class="events" id="after-list"></ul>
+      </div>
+      <div class="card gold fx-pulse" id="pending-today" hidden>
+        <div class="card-head"><p class="card-title">승인을 기다리는 일정</p><span class="tag gold" id="pending-count"></span></div>
+        <button type="button" class="btn primary" data-go="chat">확인하러 가기</button>
+      </div>
+      <div class="block today-ref">
+        <h2>오늘의 참고</h2>
+        <details class="ref-row color-card" id="color-card" hidden>
+          <summary><span class="swatch" id="color-swatch" aria-hidden="true"></span><span class="ref-k">오늘의 색</span><b id="color-title"></b><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></summary>
+          <div class="ref-body">
+            <p class="small" id="color-tip"></p>
+            <p class="reason" id="color-reason"></p>
+            <details class="why"><summary>왜 이렇게 나왔나요?</summary><ul class="why-list" id="why-list"></ul><p class="muted small">명리 규칙으로 계산한 참고 정보예요.</p></details>
+          </div>
+        </details>
+      <div class="ref-tarot tarot" id="tarot-today">
+        <p class="ref-k">오늘의 타로</p>
+        <div class="tarot-pick" id="tarot-pick" role="group" aria-label="카드 세 장 중 한 장 고르기">
+          <button type="button" class="tarot-back press" aria-label="왼쪽 카드 뽑기"><img src="/assets/tarot/back.webp" alt="" width="300" height="514"></button>
+          <button type="button" class="tarot-back press" aria-label="가운데 카드 뽑기"><img src="/assets/tarot/back.webp" alt="" width="300" height="514"></button>
+          <button type="button" class="tarot-back press" aria-label="오른쪽 카드 뽑기"><img src="/assets/tarot/back.webp" alt="" width="300" height="514"></button>
+        </div>
+        <p class="muted small tarot-hint" id="tarot-hint">마음 가는 카드 한 장을 골라 보세요.</p>
+        <div class="tarot-face" id="tarot-face" hidden></div>
+        <p class="muted small" id="tarot-note" hidden></p>
+      </div>
+      </div>
+      <div class="card setup" id="setup-card" hidden>
+        <div class="card-head"><p class="card-title">시작하기</p><span class="muted small" id="setup-count"></span></div>
+        <p class="muted small">네 가지만 해 두면 마침이가 내 하루에 맞춰 알려 드려요.</p>
+        <ol class="setup-list" id="setup-list"></ol>
+        <button type="button" class="link-btn small" id="setup-later">나중에 할게요</button>
+      </div>
+      <p class="muted small foot">일진은 참고용이에요. 마침이가 제안한 일정은 승인한 것만 들어가요.</p>
+    </section>
+
+    <!-- 일정 -->
+    <section id="view-cal" class="view" aria-labelledby="cal-title" hidden>
+      <div class="appbar"><span class="ab-brand"><img src="/assets/brand-mark.svg" alt="" width="27" height="27">때마침</span><span class="ab-acts"><button type="button" class="ab-btn" data-go="settings" aria-label="설정"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.6 3.2.6-1h3.6l.6 1 .5 1.5 1.4.8 1.5-.4 1.2.1 1.8 3.2-.5 1.1-1.1 1.1v1.7l1.1 1.1.5 1.1-1.8 3.2-1.2.1-1.5-.4-1.4.8-.5 1.5-.6 1h-3.6l-.6-1-.5-1.5-1.4-.8-1.5.4-1.2-.1-1.8-3.2.5-1.1 1.1-1.1v-1.7L3.8 9.5l-.5-1.1 1.8-3.2 1.2-.1 1.5.4 1.4-.8.4-1.5z"/><circle cx="12" cy="11.5" r="3.1"/></svg></button></span></div>
+      <header class="top cal-top">
+        <div><p class="over" id="cal-year"></p><h1 id="cal-title">일정</h1></div>
+        <div class="top-acts">
+          <button type="button" class="ab-btn" id="cal-search-btn" aria-label="일정 찾기"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.4" cy="10.4" r="6.5"/><path d="m15.1 15.1 5.3 5.3"/></svg></button>
+          <button type="button" class="btn primary add-ev press" id="cal-add-btn"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>일정</button>
+        </div>
+      </header>
+      <div class="cal-modes">
+        <div class="seg2" id="cal-seg" role="tablist" aria-label="보기"><span class="seg-thumb" aria-hidden="true"></span><button type="button" role="tab" data-mode="day" aria-selected="false">일</button><button type="button" role="tab" data-mode="week" aria-selected="true">주</button><button type="button" role="tab" data-mode="month" aria-selected="false">월</button></div>
+        <button type="button" class="chip today-chip" id="cal-today">오늘</button>
+      </div>
+      <div class="cal-nav">
+        <button type="button" class="ab-btn" id="cal-prev" aria-label="이전"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
+        <span class="cal-range" id="cal-range" aria-live="polite"></span>
+        <button type="button" class="ab-btn" id="cal-next" aria-label="다음"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+      </div>
+      <div class="cal-box" id="cal-box">
+        <div class="cal-week" id="cal-week" role="listbox" aria-label="날짜"></div>
+        <div class="cal-month" id="cal-month" role="grid" aria-label="달력" hidden></div>
+      </div>
+      <p class="cal-legend small muted" id="cal-legend" hidden><span><i class="lg good"></i>사람과 잘 맞물리는 날</span><span><i class="lg caution"></i>일정이 바뀌기 쉬운 날</span></p>
+      <div class="dayline" id="cal-dayline"></div>
+      <p class="reason" id="cal-reason" hidden></p>
+      <ul class="events" id="cal-list" aria-live="polite"></ul>
+      <div class="tt" id="cal-tt" hidden></div>
+      <p class="dayfoot small" id="cal-dayfoot"></p>
+      <p class="small muted" id="cal-hol-note" hidden>임시공휴일과 선거일은 빠질 수 있어요.</p>
+    </section>
+
+    <dialog class="sheet page" id="meeting" aria-labelledby="mt-title">
+      <div class="pg-bar"><button type="button" class="pg-back" id="mt-close" aria-label="뒤로 가기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg><span id="mt-back-label">일정</span></button><button type="button" class="pg-act" id="mt-edit-btn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4"/></svg>수정</button></div>
+      <div class="mt-head"><p class="mt-kind-chip" id="mt-when"></p><h2 id="mt-title"></h2></div>
+      <div class="mt-hero" id="mt-hero"></div>
+      <div class="pg-tabs" role="tablist" aria-label="미팅 상세">
+        <button type="button" role="tab" id="mt-tab-prep" data-tab="prep" aria-selected="true" aria-controls="mt-pane-prep">미팅 준비</button>
+        <button type="button" role="tab" id="mt-tab-info" data-tab="info" aria-selected="false" aria-controls="mt-pane-info">일정 정보</button>
+        <button type="button" role="tab" id="mt-tab-share" data-tab="share" aria-selected="false" aria-controls="mt-pane-share">공유</button>
+        <span class="pg-tab-ind" aria-hidden="true"></span>
+      </div>
+      <div class="mt-pane" id="mt-pane-prep" role="tabpanel" aria-labelledby="mt-tab-prep">
+      <div class="advice mt-note">
+        <div class="adv-head"><img id="mt-img" src="/assets/machimi.webp" alt="" width="44" height="44"><h3>마침이의 준비 노트</h3></div>
+        <div class="adv-row"><span class="adv-label">입을 옷</span><div class="adv-body"><span class="swatch sm" id="mt-swatch" aria-hidden="true"></span><div><p id="mt-outfit"></p><p class="reason" id="mt-outfit-why" hidden></p></div></div></div>
+        <div class="adv-row" id="mt-att-row"><span class="adv-label">대화</span><div class="adv-body"><p id="mt-attitude"></p><p class="reason" id="mt-attitude-why" hidden></p></div></div>
+        <div class="adv-row" id="mt-person-row" hidden><span class="adv-label">상대</span><p class="adv-body" id="mt-person-line"></p></div>
+        <div class="adv-row" id="mt-biz-row" hidden><span class="adv-label">상대 팁</span><div class="adv-body"><ul class="biz-tips" id="mt-biz"></ul><p class="reason">내가 적은 상대 정보로 골랐어요. 사주 근거는 아니에요.</p></div></div>
+        <div class="adv-row" id="mt-last-row" hidden><span class="adv-label">지난 만남</span><div class="adv-body"><p class="last-meet" id="mt-last"></p><p class="reason" id="mt-last-when"></p></div></div>
+        <div class="adv-row"><span class="adv-label">준비</span><p class="adv-body" id="mt-prep"></p></div>
+        <div class="adv-row" id="mt-weather-row" hidden><span class="adv-label">날씨</span><div class="adv-body"><p id="mt-weather"></p><p class="reason" id="mt-weather-src"></p></div></div>
+        <div class="adv-row" id="mt-time-row" hidden><span class="adv-label">시간</span><div class="adv-body"><p id="mt-timing"></p><p class="reason" id="mt-timing-why" hidden></p></div></div>
+      </div>
+      <section class="mt-box" id="mt-after-box" hidden>
+        <h3>어땠나요?</h3>
+        <form class="form" id="mt-after-form" novalidate>
+          <label for="mt-after" class="sr">미팅 후 메모</label>
+          <textarea id="mt-after" rows="3" maxlength="500" placeholder="결과나 다음에 할 일을 적어 두세요. 나만 봐요."></textarea>
+          <div class="row"><button type="submit" class="btn primary sm">저장</button><button type="button" class="btn sm" id="mt-after-skip">기록 안 함</button></div>
+          <p class="status" id="mt-after-status" role="status"></p>
+        </form>
+        <div class="next-meet" id="mt-next-box" hidden>
+          <p class="small" id="mt-next-lead"></p>
+          <button type="button" class="btn primary sm" id="mt-next">다음 만남 잡기</button>
+          <p class="status" id="mt-next-status" role="status"></p>
+        </div>
+      </section>
+      <section class="mt-box" id="mt-todo-box">
+        <div class="mt-box-head"><h3>준비할 것 <span class="muted" id="mt-todo-count"></span></h3><button type="button" class="link-btn" id="mt-todo-suggest">마침이 추천 넣기</button></div>
+        <ul class="todos" id="mt-todos"></ul>
+        <form class="todo-add" id="mt-todo-form" novalidate>
+          <label for="mt-todo-input" class="sr">준비할 것 추가</label>
+          <input id="mt-todo-input" type="text" maxlength="60" autocomplete="off" placeholder="예: 명함 챙기기" enterkeyhint="done">
+          <button type="submit" class="btn sm">추가</button>
+        </form>
+        <p class="status" id="mt-todo-status" role="status"></p>
+      </section>
+      <div class="note" id="mt-cta" hidden>생년월일을 넣으면 내 사주에 맞는 색과 대화 팁이 나와요. <button type="button" class="link-btn" data-go="saju">생일 넣기</button></div>
+      <div class="mt-tarot"><button type="button" class="btn sm" id="mt-tarot-btn">미팅 전 타로 세 장 보기</button><div class="tarot-three" id="mt-tarot" hidden></div></div>
+      <details class="why" id="mt-why-box"><summary>왜 이렇게 나왔나요?</summary><ul class="why-list" id="mt-why"></ul><p class="muted small">명리 규칙으로 계산한 참고 정보예요. 색이 결과를 바꾸지는 않아요.</p></details>
+      </div>
+      <div class="mt-pane" id="mt-pane-info" role="tabpanel" aria-labelledby="mt-tab-info" hidden>
+        <h3 class="pane-h">일정 정보</h3>
+        <dl class="mt-facts" id="mt-facts"></dl>
+      <dl class="mt-info" id="mt-info" hidden></dl>
+      <div class="person-pick" id="mt-person-box" hidden><label for="mt-person" class="small muted">만나는 사람</label><select id="mt-person"></select></div>
+      <button type="button" class="pin-btn" id="mt-pin" aria-pressed="false" hidden></button>
+        <h3 class="pane-h">자리 설정</h3>
+      <p class="small muted">자리 성격</p>
+      <div class="pick" role="radiogroup" aria-label="자리 성격" id="mt-kind"></div>
+      <p class="small muted">격식</p>
+      <div class="pick" role="radiogroup" aria-label="격식" id="mt-dress"></div>
+      <details class="why mt-edit" id="mt-edit"><summary id="mt-edit-sum">일정 바꾸기</summary>
+        <p class="small muted" id="mt-edit-locked" hidden></p>
+        <form class="form" id="mt-memo-form" novalidate hidden>
+          <div class="field"><label for="mt-m-memo">메모</label><textarea id="mt-m-memo" rows="3" maxlength="500" placeholder="나만 보는 메모예요."></textarea></div>
+          <div class="field"><label for="mt-m-remind">알림</label><select id="mt-m-remind"></select></div>
+          <button type="submit" class="btn primary">저장</button>
+          <p class="status" id="mt-memo-status" role="status"></p>
+        </form>
+        <form class="form" id="mt-edit-form" novalidate>
+          <div class="field"><label for="mt-e-title">제목</label><input id="mt-e-title" type="text" maxlength="100" autocomplete="off"></div>
+          <div class="row mt-e-when">
+            <div class="field"><label for="mt-e-date">날짜</label><input id="mt-e-date" type="date"></div>
+            <div class="field"><label for="mt-e-time">시작</label><input id="mt-e-time" type="time" step="300"></div>
+            <div class="field"><label for="mt-e-len">길이</label><select id="mt-e-len"></select></div>
+          </div>
+          <div class="field"><label for="mt-e-loc">장소</label><input id="mt-e-loc" type="text" maxlength="100" autocomplete="off"></div>
+          <div class="field"><label for="mt-e-memo">메모</label><textarea id="mt-e-memo" rows="3" maxlength="500" placeholder="나만 보는 메모예요."></textarea></div>
+          <div class="field"><label for="mt-e-remind">알림</label><select id="mt-e-remind"></select></div>
+          <fieldset class="scope" id="mt-e-scope" hidden><legend>반복 일정이에요. 어디까지 바꾸거나 지울까요?</legend>
+            <label class="check"><input type="radio" name="mt-scope" value="one" checked> 이 일정만</label>
+            <label class="check"><input type="radio" name="mt-scope" value="following"> 이 일정과 이후 모두</label>
+          </fieldset>
+          <div class="row"><button type="submit" class="btn primary">바꾼 내용 저장</button><button type="button" class="btn danger-ghost" id="mt-delete">일정 지우기</button></div>
+          <p class="status" id="mt-edit-status" role="status"></p>
+        </form>
+      </details>
+      </div>
+      <div class="mt-pane" id="mt-pane-share" role="tabpanel" aria-labelledby="mt-tab-share" hidden>
+      <section class="mt-box" id="mt-share-box" hidden>
+        <div class="mt-box-head"><h3>상대에게 미팅 안내 보내기</h3></div>
+        <p class="small muted">카카오톡 등으로 보낼 한 장을 만들어요. 상대는 일정을 확인하고, 질문에 답하면서 자기 캘린더에 저장할 수 있어요.</p>
+        <div id="mt-share-state"></div>
+        <form class="form" id="mt-share-form" novalidate>
+          <div class="row sh-names">
+            <div class="field"><label for="sh-to">받는 분</label><input id="sh-to" maxlength="20" autocomplete="off" placeholder="예: 박 대표님"></div>
+            <div class="field"><label for="sh-from">보내는 사람</label><input id="sh-from" maxlength="20" autocomplete="off" placeholder="예: 신제이크"></div>
+          </div>
+          <div class="field"><label for="sh-info">알려 줄 정보 <span class="muted">(선택)</span></label><textarea id="sh-info" rows="2" maxlength="300" placeholder="예: 1층 로비에서 만나요. 주차는 지하 2층이에요."></textarea></div>
+          <div class="field"><label for="sh-q">물어볼 것 <span class="muted">(선택)</span></label><input id="sh-q" maxlength="100" autocomplete="off" placeholder="예: 미팅에서 꼭 다루고 싶은 주제가 있을까요?"></div>
+          <label class="check"><input type="checkbox" id="sh-title"> 일정 제목도 보여 주기</label>
+          <label class="check"><input type="checkbox" id="sh-birth" checked> '사주로 미팅 조언 듣기' 코너 넣기</label>
+          <p class="small sh-birth-note" id="sh-birth-note">상대가 링크에서 생년월일과 태어난 시각을 넣으면 이날 미팅 조언을 볼 수 있어요. 그 사람은 내 사람 목록에 미팅 상대로 저장돼요. <b>생년월일은 나에게도 보이지 않고</b>, 계산값만 암호화해 두 사람의 사업 궁합에만 써요.</p>
+          <button type="submit" class="btn primary">문구 만들기</button>
+          <p class="status" id="sh-status" role="status"></p>
+        </form>
+        <div class="sh-ready" id="sh-ready" hidden>
+          <label for="sh-text" class="small muted">보낼 문구 (고쳐도 돼요)</label>
+          <textarea id="sh-text" rows="8"></textarea>
+          <div class="row"><button type="button" class="btn primary" id="sh-send">카카오톡 등으로 보내기</button><button type="button" class="btn" id="sh-copy">복사</button></div>
+        </div>
+      </section>
+        <p class="small muted" id="mt-share-none" hidden>이 일정은 안내장을 만들 수 없어요.</p>
+      </div>
+    </dialog>
+    <dialog class="sheet page" id="person" aria-labelledby="ps-name">
+      <div class="pg-bar"><button type="button" class="pg-back" id="ps-close" aria-label="뒤로 가기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg><span>사람</span></button><button type="button" class="pg-act" id="ps-edit-btn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4"/></svg>수정</button></div>
+      <p class="ps-kicker">사람 상세</p>
+      <div class="ps-hero"><span class="ps-av" id="ps-av" aria-hidden="true"></span><h2 id="ps-name"></h2><p class="muted" id="ps-sub"></p><div class="ps-tags" id="ps-tags"></div></div>
+      <div class="ps-body" id="ps-body"></div>
+    </dialog>
+    <dialog class="sheet page" id="report" aria-labelledby="rp-t">
+      <div class="pg-bar"><button type="button" class="pg-back" id="rp-close" aria-label="뒤로 가기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg><span>내 사주</span></button></div>
+      <p class="rp-kick" id="rp-kick"></p>
+      <h2 class="rp-big" id="rp-t"></h2>
+      <div class="rp-wait" id="rp-wait" role="status" aria-live="polite" hidden>
+        <div class="rw-stage" aria-hidden="true">
+          <span class="rw-ring"></span>
+          <span class="rw-orb o1">木</span><span class="rw-orb o2">火</span><span class="rw-orb o3">土</span><span class="rw-orb o4">金</span><span class="rw-orb o5">水</span>
+          <span class="rw-spark s1">✦</span><span class="rw-spark s2">✧</span><span class="rw-spark s3">✦</span>
+          <img class="rw-pet" id="rw-pet" src="/assets/moods/machimi-thinking-water.webp" alt="" width="112" height="112">
+        </div>
+        <p class="rw-line" id="rw-line">마침이가 사주를 펼치는 중이에요</p>
+        <p class="rw-dots" aria-hidden="true"><i></i><i></i><i></i></p>
+      </div>
+      <p class="rp-open" id="rp-open"></p>
+      <div class="rp-story" id="rp-story"></div>
+      <div class="rp-extra" id="rp-extra"></div>
+      <div class="rp-say" id="rp-say" hidden><img src="/assets/machimi.webp" alt="" width="48" height="48"><p><b>마침이 한마디</b><span id="rp-say-t"></span></p></div>
+      <div class="rp-do" id="rp-do"><b>이럴 땐 이렇게</b><ul id="rp-acts"></ul></div>
+      <div class="rp-care" id="rp-care" hidden><b>조심할 장면</b><p id="rp-care-t"></p></div>
+      <div class="card gold rp-lock" id="rp-lock" hidden><p class="card-title">나머지 이야기는 유료 플랜에서</p><p class="small" id="rp-lock-t"></p><button type="button" class="btn primary" data-card="plan-card">플랜 보기</button></div>
+      <details class="rp-why"><summary>왜 이렇게 봤나요</summary><ul class="rp-facts" id="rp-facts"></ul><dl class="rp-terms" id="rp-terms"></dl><p class="small muted" id="rp-basis"></p></details>
+      <button type="button" class="btn ghost rp-ask" id="rp-ask">마침이에게 더 물어보기</button>
+    </dialog>
+    <dialog class="sheet page" id="new-event" aria-labelledby="ne-title">
+      <div class="pg-bar"><button type="button" class="pg-back" id="ne-close" aria-label="뒤로 가기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg><span class="pg-back-l">뒤로</span></button></div>
+      <h2 class="pg-title" id="ne-title">새 일정</h2>
+      <form class="form" id="ne-form" novalidate>
+        <h3 class="pane-h">미팅 정보</h3>
+        <div class="field"><label for="ne-name">일정 이름 <span class="muted">필수</span></label><input id="ne-name" type="text" maxlength="100" autocomplete="off" placeholder="예: 박 이사님 계약 미팅" enterkeyhint="next"></div>
+        <div class="field" id="ne-person-box" hidden><label for="ne-person">누구와</label><select id="ne-person"></select></div>
+        <div class="field"><span class="label" id="ne-kind-l">자리 성격</span><div class="pick" role="radiogroup" aria-labelledby="ne-kind-l" id="ne-kind"></div></div>
+        <div class="field" id="ne-slots-box" hidden><span class="label">마침이 추천 시간</span><div class="slots" id="ne-slots"></div><p class="small muted" id="ne-slots-note"></p></div>
+        <h3 class="pane-h ne-when-h">일시</h3>
+        <div class="row mt-e-when">
+          <div class="field"><label for="ne-date">날짜</label><input id="ne-date" type="date"></div>
+          <div class="field"><label for="ne-time">시작</label><input id="ne-time" type="time" step="300"></div>
+          <div class="field"><label for="ne-len">길이</label><select id="ne-len"><option value="30">30분</option><option value="60" selected>1시간</option><option value="90">1시간 30분</option><option value="120">2시간</option><option value="180">3시간</option></select></div>
+        </div>
+        <p class="note warn" id="ne-conflict" role="status" hidden></p>
+        <div class="row ne-repeat">
+          <div class="field"><label for="ne-repeat">반복</label><select id="ne-repeat"><option value="">반복 안 함</option><option value="daily">매일</option><option value="weekly">매주</option><option value="biweekly">2주마다</option><option value="monthly">매월</option></select></div>
+          <div class="field" id="ne-until-box" hidden><label for="ne-until">끝나는 날</label><input id="ne-until" type="date"></div>
+        </div>
+        <div class="field"><label for="ne-loc">장소</label><input id="ne-loc" type="text" maxlength="100" autocomplete="off" placeholder="예: 강남역 2번 출구 카페"></div>
+        <div class="field"><label for="ne-memo">메모</label><textarea id="ne-memo" rows="2" maxlength="500" placeholder="나만 보는 메모예요."></textarea></div>
+        <p class="status" id="ne-status" role="status"></p>
+        <div class="ne-actions"><button type="button" class="btn" id="ne-cancel">취소</button><button type="submit" class="btn primary"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>일정 넣기</button></div>
+      </form>
+    </dialog>
+
+    <dialog class="tarot-view" id="tarot-view" aria-labelledby="tv-title">
+      <div class="tv-head"><p class="tv-kicker" id="tv-kicker">오늘의 타로</p><button type="button" class="icon-btn" id="tv-close" aria-label="닫기">✕</button></div>
+      <div class="tv-stage" id="tv-stage">
+        <div class="tv-glow" aria-hidden="true"></div>
+        <div class="tv-card" id="tv-card"><img class="tv-back" alt="" width="840" height="1440"><img class="tv-front" id="tv-img" alt="" width="840" height="1440"></div>
+      </div>
+      <div class="tv-info" id="tv-info" aria-live="polite">
+        <p class="tv-pos" id="tv-pos" hidden></p>
+        <h2 class="tv-name" id="tv-title">타로 카드</h2>
+        <p class="tv-en" id="tv-en"></p>
+        <p class="tv-kw" id="tv-kw"></p>
+        <p class="tv-line" id="tv-line"></p>
+        <p class="tv-hint" id="tv-hint">카드를 끌어서 기울여 볼 수 있어요.</p>
+      </div>
+    </dialog>
+
+    <dialog class="sheet page" id="search" aria-labelledby="sr-title">
+      <div class="pg-bar"><button type="button" class="pg-back" id="sr-close" aria-label="뒤로 가기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg><span class="pg-back-l">뒤로</span></button></div>
+      <h2 class="pg-title" id="sr-title">일정 찾기</h2>
+      <div class="form"><label class="pp-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg><span class="sr">제목, 사람, 장소</span><input id="sr-q" type="search" maxlength="50" autocomplete="off" enterkeyhint="search" placeholder="제목, 사람, 장소로 찾기"></label></div>
+      <p class="small muted" id="sr-note" role="status">지난 1년부터 앞으로 1년까지 찾아요.</p>
+      <ul class="events" id="sr-list"></ul>
+    </dialog>
+
+    <div class="toast" id="toast" role="status" hidden><span id="toast-text"></span><button type="button" class="link-btn" id="toast-undo">되돌리기</button></div>
+
+    <!-- 마침이 -->
+    <section id="view-chat" class="view" aria-labelledby="chat-title" hidden>
+      <header class="top chat-top">
+        <div class="appbar"><span class="ab-brand"><img src="/assets/brand-mark.svg" alt="" width="27" height="27">때마침</span><span class="ab-acts"><button type="button" class="ab-btn" data-go="settings" aria-label="설정"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.6 3.2.6-1h3.6l.6 1 .5 1.5 1.4.8 1.5-.4 1.2.1 1.8 3.2-.5 1.1-1.1 1.1v1.7l1.1 1.1.5 1.1-1.8 3.2-1.2.1-1.5-.4-1.4.8-.5 1.5-.6 1h-3.6l-.6-1-.5-1.5-1.4-.8-1.5.4-1.2-.1-1.8-3.2.5-1.1 1.1-1.1v-1.7L3.8 9.5l-.5-1.1 1.8-3.2 1.2-.1 1.5.4 1.4-.8.4-1.5z"/><circle cx="12" cy="11.5" r="3.1"/></svg></button></span></div>
+        <span class="tag" id="provider-chip" hidden></span>
+        
+        <div class="chat-name"><h1 id="chat-title" class="name">마침이</h1><p class="muted small chat-sub">일정 비서</p></div>
+        <button type="button" class="mascot lg" id="mascot-chat" aria-label="마침이"><img src="/assets/machimi.webp" alt="" width="112" height="112"></button>
+        <div class="chat-start" id="chat-start">
+          <p class="cs-h">어떤 미팅을 준비할까요?</p>
+          <p class="cs-sub muted">빈 시간을 찾고, 만날 상대에 맞춰<br>미팅을 준비해 드려요.</p>
+          <ul class="cs-list" id="cs-list"></ul>
+          <p class="cs-note small muted">마침이가 고른 시간은 승인하셔야 캘린더에 들어가요.</p>
+        </div>
+      </header>
+      <div class="log" id="log" aria-live="polite"></div>
+      <div class="quick" id="quick"></div>
+      <p class="small muted mic-note" id="mic-note" role="status" hidden></p>
+      <form class="composer" id="composer">
+        <label for="input" class="sr">마침이에게 보낼 말</label>
+        <span class="in-wrap"><input id="input" type="text" autocomplete="off" placeholder="마침이에게 말하기" maxlength="2000" enterkeyhint="send"></span>
+        <button type="button" class="mic press" id="mic" aria-label="말로 입력하기" aria-pressed="false" hidden><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg></button>
+        <button type="submit" class="send press" aria-label="보내기"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
+      </form>
+    </section>
+
+    <!-- 사람 -->
+    <section id="view-people" class="view" aria-labelledby="people-title" hidden>
+            <div class="appbar"><span class="ab-brand"><img src="/assets/brand-mark.svg" alt="" width="27" height="27">때마침</span><span class="ab-acts"><button type="button" class="ab-btn" data-go="settings" aria-label="설정"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.6 3.2.6-1h3.6l.6 1 .5 1.5 1.4.8 1.5-.4 1.2.1 1.8 3.2-.5 1.1-1.1 1.1v1.7l1.1 1.1.5 1.1-1.8 3.2-1.2.1-1.5-.4-1.4.8-.5 1.5-.6 1h-3.6l-.6-1-.5-1.5-1.4-.8-1.5.4-1.2-.1-1.8-3.2.5-1.1 1.1-1.1v-1.7L3.8 9.5l-.5-1.1 1.8-3.2 1.2-.1 1.5.4 1.4-.8.4-1.5z"/><circle cx="12" cy="11.5" r="3.1"/></svg></button></span></div>
+      <header class="top pp-top"><div><h1 id="people-title">사람</h1></div><button type="button" class="pg-act" id="pp-add-btn" aria-controls="people-add"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>사람 추가</button></header>
+      <label class="pp-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg><span class="sr">사람 찾기</span><input id="pp-q" type="search" placeholder="이름, 관계, 하는 일 검색" autocomplete="off" enterkeyhint="search"></label>
+      <div class="pp-today" id="pp-today" hidden></div>
+      <div class="note" id="people-need" hidden>내 생년월일을 넣으면 사람마다 궁합과 함께 만날 시간을 볼 수 있어요. <button type="button" class="link-btn" data-go="saju">생일 넣기</button></div>
+      <div id="people-box">
+        <div class="pp-sec" id="people-card">
+          <h2 class="pp-h">자주 만나는 사람 <span class="count" id="pp-count"></span></h2>
+          <ul class="people" id="people-list"></ul>
+          <p class="muted small pp-none" id="pp-none" hidden>찾는 사람이 없어요.</p>
+          <details class="why card pp-addcard" id="people-add"><summary>사람 추가</summary>
+            <p class="muted small">내가 아는 정보만 적어요. 상대에게 묻거나 알리지 않아요. 관계·직급·성향은 대화 팁을 고르는 데 쓰고, 생일은 알 때만 넣어요.</p>
+            <form class="form" id="people-form" novalidate>
+              <div class="field"><label for="pp-name">별칭</label><input id="pp-name" maxlength="20" required placeholder="예: A사 박 대표" autocomplete="off"></div>
+              <div class="info-grid" id="pp-info"></div>
+              <details class="why pp-birth" id="pp-birth"><summary>생일도 알아요 (선택)</summary>
+                <div class="field"><label for="pp-date">생년월일</label><input id="pp-date" type="date" min="1900-02-05" data-optional="1"></div>
+                <label class="check"><input type="checkbox" id="pp-consent"> 업무 참고용으로만 쓰고, 생년월일은 저장하지 않는다는 안내를 확인했어요.</label>
+              </details>
+              <button type="submit" class="btn primary">추가</button>
+              <p class="status" id="pp-status" role="status"></p>
+            </form>
+          </details>
+        </div>
+        <div class="card">
+          <p class="card-title">궁합 맛보기</p>
+          <p class="muted small">상대 생년월일만 넣어요. 저장하지 않아요.</p>
+          <form class="form" id="compat-form"><label for="compat-date" class="sr">상대 생년월일</label><input id="compat-date" type="date" min="1900-02-05" required><button type="submit" class="btn primary">보기</button></form>
+          <p class="compat-line" id="compat-line" role="status"></p></div>
+        <p class="pp-privacy small muted"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>내가 적은 관계 정보는 상대에게 알리지 않아요.</p>
+      </div>
+    </section>
+
+    <!-- 운세 -->
+    <section id="view-saju" class="view" aria-labelledby="saju-title" hidden>
+      <div class="appbar"><span class="ab-brand"><img src="/assets/brand-mark.svg" alt="" width="27" height="27">때마침</span><span class="ab-acts"><button type="button" class="ab-btn" data-go="settings" aria-label="설정"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.6 3.2.6-1h3.6l.6 1 .5 1.5 1.4.8 1.5-.4 1.2.1 1.8 3.2-.5 1.1-1.1 1.1v1.7l1.1 1.1.5 1.1-1.8 3.2-1.2.1-1.5-.4-1.4.8-.5 1.5-.6 1h-3.6l-.6-1-.5-1.5-1.4-.8-1.5.4-1.2-.1-1.8-3.2.5-1.1 1.1-1.1v-1.7L3.8 9.5l-.5-1.1 1.8-3.2 1.2-.1 1.5.4 1.4-.8.4-1.5z"/><circle cx="12" cy="11.5" r="3.1"/></svg></button></span></div>
+      <header class="top pp-top"><div><h1 id="saju-title">운세</h1><p class="muted small sr" id="saju-sub">생년월일로 계산한 내 명식이에요</p></div><button type="button" class="pg-act" id="fx-me" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1"/></svg>내 정보</button></header>
+
+      <form class="card profile-form" id="profile-form" hidden novalidate>
+        <p class="card-title" id="profile-form-title">생년월일 넣기</p>
+        <label for="pf-date">생년월일</label>
+        <input id="pf-date" name="date" type="date" min="1900-02-05" required>
+        <fieldset class="seg">
+          <legend>태어난 시각</legend>
+          <label class="seg-opt"><input type="radio" name="timeKnown" value="yes" checked> 알아요</label>
+          <label class="seg-opt"><input type="radio" name="timeKnown" value="no"> 몰라요</label>
+        </fieldset>
+        <input id="pf-time" name="time" type="time" aria-label="태어난 시각">
+        <fieldset class="seg">
+          <legend>성별 <span class="muted small">(대운 방향 계산에만 써요, 선택)</span></legend>
+          <label class="seg-opt"><input type="radio" name="gender" value="female"> 여성</label>
+          <label class="seg-opt"><input type="radio" name="gender" value="male"> 남성</label>
+          <label class="seg-opt"><input type="radio" name="gender" value="" checked> 안 함</label>
+        </fieldset>
+        <label class="check"><input type="checkbox" id="pf-consent"> 생년월일시를 명식 계산에만 쓰고, 탈퇴하면 지워요. 동의해요.</label>
+        <div class="row"><button type="button" class="btn ghost" id="pf-cancel" hidden>취소</button><button type="submit" class="btn primary">저장하고 보기</button></div>
+        <p class="status" id="pf-status" role="status"></p>
+      </form>
+
+      <div id="chart-box" hidden>
+        <div class="fx-seg" role="tablist" aria-label="운세 보기">
+          <button type="button" role="tab" data-fx="month" aria-selected="true">이번 달 흐름</button>
+          <button type="button" role="tab" data-fx="year" aria-selected="false">신년운세</button>
+          <button type="button" role="tab" data-fx="chart" aria-selected="false">내 사주</button>
+        </div>
+        <div class="fx-pane" data-pane="month" role="tabpanel">
+        <div class="card month" id="month-card" hidden>
+          <div class="card-head"><p class="eyebrow" id="mo-title"></p>
+            <div class="mo-nav"><button type="button" class="icon-btn" id="mo-prev" aria-label="이전 달"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button><button type="button" class="icon-btn" id="mo-next" aria-label="다음 달"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button></div>
+          </div>
+          <div class="mo-hero" id="mo-terms"></div>
+          <div class="mo-tiles"><div class="mo-tile good"><small>잘 맞물리는 날</small><b id="mo-good-t"></b></div><div class="mo-tile caution"><small>변동에 주의할 날</small><b id="mo-caution-t"></b></div></div>
+          <div class="mo-cal" id="mo-cal"><div class="mo-wk" aria-hidden="true"><span>일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span>토</span></div><div class="mo-grid" id="mo-grid"></div>
+            <p class="mo-legend small muted"><span><i class="lg good"></i>잘 맞물리는 날</span><span><i class="lg caution"></i>주의할 날</span><span><i class="lg ev"></i>내 일정</span></p></div>
+          <div class="mo-sec" id="mo-good-box"><p class="mo-h"><i class="lg good"></i>사람과 잘 맞물리는 날</p><div class="mo-days" id="mo-good"></div></div>
+          <div class="mo-sec" id="mo-caution-box"><p class="mo-h"><i class="lg caution"></i>일정이 바뀌기 쉬운 날</p><div class="mo-days" id="mo-caution"></div></div>
+          <div class="mo-sec" id="mo-watch-box" hidden><p class="mo-h">챙길 일정</p><ul class="events" id="mo-watch"></ul><p class="reason">바뀌기 쉬운 날에 잡힌 일정이에요. 전날 한 번 더 확인하세요.</p></div>
+          <div class="mo-sec" id="mo-open-box" hidden><p class="mo-h">비어 있는 좋은 날</p><div class="mo-days" id="mo-open"></div><p class="reason">누르면 그 날짜로 새 일정을 넣을 수 있어요.</p></div>
+          <p class="muted small">일진과 내 태어난 날을 맞대 본 참고 정보예요.</p>
+        </div>
+        </div>
+        <div class="fx-pane" data-pane="year" role="tabpanel" hidden>
+        <div class="card fortune" id="fortune-card" hidden>
+          <p class="eyebrow" id="fy-eyebrow"></p>
+          <p class="card-title" id="fy-theme"></p>
+          <p class="small" id="fy-relation" hidden></p>
+          <dl class="fy-areas" id="fy-areas"></dl>
+          <p class="small muted">절기 기준 12달</p>
+          <div class="fy-ribbon" id="fy-ribbon" aria-hidden="true"></div>
+          <ol class="fy-months" id="fy-months"></ol>
+          <p class="small" id="fy-good"></p>
+          <details class="why"><summary>왜 이렇게 나왔나요?</summary><p class="small" id="fy-why"></p></details>
+        </div>
+        </div>
+        <div class="fx-pane" data-pane="chart" role="tabpanel" hidden>
+        <div class="rp-home" id="rp-home">
+          <div class="rp-hero"><img src="/assets/machimi.webp" alt="" width="76" height="76"><div><p class="rp-hk">내 일주 <b id="rp-hanja"></b></p><h2 id="rp-title"></h2><div class="rp-chips" id="rp-chips"></div></div></div>
+          <button type="button" class="rp-now" id="rp-now" hidden><b>지금 읽어 볼 이야기</b><span id="rp-now-t"></span></button>
+          <h3 class="rp-h">궁금한 걸 골라 보세요</h3>
+          <div class="rp-grid" id="rp-topics"></div>
+          <h3 class="rp-h">네 기둥 하나씩</h3>
+          <div class="rp-pil" id="rp-pillars"></div>
+          <p class="small muted rp-basis" id="rp-home-basis"></p>
+        </div>
+        <details class="rp-detail" id="rp-detail"><summary>자세히 보기 <span class="small muted">오행 · 기둥 관계 · 지장간 표 · 대운</span></summary>
+        <div class="card cz-sum">
+          <p class="cz-meta" id="chart-birth"></p>
+          <p class="cz-h" id="chart-summary"></p>
+          <p class="cz-line" id="chart-thick"></p>
+          <p class="cz-line" id="chart-lack" hidden></p>
+          <div class="cz-meter" id="chart-meter" role="img"><i></i><i></i><i></i></div>
+          <div class="cz-ml" aria-hidden="true"><span>약함</span><span>고름</span><span>강함</span></div>
+          <p class="small muted cz-color" id="chart-color"></p>
+        </div>
+        <div class="card"><h2 class="cz-t">겉에 보이는 것과 지지 속에 숨은 것</h2>
+          <ul class="bars2" id="bars"></ul>
+          <p class="cz-legend" aria-hidden="true"><span><i></i>겉(천간·지지)</span><span><i class="pale"></i>속(지장간)</span></p>
+          <p class="small muted">태어난 달은 계절의 힘이라 두 배로 셌어요(때마침 기준).</p>
+        </div>
+        <div class="card rel-card" id="rel-card" hidden>
+          <h2 class="cz-t">기둥끼리 주고받는 것</h2>
+          <ul class="gs-list" id="gilsin" aria-label="타고난 좋은 표시"></ul>
+          <ul class="rel-list" id="rel-list" aria-label="기둥 사이 관계"></ul>
+          <p class="small muted" id="rel-note"></p>
+        </div>
+        <div class="card flow-card" id="flow-card" hidden>
+          <p class="eyebrow">지금 나는 어디쯤</p>
+          <div id="flow-decade"><p class="fl-k">10년 흐름 · 대운</p>
+            <div class="fl-years" id="fl-years"></div>
+            <p class="fl-word" id="fl-word"></p>
+            <p class="fl-note" id="fl-note"></p></div>
+          <p class="small muted" id="fl-gender" hidden>성별을 넣으면 10년 흐름(대운)도 볼 수 있어요.</p>
+          <ol class="fl-rail" id="fl-rail"></ol>
+          <p class="why-so fl-so" id="fl-so"></p>
+        </div>
+        <details class="card pillars-fold" id="pillars-fold">
+          <summary><span class="pf-k">네 기둥</span><span class="pf-more">기둥 자세히 보기</span><span class="pf-peek" id="pillars-peek" aria-hidden="true"></span></summary>
+          <div class="pillars" id="pillars" role="table" aria-label="네 기둥"></div>
+        </details>
+        <details class="block daeun-fold"><summary><h2 id="daeun-title">대운 전체</h2></summary>
+        <p class="muted small" id="daeun-note"></p>
+        <ol class="daeun" id="daeun"></ol></details>
+        </details>
+        <button type="button" class="btn ghost" id="profile-edit">내 정보 고치기</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 설정 -->
+    <section id="view-settings" class="view" aria-labelledby="settings-title" hidden>
+      <header class="st-top"><div class="pg-bar"><button type="button" class="pg-back" id="settings-back" aria-label="뒤로 가기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg><span id="settings-back-l">오늘</span></button></div><h1 id="settings-title" class="pg-title">설정</h1></header>
+      <p class="group-t">일정 연결</p>
+      <details class="card sec" id="cal-card">
+        <summary><span class="sec-t">내 캘린더 가져오기</span><span class="sec-v" id="cal-sum"></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></summary>
+        <div class="sec-body">
+        <p class="muted small">구글·애플·아웃룩 캘린더 일정을 읽어 와서 미팅 조언, 오늘 브리핑, 겹치는 시간 확인에 써요. 원래 캘린더는 바꾸지 않아요.</p>
+        <ul class="cal-feeds" id="cal-feeds"></ul>
+        <details class="why" id="cal-add"><summary>캘린더 연결하기</summary>
+          <form class="form" id="cal-form" novalidate>
+            <div class="field"><label for="cal-url">캘린더 iCal 주소</label><input id="cal-url" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://calendar.google.com/calendar/ical/…/basic.ics"></div>
+            <details class="cal-help"><summary>주소 찾는 법</summary>
+              <dl>
+                <dt>구글 캘린더</dt><dd>컴퓨터에서 calendar.google.com을 열고 설정 &gt; 내 캘린더의 설정에서 캘린더를 고른 뒤, 캘린더 통합의 'iCal 형식의 비공개 주소'를 복사하세요. 이 주소를 아는 사람은 일정을 볼 수 있으니 다른 곳에 올리지 마세요. 회사·학교 계정은 관리자가 막아 두었을 수 있어요.</dd>
+                <dt>애플 캘린더</dt><dd>컴퓨터나 태블릿에서 icloud.com/calendar를 열고 캘린더 정보 버튼 &gt; 공개 캘린더를 켠 뒤 링크를 복사하세요. 공개 캘린더라 링크를 가진 사람은 볼 수 있어요.</dd>
+                <dt>아웃룩</dt><dd>outlook.com 캘린더에서 설정 &gt; 캘린더 &gt; 공유 캘린더 &gt; 캘린더 게시에서 캘린더와 보여 줄 범위를 고르고 게시한 뒤 ICS 링크를 복사하세요.</dd>
+                <dt>그 밖의 캘린더</dt><dd>.ics 파일로 내보낼 수 있으면 아래에서 파일을 올려 주세요. 파일은 한 번만 가져와요.</dd>
+              </dl>
+            </details>
+            <label class="check"><input type="checkbox" id="cal-consent"> 가져온 일정의 제목과 시간을 때마침에 저장하고, 마침이 대화와 연결한 AI 앱이 읽을 수 있다는 것을 확인했어요. 설명·장소·참석자는 저장하지 않고, 연결을 끊거나 탈퇴하면 지워요.</label>
+            <div class="row"><button type="submit" class="btn primary">주소 연결하기</button><button type="button" class="btn" id="cal-file-btn">.ics 파일 올리기</button></div>
+            <input id="cal-file" type="file" accept=".ics,text/calendar" hidden>
+            <p class="status" id="cal-status" role="status"></p>
+          </form>
+        </details>
+      </div>
+      </details>
+      <details class="card sec" id="export-card">
+        <summary><span class="sec-t">내 캘린더에서 때마침 보기</span><span class="sec-v" id="export-sum"></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></summary>
+        <div class="sec-body">
+        <p class="muted small">때마침 앱이나 AI(MCP)로 직접 만든 일정을 구글·애플·아웃룩 캘린더에서도 볼 수 있어요. 원래 캘린더에 있던 일정은 다시 넣지 않아요. 읽기 전용이에요.</p>
+        <div id="export-body"></div>
+        <p class="status" id="export-status" role="status"></p>
+      </div>
+      </details>
+      <details class="card sec" id="kakao-card" hidden>
+        <summary><span class="sec-t">카카오 톡캘린더에 바로 넣기</span><span class="sec-v" id="kakao-sum"></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></summary>
+        <div class="sec-body">
+        <p class="muted small">때마침 앱이나 AI(MCP)로 확정한 일정을 카카오톡 캘린더의 '때마침' 캘린더에 바로 넣어요. 제목과 시간만 넣고, 다른 캘린더에서 가져온 일정은 넣지 않아요.</p>
+        <div id="kakao-body"></div>
+        <p class="status" id="kakao-status" role="status"></p>
+      </div>
+      </details>
+      <p class="group-t">마침이</p>
+      <details class="card sec" id="push-card">
+        <summary><span class="sec-t">휴대폰 알림</span><span class="sec-v" id="push-sum"></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></summary>
+        <div class="sec-body">
+        <p class="muted small">아침에 오늘 브리핑을, 미팅 전에 자리 성격과 옷차림 한 줄을 알림으로 보내 드려요. 광고나 이벤트 알림은 보내지 않아요.</p>
+        <div id="push-body"></div>
+        <p class="status" id="push-status" role="status"></p>
+      </div>
+      </details>
+      <details class="card sec" id="ai-card">
+        <summary><span class="sec-t">AI 앱 연결</span><span class="sec-v" id="ai-sum">MCP</span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></summary>
+        <div class="sec-body">
+          <div id="mcp-box">
+            <p class="muted small" id="mcp-help"></p>
+            <div class="copyrow"><code id="mcp-url"></code><button type="button" class="btn sm" id="mcp-copy">주소 복사</button></div>
+            <p class="status" id="mcp-status" role="status"></p>
+          </div>
+          <div class="mcp-key" id="mcp-key" hidden></div>
+          <ul class="integrations" id="integrations"></ul>
+          <p class="muted small">어느 앱에서 연결해도 일정은 이 앱에서 승인한 것만 들어가요. 마침이는 Claude Haiku 5.5로 답해요.</p>
+        </div>
+      </details>
+      <details class="card sec" id="weather-card" hidden>
+        <summary><span class="sec-t">날씨 지역</span><span class="sec-v" id="weather-sum"></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></summary>
+        <div class="sec-body">
+          <p class="muted small">오늘 브리핑과 미팅 카드에 비 소식과 기온을 한 줄로 알려 드려요. 예보는 글피까지 나와요.</p>
+          <div class="field inline"><label for="weather-region">지역</label><select id="weather-region"></select></div>
+          <div class="row"><button type="button" class="btn sm" id="weather-here">현재 위치로 맞추기</button><button type="button" class="btn sm danger-ghost" id="weather-off" hidden>날씨 끄기</button></div>
+          <p class="muted small">현재 위치는 이 기기에서 약 5km 단위 칸 번호로 바꾼 뒤 그 번호만 저장해요. 정확한 위치는 보내지 않아요. 날씨 자료: 기상청.</p>
+          <p class="status" id="weather-status" role="status"></p>
+        </div>
+      </details>
+      <p class="group-t">화면</p>
+      <details class="card sec" id="voice-card">
+        <summary><span class="sec-t">사주 말투</span><span class="sec-v" id="voice-sum"></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></summary>
+        <div class="sec-body">
+          <fieldset class="seg" id="voice-pick">
+            <legend>조언 앞에 사주 이야기를 얼마나 붙일까요?</legend>
+            <label class="seg-opt"><input type="radio" name="voice" value="more"> 많이</label>
+            <label class="seg-opt"><input type="radio" name="voice" value="some"> 조금</label>
+            <label class="seg-opt"><input type="radio" name="voice" value="work"> 실무만</label>
+          </fieldset>
+          <p class="muted small">많이: "협력의 날(비견)이라, …" · 조금: "협력의 날이라, …" · 실무만: 할 일만. 휴대폰 알림에도 같이 적용돼요.</p>
+        </div>
+      </details>
+      <p class="group-t">계정</p>
+      <details class="card sec" id="ref-card" hidden>
+        <summary><span class="sec-t">추천·이용권</span><span class="sec-v" id="ref-sum"></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></summary>
+        <div class="sec-body" id="ref-body"></div>
+      </details>
+      <details class="card sec plan" id="plan-card" hidden>
+        <summary><span class="sec-t">유료 플랜</span><span class="sec-v" id="plan-sum"></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></summary>
+        <div class="sec-body">
+        
+        <p class="card-title" id="plan-title"></p>
+        <p class="small" id="plan-desc"></p>
+        <div id="plan-body"></div>
+        <p class="status" id="plan-status" role="status"></p>
+      </div>
+      </details>
+      <details class="card sec" id="account-box" hidden>
+        <summary><span class="sec-t">내 계정</span><span class="sec-v" id="account-sum"></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></summary>
+        <div class="sec-body">
+        <p class="small" id="account-who"></p>
+        <div class="row account-actions">
+          <form method="post" action="/logout" id="logout-form"><button type="submit" class="btn ghost">로그아웃</button></form>
+          <button type="button" class="btn ghost danger" id="delete-start">탈퇴하기</button>
+        </div>
+        <div id="delete-confirm" class="delete-confirm" hidden>
+          <p class="small">탈퇴하면 일정, 승인 대기, 마침이와의 대화, 연결한 AI 앱의 접근 권한이 모두 지워지고 되돌릴 수 없어요.</p>
+          <div class="row"><button type="button" class="btn ghost" id="delete-cancel">취소</button><button type="button" class="btn danger-solid" id="delete-go">모두 지우고 탈퇴</button></div>
+        </div>
+        <p class="status" id="account-status" role="status"></p>
+      </div>
+      </details>
+      <p class="auth-links settings-links"><a href="/about">때마침 소개</a> · <a href="/privacy">개인정보처리방침</a></p>
+    </section>
+  </main>
+
+  <nav class="tabs" aria-label="화면">
+    <span class="tab-ind" id="tab-ind" aria-hidden="true"></span>
+    <button type="button" data-go="today" aria-current="page"><span class="tab-pill"><svg class="tab-ic" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.8 10.1 12 3l9.2 7.1m-2.6-1.3v11H5.4v-11M9.5 19.9v-6.7h5v6.7"/></svg></span><span>오늘</span></button>
+    <button type="button" data-go="cal"><span class="tab-pill"><svg class="tab-ic" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.25" y="5.25" width="17.5" height="15.5" rx="2.75"/><path d="M7.5 3v4.2M16.5 3v4.2M3.5 10.5h17M7.7 14.4h1.5M12.8 14.4h1.5"/></svg></span><span>일정</span></button>
+    <button type="button" data-go="chat" class="tab-fab"><span class="fab-ring"><img src="/assets/machimi.webp" alt="" width="46" height="46"></span><span>마침이</span><span class="badge" id="badge" hidden></span></button>
+    <button type="button" data-go="people"><span class="tab-pill"><svg class="tab-ic" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.1"/><path d="M2.8 20v-1.4c0-3.7 2.4-5.8 6.2-5.8 3.7 0 6.2 2.1 6.2 5.8V20m.1-15.1a3.1 3.1 0 0 1 0 6m2.1 2.4c2.4.6 3.8 2.2 3.8 4.9v1.1"/></svg></span><span>사람</span></button>
+    <button type="button" data-go="saju"><span class="tab-pill"><svg class="tab-ic" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5c.9 5.1 3.3 7.7 8 8.9-4.9 1.1-7.1 4-8 9.2-1.1-5.2-3.5-8.1-8.3-9.2 4.9-1.2 7.3-3.7 8.3-8.9zM19.5 2.2v3.4m-1.7-1.7h3.4"/></svg></span><span>운세</span></button>
+  </nav>
+</div>
+</body>
+</html>
