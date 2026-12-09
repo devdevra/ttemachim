@@ -1392,7 +1392,7 @@ async function renderReportHome() {
 }
 const md2 = d => `${Number(d.slice(5, 7))}월`;
 function fillReport(t) {
-  $('#rp-wait').hidden = true;
+  stopWait();
   $('#rp-kick').textContent = t.title + (t.year ? ` · ${t.year}` : '');
   $('#rp-t').textContent = t.headline;
   $('#rp-open').textContent = t.opening ?? '';
@@ -1415,7 +1415,34 @@ function fillReport(t) {
   $('#rp-basis').textContent = t.basis ?? '';
   $('#rp-ask').hidden = !!t.locked;
 }
-/** 이야기를 기다리는 동안: 제목만 두고 글자 없는 회색 줄을 보여 줘요. */
+/** 이야기를 기다리는 동안: 마침이가 통통 뛰며 재미있는 문구를 바꿔 보여 줘요. */
+const WAIT_FIRST = {
+  self: '마침이가 당신이라는 사람을 그려 보는 중이에요',
+  year: '마침이가 올해 달력을 한 장씩 넘겨 보는 중이에요',
+  work: '마침이가 일터의 당신을 따라가 보는 중이에요',
+  money: '마침이가 돈이 들어오고 나가는 길을 살피는 중이에요',
+  people: '마침이가 당신 곁의 인연을 세어 보는 중이에요',
+  month: '마침이가 이번 달 장면을 고르는 중이에요',
+  rhythm: '마침이가 하루 리듬을 재 보는 중이에요',
+  decade: '마침이가 10년 길을 멀리서 내려다보는 중이에요',
+  'p-year': '마침이가 뿌리 기둥을 들여다보는 중이에요',
+  'p-month': '마침이가 일터의 나 기둥을 들여다보는 중이에요',
+  'p-day': '마침이가 나 자신 기둥을 들여다보는 중이에요',
+  'p-hour': '마침이가 나중의 나 기둥을 들여다보는 중이에요',
+};
+const WAIT_LINES = [
+  '네 기둥을 하나씩 세우고 있어요',
+  '다섯 기운을 저울에 올려 보는 중이에요',
+  '하늘 글자와 땅 글자를 맞춰 보고 있어요',
+  '숨은 기운까지 살금살금 꺼내는 중이에요',
+  '당신만의 장면을 골라 이야기로 엮고 있어요',
+  '재미있는 대목에 밑줄을 긋고 있어요',
+  '마지막 한마디를 고르는 중이에요. 거의 다 됐어요',
+];
+const WAIT_PETS = ['thinking', 'surprised', 'wink', 'happy'];
+const WAIT_TIES = ['wood', 'fire', 'earth', 'metal', 'water'];
+let waitTimer = 0;
+function stopWait() { clearInterval(waitTimer); waitTimer = 0; $('#rp-wait').hidden = true; }
 function waitReport(key) {
   const tile = reportHome?.topics.find(x => x.key === key) ?? reportHome?.pillars.find(x => x.key === key);
   $('#rp-kick').textContent = tile?.title ?? tile?.name ?? '';
@@ -1423,6 +1450,21 @@ function waitReport(key) {
   for (const id of ['#rp-open', '#rp-say', '#rp-do', '#rp-care', '#rp-lock']) $(id).hidden = true;
   $('#rp-story').replaceChildren(); $('#rp-extra').replaceChildren();
   $('#rp-ask').hidden = true;
+  const lines = [WAIT_FIRST[key] ?? '마침이가 사주를 펼치는 중이에요', ...WAIT_LINES];
+  const line = $('#rw-line'), pet = $('#rw-pet');
+  let i = 0;
+  const show = () => {
+    line.classList.add('swap'); pet.classList.add('swap');
+    setTimeout(() => {
+      line.textContent = lines[Math.min(i, lines.length - 1)];
+      pet.src = `/assets/moods/machimi-${WAIT_PETS[i % WAIT_PETS.length]}-${WAIT_TIES[i % WAIT_TIES.length]}.webp`;
+      line.classList.remove('swap'); pet.classList.remove('swap');
+      i++;
+    }, i ? 220 : 0);
+  };
+  clearInterval(waitTimer);
+  show();
+  waitTimer = setInterval(show, 2600);
   $('#rp-wait').hidden = false;
 }
 async function openReport(key) {
@@ -1431,7 +1473,7 @@ async function openReport(key) {
   waitReport(key);
   if (!d.open) { d.showModal(); d.scrollTop = 0; history.pushState({ view: current, sheet: true }, '', location.href); }
   let t;
-  try { t = await api(`/api/report/topic?key=${encodeURIComponent(key)}`); } catch (e) { if (reportKey === key) { $('#rp-wait').hidden = true; toast(e.message); } return; }
+  try { t = await api(`/api/report/topic?key=${encodeURIComponent(key)}`); } catch (e) { if (reportKey === key) { stopWait(); toast(e.message); } return; }
   if (reportKey !== key || !d.open) return;
   fillReport(t);
   d.scrollTop = 0;
@@ -1442,6 +1484,7 @@ $('#rp-home').addEventListener('click', e => {
   else if (e.target.closest('#rp-now') && reportHome?.now) openReport(reportHome.now.topic);
 });
 $('#rp-close').addEventListener('click', () => closeSheet($('#report')));
+$('#report').addEventListener('close', stopWait);
 $('#rp-lock').addEventListener('click', e => { if (e.target.closest('[data-card]')) $('#report').close(); });
 $('#rp-ask').addEventListener('click', () => {
   const title = $('#rp-kick').textContent.split(' · ')[0];

@@ -297,7 +297,16 @@
       <div class="pg-bar"><button type="button" class="pg-back" id="rp-close" aria-label="뒤로 가기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg><span>내 사주</span></button></div>
       <p class="rp-kick" id="rp-kick"></p>
       <h2 class="rp-big" id="rp-t"></h2>
-      <div class="rp-wait" id="rp-wait" aria-hidden="true" hidden><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      <div class="rp-wait" id="rp-wait" role="status" aria-live="polite" hidden>
+        <div class="rw-stage" aria-hidden="true">
+          <span class="rw-ring"></span>
+          <span class="rw-orb o1">木</span><span class="rw-orb o2">火</span><span class="rw-orb o3">土</span><span class="rw-orb o4">金</span><span class="rw-orb o5">水</span>
+          <span class="rw-spark s1">✦</span><span class="rw-spark s2">✧</span><span class="rw-spark s3">✦</span>
+          <img class="rw-pet" id="rw-pet" src="/assets/moods/machimi-thinking-water.webp" alt="" width="112" height="112">
+        </div>
+        <p class="rw-line" id="rw-line">마침이가 사주를 펼치는 중이에요</p>
+        <p class="rw-dots" aria-hidden="true"><i></i><i></i><i></i></p>
+      </div>
       <p class="rp-open" id="rp-open"></p>
       <div class="rp-story" id="rp-story"></div>
       <div class="rp-extra" id="rp-extra"></div>

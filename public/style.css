@@ -1526,10 +1526,24 @@ body.typing #view-chat.start .cs-sub, body.typing #view-chat.start .cs-note { di
 .rp-detail[open] { display: flex; flex-direction: column; gap: 12px }
 #report .rp-kick { margin: 2px 0 0; font-size: 12.5px; font-weight: 700; color: var(--accent) }
 .rp-big { margin: 0; font: 700 22px/1.36 var(--display); text-wrap: balance }
-.rp-wait { display: flex; flex-direction: column; gap: 10px; padding: 6px 0 }
-.rp-wait i { display: block; height: 14px; border-radius: 7px; background: var(--fill); animation: rp-pulse 1.2s ease-in-out infinite }
-.rp-wait i:nth-child(3n) { width: 72% } .rp-wait i:nth-child(1) { height: 22px; width: 86% }
-@keyframes rp-pulse { 50% { opacity: .45 } }
+.rp-wait { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 18px 0 26px; text-align: center; animation: rw-in .3s .12s both }
+@keyframes rw-in { from { opacity: 0; transform: scale(.96) } }
+.rw-stage { position: relative; width: 220px; height: 200px }
+.rw-ring { position: absolute; inset: 14px 24px 22px; border-radius: 50%; border: 2px dashed color-mix(in srgb, var(--accent) 30%, transparent); animation: rw-spin 14s linear infinite }
+.rw-orb { position: absolute; left: 50%; top: 46%; width: 30px; height: 30px; margin: -15px 0 0 -15px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 700; color: #fff; box-shadow: 0 3px 8px rgb(0 0 0 / .14); animation: rw-orbit 6s linear infinite }
+.rw-orb.o1 { background: #3E8E5E } .rw-orb.o2 { background: #D2553F; animation-delay: -1.2s } .rw-orb.o3 { background: #B98A35; animation-delay: -2.4s } .rw-orb.o4 { background: #8C96A0; animation-delay: -3.6s } .rw-orb.o5 { background: #3A6FB0; animation-delay: -4.8s }
+.rw-pet { position: absolute; left: 50%; top: 40px; width: 112px; height: 112px; margin-left: -56px; object-fit: contain; animation: rw-hop 1.6s ease-in-out infinite; transition: opacity .25s }
+.rw-pet.swap { opacity: 0 }
+.rw-spark { position: absolute; color: var(--gold); font-size: 16px; animation: rw-twinkle 1.8s ease-in-out infinite }
+.rw-spark.s1 { left: 34px; top: 30px } .rw-spark.s2 { right: 30px; top: 52px; animation-delay: -.6s; font-size: 20px } .rw-spark.s3 { right: 52px; bottom: 46px; animation-delay: -1.2s; font-size: 12px }
+.rw-line { margin: 0; min-height: 1.6em; font-size: 15.5px; font-weight: 600; color: var(--fg); transition: opacity .25s, transform .25s }
+.rw-line.swap { opacity: 0; transform: translateY(6px) }
+.rw-dots { margin: 0; display: flex; gap: 6px } .rw-dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); animation: rw-dot 1.2s ease-in-out infinite } .rw-dots i:nth-child(2) { animation-delay: .15s } .rw-dots i:nth-child(3) { animation-delay: .3s }
+@keyframes rw-spin { to { transform: rotate(360deg) } }
+@keyframes rw-orbit { from { transform: rotate(0deg) translateX(86px) rotate(0deg) scaleY(1) } to { transform: rotate(360deg) translateX(86px) rotate(-360deg) } }
+@keyframes rw-hop { 0%, 100% { transform: translateY(0) rotate(-3deg) } 50% { transform: translateY(-12px) rotate(3deg) } }
+@keyframes rw-twinkle { 0%, 100% { opacity: .2; transform: scale(.7) } 50% { opacity: 1; transform: scale(1.15) } }
+@keyframes rw-dot { 0%, 100% { opacity: .3; transform: translateY(0) } 40% { opacity: 1; transform: translateY(-4px) } }
 .rp-open { margin: 2px 0 0; font-size: 15.5px; line-height: 1.72; color: var(--fg); padding: 12px 14px; border-left: 3px solid var(--accent); background: var(--soft); border-radius: 0 12px 12px 0 }
 .rp-say { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: 16px; background: var(--gold-soft) }
 .rp-say img { flex: none; width: 48px; height: 48px; object-fit: contain }
@@ -1561,4 +1575,4 @@ body.typing #view-chat.start .cs-sub, body.typing #view-chat.start .cs-note { di
 .rp-dlist span.now { background: var(--accent); color: var(--on-accent) }
 .rp-dlist small { font-size: 10.5px; opacity: .8 }
 .rp-ask { align-self: stretch }
-@media (prefers-reduced-motion: reduce) { .rp-wait i { animation: none } .rp-story { transition: none } }
+@media (prefers-reduced-motion: reduce) { .rp-wait *, .rp-wait i { animation: none !important } .rp-story { transition: none } }
