@@ -786,8 +786,16 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
     return { member: true, open: cfg.open, joinedAt: rec.joinedAt, endedAt: cfg.open ? null : (cfg.closedAt ?? null), aiPerDay: cfg.aiPerDay };
   }
   /** 프리런칭 링크 페이지(/pre/<코드>). 로그인 전이면 로그인하고 돌아오기, 로그인했으면 참여 버튼. 스크립트 없이 폼만. */
+  // 링크 미리보기(카톡·문자 등). 이미지는 랜딩과 같은 1200x630, 주소는 이 앱 기준(프리런칭 주소).
+  const preOg = (url) => {
+    const base = publicUrl ?? '';
+    const t = '때마침 프리런칭에 초대받았어요', d = '앱 출시 전, 내 사주를 아는 AI 일정 비서 마침이의 유료 기능을 웹에서 결제 없이 먼저 써 보세요.';
+    return [`<meta name="description" content="${escapeHtml(d)}">`, `<meta property="og:type" content="website">`, `<meta property="og:site_name" content="때마침">`, `<meta property="og:title" content="${escapeHtml(t)}">`, `<meta property="og:description" content="${escapeHtml(d)}">`,
+      `<meta property="og:image" content="${escapeHtml(base)}/assets/landing/og.jpg">`, `<meta property="og:image:width" content="1200">`, `<meta property="og:image:height" content="630">`, `<meta property="og:image:alt" content="중요한 자리는, 때마침. AI 일정 비서 마침이">`,
+      ...(url ? [`<meta property="og:url" content="${escapeHtml(base + url)}">`] : []), `<meta name="twitter:card" content="summary_large_image">`].join('');
+  };
   async function prelaunchPage(req, res, code) {
-    const html = (status, inner) => { res.writeHead(status, { ...PAGE_HEADERS, 'x-robots-tag': 'noindex, nofollow' }); res.end(page('프리런칭', inner)); };
+    const html = (status, inner) => { res.writeHead(status, { ...PAGE_HEADERS, 'x-robots-tag': 'noindex, nofollow' }); res.end(page('프리런칭', inner, status === 200 ? preOg(`/pre/${String(code).toUpperCase()}`) : '')); };
     if (!(await allowAttempt(store, clientIp(req), 'pre', 60, 900))) return html(429, '<h1>잠시 뒤에 다시 열어 주세요</h1>');
     if (!auth) return go(res, '/');
     if (!preHere) return html(404, '<h1>없는 주소예요</h1>');

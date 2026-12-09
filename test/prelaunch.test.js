@@ -49,6 +49,8 @@ test('링크로 참여하면 결제 없이 유료, 끝내면 무료로 돌아가
     const anon = await (await get(s, '', `/pre/${CODE.toLowerCase()}`)).text();
     assert.match(anon, /프리런칭에 초대받았어요/);
     assert.match(anon, /결제는 없어요/);
+    assert.match(anon, /<meta property="og:image" content="http:\/\/127\.0\.0\.1:\d+\/assets\/landing\/og\.jpg">/);
+    assert.match(anon, /og:url" content="http:\/\/127\.0\.0\.1:\d+\/pre\/ABCD2345"/);
     assert.match(anon, /login\?next=%2Fpre%2FABCD2345/);
     assert.equal((await get(s, '', '/pre/ZZZZ9999')).status, 404);
 
