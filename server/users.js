@@ -15,7 +15,7 @@
 // 카카오 번호만 계정에 그대로 둡니다: 탈퇴할 때 카카오 연결 끊기(unlink)에 필요해서입니다.
 import { randomToken, sha256hex } from './auth.js';
 
-export const USER_KINDS = ['schedule', 'history', 'profile', 'people', 'plan', 'calendars', 'push', 'export', 'kakaocal', 'weather', 'prefs', 'acts', 'ref', 'prelaunch'];
+export const USER_KINDS = ['schedule', 'history', 'profile', 'people', 'plan', 'calendars', 'push', 'export', 'kakaocal', 'weather', 'prefs', 'acts', 'ref', 'prelaunch', 'tester', 'feedback', 'now'];
 const ID = /^[\w-]{1,40}$/;
 
 export function createUsers(store, { now = () => Date.now() } = {}) {
@@ -42,7 +42,7 @@ export function createUsers(store, { now = () => Date.now() } = {}) {
       check(uid);
       const u = await store.get(key(uid));
       if (u) return u;
-      const rec = { id: uid, provider, name: uid === 'owner' ? '운영자' : null, createdAt: new Date().toISOString() };
+      const rec = { id: uid, provider, name: uid === 'owner' ? '운영자' : uid === 'review' ? '심사용 계정' : null, createdAt: new Date().toISOString() };
       await store.set(key(uid), rec);
       return rec;
     },
