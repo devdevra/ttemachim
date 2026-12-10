@@ -1162,7 +1162,8 @@ ${inboxHtml}
       if (url.pathname === '/admin/prelaunch') {
         const uid = auth ? await currentUser(req) : 'local';
         if (!uid) return redirect('/login?next=/admin/prelaunch');
-        if (!admins.has(uid)) { res.writeHead(404, PAGE_HEADERS); return res.end(page('없는 주소', '<h1>없는 주소예요</h1>')); }
+        // 운영자 계정 등록을 돕도록 거절된 계정 번호를 서버 기록에만 남겨요(화면엔 안 보임). TTEMACHIM_ADMIN_UIDS에 넣으면 열려요.
+        if (!admins.has(uid)) { console.info('[admin] denied', JSON.stringify({ uid, path: url.pathname })); res.writeHead(404, PAGE_HEADERS); return res.end(page('없는 주소', '<h1>없는 주소예요</h1>')); }
         return prelaunchAdmin(req, res, uid);
       }
       // 선물 링크: 1달 무료이용권 받기
