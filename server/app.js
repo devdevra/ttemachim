@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { createSchedule } from '../src/assistant/proposals.js';
 import { chatTurn } from '../src/assistant/agent.js';
 import { ruleTurn } from '../src/assistant/rulebot.js';
+import { ruleGate, fixedReplyOf } from '../src/assistant/scope.js';
 import { eventsBlock } from '../src/assistant/blocks.js';
 import { randomUUID } from 'node:crypto';
 import { createProvider } from '../src/ai/index.js';
@@ -507,6 +508,9 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
     'POST /api/chat': async (ctx, body) => {
       const text = typeof body.text === 'string' ? body.text.trim() : '';
       if (!text || text.length > 2000) return [400, { error: '보낼 말을 2,000자 안으로 적어 주세요.' }];
+      // 규칙 거르기: 위기 신호·지시문 요구·로또·코드는 모델을 부르지 않고 정해 둔 안내로 답해요(횟수 안 셈).
+      const gate = ruleGate(text);
+      if (gate) { await count(() => metrics.bump(gate.kind === 'crisis' ? 'chat_crisis' : 'chat_out')); return [200, { ...fixedReplyOf(gate.kind), mode: 'rule' }]; }
       // 무료는 기본 마침이(규칙, 모델 0번). 유료는 똑똑한 마침이(모델), 하루 한도를 넘으면 기본 마침이로 이어서.
       const plan = await plans.get(ctx.uid), paid = plan.paid;
       if (!paid) return basicChat(ctx, text);
@@ -530,6 +534,7 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
           }
         }
         const r = await chatTurn({ provider, schedule: ctx.schedule, history: ctx.history, userText: text, today: today(), birth: birthOf(ctx.profile), people: ctx.people, uid: ctx.uid });
+        if (r.stop === 'out_of_scope') await count(() => metrics.bump('chat_out'));
         // 검증기 통과·폴백 개수만 날짜별로 셉니다(사용자 말과 답은 남기지 않아요). 모델을 바꿀 때 비교용.
         await count(async () => {
           await metrics.bump('chat_total');
@@ -543,7 +548,7 @@ export async function createApp({ dataFile, today = () => kstToday(), ai = { kin
         const starts = r.messages.map((m, i) => (m.role === 'user' ? i : -1)).filter(i => i >= 0);
         ctx.history = r.messages.slice(starts.length > 6 ? starts[starts.length - 6] : 0);
         await ctx.persist();
-        return [200, { reply: r.reply, proposals: r.proposals, blocks: r.blocks, stop: r.stop, mode: 'smart' }];
+        return [200, { reply: r.reply, proposals: r.proposals, blocks: r.blocks, chips: r.chips ?? [], stop: r.stop, mode: 'smart' }];
       } catch (err) {
         // 원인을 운영 로그에서 볼 수 있게 남깁니다. 사용자 말과 키는 남기지 않습니다.
         console.error('[chat] AI 호출 실패', JSON.stringify({ code: err.code ?? 'unknown', status: err.status ?? null, requestId: err.requestId ?? null, message: String(err.message ?? err).slice(0, 500) }));

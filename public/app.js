@@ -558,6 +558,17 @@ function focusProposal(id) {
 }
 
 const BLOCKS = {
+  saju(b) {
+    return el('div', { class: 'card ab' }, blockHead(`${b.dayPillar}일주`, '내 사주'),
+      el('p', { class: 'ab-lead' }, `${b.title} · ${b.one}`),
+      el('div', { class: 'ab-chips' }, ...b.keywords.map(k => el('span', { class: 'ab-chip' }, k))),
+      el('dl', { class: 'ab-dl' },
+        el('dt', {}, '기운 세기'), el('dd', {}, b.strength),
+        el('dt', {}, '두터운 기운'), el('dd', {}, b.thick.join('·')),
+        el('dt', {}, '힘이 되는 기운'), el('dd', {}, `${b.useful.element} · ${b.useful.how}`)),
+      el('p', { class: 'small muted' }, b.note),
+      el('button', { type: 'button', class: 'link-btn small', 'data-go': 'saju' }, '운세 탭에서 자세히 보기 ›'));
+  },
   events(b) {
     const today = state?.today?.date;
     const busy = b.days.filter(d => d.items.length), empty = b.days.filter(d => !d.items.length);
