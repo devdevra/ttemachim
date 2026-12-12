@@ -41,6 +41,7 @@ export const PROVIDERS = {
     token: 'https://kauth.kakao.com/oauth/token',
     me: 'https://kapi.kakao.com/v2/user/me',
     unlink: 'https://kapi.kakao.com/v1/user/unlink',
+    tokenInfo: 'https://kapi.kakao.com/v1/user/access_token_info',
     pkce: false
   }
 };
@@ -110,6 +111,32 @@ export function createSocialLogin({ base, store, config = {}, secure, fetch: f =
       } catch (e) {
         console.error(e);
         return { error: '로그인 서버와 연결하지 못했어요. 잠시 뒤에 다시 시도해 주세요.', clear };
+      }
+    },
+    /** 안드로이드 앱의 카카오톡 간편로그인(네이티브 SDK)을 켤 수 있는지: 앱 ID가 있어야 남의 앱 토큰을 거를 수 있어요. */
+    kakaoNative: !!(enabled.includes('kakao') && config.kakao?.appId),
+    /**
+     * 앱이 카카오 SDK로 받은 액세스 토큰 확인(developers.kakao.com/docs/latest/ko/kakaologin/rest-api 토큰 정보 보기).
+     * 1) access_token_info의 app_id가 우리 앱 ID인지(다른 앱에서 받은 토큰으로 남의 계정에 들어오는 것 막기)
+     * 2) 같은 토큰으로 사용자 정보를 받아 회원번호가 같은지. 회원번호는 웹(REST 키) 로그인과 같아 기존 계정 그대로입니다.
+     * 성공하면 { provider:'kakao', sub, name }, 아니면 { error }
+     */
+    async verifyKakaoToken(accessToken) {
+      if (!this.kakaoNative) return { error: '카카오톡 로그인을 준비하고 있어요.', status: 503 };
+      if (typeof accessToken !== 'string' || !/^[A-Za-z0-9_\-.~+/=]{20,400}$/.test(accessToken)) return { error: '카카오 로그인 정보가 올바르지 않아요.', status: 400 };
+      const headers = { authorization: `Bearer ${accessToken}` };
+      try {
+        const ri = await f(PROVIDERS.kakao.tokenInfo, { headers });
+        const info = await ri.json().catch(() => ({}));
+        if (!ri.ok || info.id == null) return { error: '카카오 로그인이 만료됐어요. 다시 시도해 주세요.', status: 401 };
+        if (String(info.app_id) !== String(config.kakao.appId)) return { error: '때마침에서 받은 카카오 로그인이 아니에요.', status: 401 };
+        const rm = await f(PROVIDERS.kakao.me, { headers });
+        const me = await rm.json().catch(() => ({}));
+        if (!rm.ok || me.id == null || String(me.id) !== String(info.id)) return { error: '카카오 로그인 정보를 확인하지 못했어요.', status: 401 };
+        return { provider: 'kakao', sub: String(me.id), name: me.kakao_account?.profile?.nickname ?? me.properties?.nickname ?? null };
+      } catch (e) {
+        console.error('[kakao-native]', e?.message);
+        return { error: '로그인 서버와 연결하지 못했어요. 잠시 뒤에 다시 시도해 주세요.', status: 502 };
       }
     },
     /** 탈퇴할 때 카카오 연결 끊기(어드민 키가 있을 때만). 실패해도 탈퇴는 진행합니다. */

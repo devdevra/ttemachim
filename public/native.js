@@ -66,7 +66,15 @@
   P.App?.getLaunchUrl?.().then(r => { if (r?.url) setTimeout(() => deliverUrl(r.url), 0); }).catch(() => {});
 
   const NP = P.NativePurchases;
+  const KL = P.KakaoLogin; // 앱 안 플러그인(android/.../KakaoLoginPlugin.java). 예전 빌드에는 없어요.
   window.ttmNative = {
+    /** 카카오톡으로 로그인(기기의 카카오톡 로그인 그대로). 없거나 못 쓰면 null → 브라우저 카카오 로그인 */
+    kakao: KL ? {
+      /** 카카오톡으로 로그인할 수 있는지(앱 키가 든 빌드 + 카카오톡 설치) */
+      async ready() { try { const r = await KL.available(); return !!(r?.configured && r?.talk); } catch { return false; } },
+      /** → accessToken. 취소면 e.code === 'CANCELLED' */
+      async login() { const r = await KL.login(); if (!r?.accessToken) throw Object.assign(new Error('카카오톡 로그인에 실패했어요.'), { code: 'FAILED' }); return r.accessToken; }
+    } : null,
     base: BASE,
     loginUrl: LOGIN,
     hasToken: () => !!token,

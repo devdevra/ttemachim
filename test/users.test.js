@@ -16,7 +16,7 @@ const jwt = claims => `e30.${Buffer.from(JSON.stringify(claims)).toString('base6
 /** 구글·카카오 서버 흉내. 다음 로그인에 돌려줄 사람을 who로 정합니다. */
 function fakeIdp() {
   const f = {
-    who: { google: 'g-1', kakao: 1001 }, nonce: null, calls: [], tamper: null,
+    who: { google: 'g-1', kakao: 1001 }, nonce: null, calls: [], tamper: null, native: {},
     fetch: async (url, init = {}) => {
       const u = String(url); f.calls.push({ url: u, init });
       const body = init.body ? new URLSearchParams(init.body) : null;
@@ -30,6 +30,10 @@ function fakeIdp() {
         assert.equal(body.get('client_secret'), KAKAO.clientSecret);
         return Response.json({ access_token: 'k-at' });
       }
+      // 앱(카카오 SDK)이 받은 토큰: native[토큰] = { id, app_id }
+      const nat = f.native[String(init.headers?.authorization ?? '').replace(/^Bearer /, '')];
+      if (u === 'https://kapi.kakao.com/v1/user/access_token_info') return nat ? Response.json({ id: nat.id, expires_in: 3600, app_id: nat.app_id }) : Response.json({ code: -401 }, { status: 401 });
+      if (u === 'https://kapi.kakao.com/v2/user/me' && nat) return Response.json({ id: nat.meId ?? nat.id, kakao_account: { profile: { nickname: '카톡 사용자' } } });
       if (u === 'https://kapi.kakao.com/v2/user/me') {
         assert.equal(init.headers.authorization, 'Bearer k-at');
         return Response.json({ id: f.who.kakao, kakao_account: { profile: { nickname: '카카오 사용자' } } });
@@ -627,5 +631,42 @@ test('심사용 비밀번호만 있어도 비밀번호 칸이 보이고, 운영�
     assert.equal(opts.review, true);
     const r = await fetch(`${s.base}/login`, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded', origin: s.base }, body: 'password=owner-pass-1234&next=/' });
     assert.match(cookieOf(r, 'tm_session'), /^tm_session=owner\./);
+  } finally { await s.close(); }
+});
+
+test('앱 카카오톡 간편로그인: SDK 토큰을 카카오에 확인(앱 ID·회원번호)하고, 웹 카카오 로그인과 같은 계정으로 열쇠를 준다', async () => {
+  const s = await start({ social: { google: GOOGLE, kakao: { ...KAKAO, appId: '123456' } } });
+  try {
+    const post = b => fetch(`${s.base}/api/app/kakao`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-ttemachim': '1', origin: 'https://localhost' }, body: JSON.stringify(b) });
+    assert.equal((await (await fetch(`${s.base}/api/app/login-options`)).json()).kakaoNative, true);
+    // 웹에서 카카오로 먼저 가입한 사람(회원번호 1001)
+    const web = api(s, (await socialLogin(s, 'kakao')).cookie);
+    assert.equal((await web.post('/api/prefs', { sajuVoice: 'work' })).status, 200);
+    s.idp.native = {
+      ['a'.repeat(30)]: { id: 1001, app_id: 123456 },
+      ['b'.repeat(30)]: { id: 1001, app_id: 999 },            // 다른 앱에서 받은 토큰
+      ['c'.repeat(30)]: { id: 1001, app_id: 123456, meId: 2002 } // 정보가 맞지 않음
+    };
+    assert.equal((await post({ accessToken: 'b'.repeat(30) })).status, 401, '다른 앱 토큰은 거절');
+    assert.equal((await post({ accessToken: 'c'.repeat(30) })).status, 401, '회원번호가 다르면 거절');
+    assert.equal((await post({ accessToken: 'z'.repeat(30) })).status, 401, '카카오가 모르는 토큰은 거절');
+    assert.equal((await post({ accessToken: 'x' })).status, 400);
+    assert.equal((await fetch(`${s.base}/api/app/kakao`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ accessToken: 'a'.repeat(30) }) })).status, 403, '앱 머리글 없으면 거절');
+    const ok = await post({ accessToken: 'a'.repeat(30) });
+    assert.equal(ok.status, 200);
+    const { token } = await ok.json();
+    assert.match(token, /^tma_/);
+    const prefs = await (await fetch(`${s.base}/api/prefs`, { headers: { authorization: `Bearer ${token}` } })).json();
+    assert.equal(prefs.sajuVoice, 'work', '웹 카카오 로그인과 같은 계정(웹에서 바꾼 설정이 보임)');
+  } finally { await s.close(); }
+});
+
+test('앱 카카오톡 간편로그인: 앱 ID가 없으면 꺼져 있고(브라우저 로그인으로), 토큰을 카카오에 묻지도 않는다', async () => {
+  const s = await start();
+  try {
+    assert.equal((await (await fetch(`${s.base}/api/app/login-options`)).json()).kakaoNative, false);
+    const r = await fetch(`${s.base}/api/app/kakao`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-ttemachim': '1' }, body: JSON.stringify({ accessToken: 'a'.repeat(30) }) });
+    assert.equal(r.status, 503);
+    assert.equal(s.idp.calls.length, 0);
   } finally { await s.close(); }
 });
