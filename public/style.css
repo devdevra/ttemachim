@@ -1687,3 +1687,12 @@ body.typing #view-chat.start .cs-bg { min-height: 0 }
 .mo-hero { padding-right: 128px; min-height: 150px; justify-content: center }
 .mo-hero::before { content: ""; position: absolute; right: 2px; top: 50%; width: 122px; height: 122px; margin-top: -61px; background: url(/assets/objects/compass.webp) center / contain no-repeat; pointer-events: none }
 @media (max-width: 370px) { .mo-hero { padding-right: 104px } .mo-hero::before { width: 100px; height: 100px; margin-top: -50px } }
+
+/* ── 스튜디오 03 5단계: 받는 사람 안내장(봉투·승인 배지), 설정 제목 옆 주소록 ── */
+.sc-card { background: linear-gradient(180deg, color-mix(in srgb, var(--gold-soft) 70%, var(--surface)) 0, var(--surface) 150px) }
+.sc-env { position: absolute; right: 10px; top: 30px; width: 112px; height: 112px; pointer-events: none }
+.sc-to, .sc-date, .sc-time { padding-right: 112px }
+.sc-rows { border-top: 1.5px dashed var(--line) }
+.sc-foot { align-items: center }
+.sc-seal { width: 40px; height: 40px; margin: -6px -4px -6px 0 }
+.st-top .pg-title-row .pt-obj { width: 80px; height: 80px }
