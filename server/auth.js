@@ -24,8 +24,9 @@ export function parseCookies(header = '') {
  * @param {string} o.secret 서명 비밀값(32자 이상)
  * @param {boolean} o.secure 쿠키에 Secure를 붙일지(https 배포)
  * @param {string} [o.password] 운영자 비밀번호. 있으면 비밀번호 로그인(사용자 아이디 'owner')이 켜집니다.
+ * @param {string} [o.reviewPassword] 구글 플레이 심사 전용 비밀번호(사용자 아이디 'review', 유료 기능 켜짐, 운영 화면 없음).
  */
-export function createAuth({ secret, secure, password }) {
+export function createAuth({ secret, secure, password, reviewPassword }) {
   if (!secret || secret.length < 32) throw new Error('TTEMACHIM_SECRET은 32자 이상이어야 합니다.');
   // 운영자 비밀번호를 바꾸면 운영자 세션이 모두 끊기도록 운영자 서명에만 비밀번호 지문을 섞습니다.
   const pwTag = password ? sha256hex(`pw|${password}`).slice(0, 16) : '';
@@ -45,8 +46,15 @@ export function createAuth({ secret, secure, password }) {
   return {
     secret,
     sign,
-    passwordLogin: !!password,
+    passwordLogin: !!password || !!reviewPassword,
     checkPassword: input => !!password && typeof input === 'string' && safeEqual(input, password),
+    /** 비밀번호로 들어올 사용자: 운영자 'owner', 심사용 'review', 틀리면 null */
+    passwordUser: input => {
+      if (typeof input !== 'string' || !input) return null;
+      if (password && safeEqual(input, password)) return 'owner';
+      if (reviewPassword && safeEqual(input, reviewPassword)) return 'review';
+      return null;
+    },
     /** 쿠키의 사용자 아이디. 없거나 위조면 null */
     userFromRequest: req => sessionUser(parseCookies(req.headers.cookie)[SESSION_COOKIE]),
     sessionCookie: uid => `${SESSION_COOKIE}=${makeSession(uid)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_DAYS * 86400}${secure ? '; Secure' : ''}`,

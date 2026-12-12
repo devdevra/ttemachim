@@ -178,11 +178,12 @@ export function sharePage(rec, token, { notice = '', bad = false, base = '', tas
   ].filter(Boolean).map(([k, v]) => `<div class="sc-row"><dt>${e(k)}</dt><dd>${e(v)}</dd></div>`).join('');
   const card = `<article class="sc-card" aria-label="미팅 안내">
 <div class="sc-top"><span class="sc-k">MEETING</span><span class="sc-logo">때마침</span></div>
+<img class="sc-env" src="/assets/objects/envelope.webp" alt="" width="112" height="112">
 <p class="sc-to">${e(rec.to)}께</p>
 <h1 class="sc-date">${e(longDay(rec.start))}</h1>
 <p class="sc-time">${e(hm(rec.start))}${rec.end ? ` – ${e(hm(rec.end))}` : ''}</p>
 ${rows ? `<dl class="sc-rows">${rows}</dl>` : ''}
-<div class="sc-foot"><span class="sc-fk">보낸 분</span><span class="sc-from">${e(rec.from)}</span></div>
+<div class="sc-foot"><span class="sc-fk">보낸 분</span><span class="sc-from">${e(rec.from)}</span><img class="sc-seal" src="/assets/objects/seal.webp" alt="" width="40" height="40"></div>
 </article>`;
   const calBtns = `<div class="sc-cal"><a class="btn primary" href="${e(ics)}">캘린더에 저장</a><a class="btn" href="${e(`${act}/gcal`)}" rel="noopener noreferrer">구글 캘린더에 저장</a></div>
 <p class="sc-note">아이폰·갤럭시·아웃룩은 '캘린더에 저장'을, 구글 캘린더는 아래 버튼을 눌러 주세요.</p>`;
