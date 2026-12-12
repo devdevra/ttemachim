@@ -1006,8 +1006,19 @@ button.ab-ev:active { transform: scale(.98) }
 #events li:first-child .ev-nowrow::before { top: 26px }
 #events li:last-child .ev-nowrow::before { display: none }
 
-/* 하단 바(스튜디오 03): 다섯 칸 모두 같은 모양. 마침이도 말풍선 아이콘 칸이에요. */
+/* 하단 바: 가운데 마침이 자리만 오목하게 파이고, 마침이는 동그란 코발트 버튼 위에 떠 있어요 (제이크 12/12 요청으로 되돌림) */
 .tabs .badge { top: 2px; left: calc(50% + 6px) }
+.tabs { background: none; border-top: 0; backdrop-filter: none; -webkit-backdrop-filter: none; overflow: visible }
+.tabs::before { content: ""; position: absolute; inset: 0; z-index: -1; background: color-mix(in srgb, var(--surface) 94%, transparent); border-top: 1px solid var(--line-soft); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  -webkit-mask: radial-gradient(circle 34px at 50% 4px, transparent 33px, #000 34px); mask: radial-gradient(circle 34px at 50% 4px, transparent 33px, #000 34px) }
+.tabs button { z-index: 1 }
+.tabs .tab-fab { justify-content: flex-end; padding-bottom: 7px; color: var(--accent); font-weight: 700 }
+.fab-ring { position: absolute; top: -25px; left: 50%; width: 58px; height: 58px; margin-left: -29px; border-radius: 50%; background: var(--accent); display: grid; place-items: center;
+  box-shadow: 0 8px 18px color-mix(in srgb, var(--accent) 34%, transparent); transition: transform var(--t-press) var(--e-std), box-shadow var(--t-s) var(--e-std) }
+.fab-ring img { width: 46px; height: 46px; object-fit: contain; pointer-events: none }
+.tab-fab:active .fab-ring { transform: scale(.95) }
+.tab-fab[aria-current="page"] .fab-ring { box-shadow: 0 0 0 4px var(--tab-on), 0 8px 18px color-mix(in srgb, var(--accent) 34%, transparent) }
+.tabs .tab-fab .badge { top: -28px; left: calc(50% + 14px); z-index: 2 }
 /* 미끄러지는 알약 */
 .tab-ind { position: absolute; left: 0; top: 0; width: 44px; height: 28px; border-radius: 9px; transform-origin: 0 50%; background: var(--tab-on); opacity: 0; pointer-events: none; transition: opacity var(--t-s) var(--e-std); will-change: transform, width }
 .tabs.ind-on button[aria-current="page"] .tab-pill { background: none }
@@ -1696,3 +1707,29 @@ body.typing #view-chat.start .cs-bg { min-height: 0 }
 .sc-foot { align-items: center }
 .sc-seal { width: 40px; height: 40px; margin: -6px -4px -6px 0 }
 .st-top .pg-title-row .pt-obj { width: 80px; height: 80px }
+
+/* 마침이 대화 화면 다듬기(제이크 12/12): 머리말은 한 줄로 작게, 글씨는 한 단계 작게, 선택지·글자판이 올라와도 대화가 보이게 */
+#view-chat:not(.start) .chat-top > .appbar { display: none }
+#view-chat:not(.start) .chat-top { padding-top: calc(8px + env(safe-area-inset-top, 0px)); padding-bottom: 8px; column-gap: 10px }
+#view-chat:not(.start) .chat-top .mascot.lg, #view-chat#view-chat:not(.start):has(#log > :nth-child(2)) .mascot.lg { width: 34px; height: 34px; border-radius: 10px; animation: none }
+#view-chat:not(.start) .chat-name .name { font-size: 17px }
+#view-chat:not(.start) .chat-name .chat-sub { font-size: 12px }
+#view-chat .log { gap: 8px; padding-top: 10px }
+#view-chat .bubble { font-size: 14px; line-height: 1.45; padding: 9px 13px; border-radius: 18px; max-width: 86% }
+#view-chat .bubble.bot, #view-chat .bubble.err { border-bottom-left-radius: 6px }
+#view-chat .bubble.me { border-bottom-right-radius: 6px }
+#view-chat .log .card { padding: 14px; gap: 8px; border-radius: 18px; font-size: 14px }
+#view-chat .log .card h2, #view-chat .log .card h3 { font-size: 15px }
+#view-chat .log .opt { min-height: 48px; padding: 7px 12px; border-radius: 12px }
+#view-chat .log .opt b { font-size: 14px }
+#view-chat .log .opt span { font-size: 12px }
+#view-chat .quick { gap: 6px; padding-top: 6px }
+#view-chat .quick .chip { min-height: 34px; padding: 0 12px; font-size: 13px }
+#view-chat .composer input { height: 46px; font-size: 16px }
+#view-chat .composer .send { width: 38px; height: 38px; border-radius: 11px }
+/* 글자판이 올라오면 머리말과 선택지를 접어 대화 칸을 넓혀요 */
+body.typing #view-chat:not(.start) .chat-top { display: none }
+body.typing #view-chat .quick { display: none }
+#view-chat:not(.start) .chat-top { grid-template-columns: auto minmax(0, 1fr) auto }
+#view-chat:not(.start) .chat-top > #provider-chip { grid-column: 3; grid-row: 3; justify-self: end; margin: 0 }
+#view-chat:not(.start) .chat-name .chat-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0 }
