@@ -56,7 +56,7 @@ let lastIdx = 0;
 // 하단 바 알약: 고른 탭으로 미끄러져요. 옮겨 가는 동안 두 탭을 잇듯 늘어났다가 줄어요.
 function moveTabInd(view, still) {
   const nav = $('.tabs'), ind = $('#tab-ind');
-  const pill = nav?.querySelector(`button[data-go="${view}"] .tab-pill`);
+  const pill = nav?.querySelector(`button[data-go="${view}"]:not(.tab-fab) .tab-pill`);
   if (!ind || !pill || !nav.offsetParent) { if (ind) { ind.style.opacity = '0'; ind._vis = false; } return; }
   const nr = nav.getBoundingClientRect(), r = pill.getBoundingClientRect();
   const to = { x: r.left - nr.left, y: r.top - nr.top, w: r.width }, from = ind._at;
