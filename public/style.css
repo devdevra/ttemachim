@@ -1678,3 +1678,12 @@ body.typing #view-chat.start .cs-bg { min-height: 0 }
 .composer .send { width: 44px; height: 44px; margin-right: 4px; border-radius: 12px }
 .in-wrap::after { inset: 0; border-radius: 16px; box-shadow: none }
 .composer.thinking .in-wrap::after { box-shadow: inset 0 -2px 0 var(--pulse) }
+
+/* ── 스튜디오 03 4단계: 사람 '오늘 만날 사람'(주소록 그림), 운세 이번 달 흐름(나침반 그림) ── */
+.pp-today-btn { position: relative; overflow: hidden; min-height: 124px; padding: 18px 8px 18px 20px; background: var(--soft); border-color: var(--sage-line) }
+.ppt-txt b { font-size: 26px; letter-spacing: -.03em }
+.ppt-txt b em { display: inline-block; margin-left: 8px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--sage-line); background: var(--surface); color: var(--accent); font-size: 12px; font-weight: 700; vertical-align: 4px }
+.ppt-obj { flex: none; width: 104px; height: 104px; margin: -12px -2px -14px 0 }
+.mo-hero { padding-right: 128px; min-height: 150px; justify-content: center }
+.mo-hero::before { content: ""; position: absolute; right: 2px; top: 50%; width: 122px; height: 122px; margin-top: -61px; background: url(/assets/objects/compass.webp) center / contain no-repeat; pointer-events: none }
+@media (max-width: 370px) { .mo-hero { padding-right: 104px } .mo-hero::before { width: 100px; height: 100px; margin-top: -50px } }

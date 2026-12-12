@@ -2225,7 +2225,7 @@ async function renderPeople() {
     $('#pp-today').replaceChildren(el('button', { type: 'button', class: 'pp-today-btn', onclick: () => openPerson(p) },
       el('span', { class: 'ppt-txt' }, el('small', {}, svg('M12 7v5l3 2M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z', 'ppt-ic'), '오늘 만날 사람'),
         el('b', {}, p.name, p.tags?.[0] ? el('em', {}, p.tags[0]) : null), el('span', {}, `${timeOf(e.start)} · ${e.title}`)),
-      el('span', { class: 'p-av lg', 'aria-hidden': 'true' }, [...p.name.trim()][0] ?? '?')));
+      el('img', { class: 'ppt-obj', src: '/assets/objects/contacts.webp', alt: '', width: '104', height: '104', decoding: 'async' })));
   }
   paintPeople();
 }
