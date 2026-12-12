@@ -82,6 +82,8 @@ export function buildBlocks(messages, { created = [], pending = [], reply = '' }
   if (ft && !proposed && ft.output.options.length) out.push({ type: 'times', person: ft.output.person, options: ft.output.options });
   const tr = last('get_tarot');
   if (tr) out.push({ type: 'tarot', kind: tr.output.kind, title: tr.output.title ?? null, cards: tr.output.kind === 'daily' ? [tr.output.card] : tr.output.cards, note: tr.output.note });
+  const ms = last('get_my_saju');
+  if (ms) { const m = ms.output; out.push({ type: 'saju', title: m.title, dayPillar: m.dayPillar, one: m.one, keywords: m.keywords, strength: m.strength, thick: m.thick, useful: m.useful, note: m.note }); }
   const yf = last('get_yearly_fortune');
   if (yf) { const f = yf.output; out.push({ type: 'fortune', year: f.year, pillar: f.pillar, theme: f.theme, areas: f.areas, goodMonths: f.goodMonths.map(m => m.name) }); }
 

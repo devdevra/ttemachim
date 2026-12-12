@@ -18,6 +18,8 @@ export const METRICS = {
   next_click: '다음 만남 잡기 누른 수',
   chat_total: '마침이 대화 답',
   chat_fallback: '검증기가 바꾼 답',
+  chat_out: '범위 밖 안내',
+  chat_crisis: '위기 안내',
   chat_basic: '기본 마침이 답(모델 없음)',
   pre_join: '프리런칭 참여',
   pre_chat: '프리런칭 똑똑한 마침이 대화',

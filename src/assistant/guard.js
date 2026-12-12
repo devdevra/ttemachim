@@ -5,6 +5,7 @@
 // 사주 용어 검사는 첫 문장(결론)에만 합니다. 뒷문장은 근거 칸(reason_hidden)처럼 용어를 써도 돼요.
 // 금지어·보장 어미 검사는 답 전체에 합니다(용어만 면제하고 단정은 면제하지 않아요).
 // 검사 결과는 규칙 이름만 돌려줍니다. 사용자 말이나 답의 내용은 기록하지 않아요.
+import { UNSURE } from './scope.js';
 
 const KST = 9 * 3600e3;
 export const MAX_REPLY = 600;
@@ -176,6 +177,7 @@ export function fallbackReply(blocks = [], created = [], seed = 0) {
     case 'tarot': return '타로 카드를 아래에 펼쳤어요. 재미로 보는 참고로만 봐 주세요.';
     case 'fortune': return `${b.year}년 신년운세를 아래에 정리했어요. 참고로만 봐 주세요.`;
     case 'pending': return `승인을 기다리는 후보가 ${b.items.length}개 있어요. 아래에서 골라 주세요.`;
-    default: return pick(['확인한 자료만으로는 정확히 답하기 어려워요. 날짜나 일정 이름을 넣어 다시 말씀해 주세요.', '제가 확인할 수 있는 내용이 아니라서 답을 아꼈어요. 일정이나 날짜를 조금 더 구체적으로 말씀해 주세요.'], seed);
+    case 'saju': return pick([`제가 본 당신은 '${b.title}'예요. 아래 카드에 쉽게 정리했어요.`, `당신의 사주를 아래 카드에 정리했어요. 자세한 풀이는 운세 탭에 있어요.`], seed);
+    default: return pick(UNSURE.texts, seed);
   }
 }

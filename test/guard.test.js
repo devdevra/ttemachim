@@ -119,7 +119,7 @@ test('대화: 일정에 없는 시각을 지어내면 폴백, 맞는 시각이�
 test('대화: 거절 안내는 정해 둔 문장이라 검사하지 않는다', async () => {
   const r = await chatTurn({ provider: fake([{ text: '', stop: 'refusal' }]), schedule: createSchedule(), userText: 'x', today: D });
   assert.equal(r.check.fallback, false);
-  assert.match(r.reply, /도와드리기 어려워요/);
+  assert.match(r.reply, /들어드릴 수 없어요/);
 });
 
 test('폴백 문장: 승인 후보, 카드 종류, 자료 없음에 맞춰 고르고 변주한다', () => {
