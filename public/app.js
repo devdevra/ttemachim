@@ -56,7 +56,7 @@ let lastIdx = 0;
 // 하단 바 알약: 고른 탭으로 미끄러져요. 옮겨 가는 동안 두 탭을 잇듯 늘어났다가 줄어요.
 function moveTabInd(view, still) {
   const nav = $('.tabs'), ind = $('#tab-ind');
-  const pill = nav?.querySelector(`button[data-go="${view}"]:not(.tab-fab) .tab-pill`);
+  const pill = nav?.querySelector(`button[data-go="${view}"] .tab-pill`);
   if (!ind || !pill || !nav.offsetParent) { if (ind) { ind.style.opacity = '0'; ind._vis = false; } return; }
   const nr = nav.getBoundingClientRect(), r = pill.getBoundingClientRect();
   const to = { x: r.left - nr.left, y: r.top - nr.top, w: r.width }, from = ind._at;
@@ -322,7 +322,7 @@ function renderNext() {
   const focus = line?.eventId ? state.events.find(x => x.id === line.eventId) : null;
   const e = focus ?? state.events.find(x => !x.allDay && x.busy !== false && Date.parse(x.end) > now);
   const card = nextCard ??= $('#next-card');
-  placeNext(card, e);
+  placeNext(card);
   card.hidden = !e; clearInterval(nextTimer); card.classList.remove('is-soon');
   $('#next-story').hidden = !focus;
   if (focus) { $('#next-eyebrow').textContent = line.eyebrow; $('#next-line').textContent = line.short ?? line.text; $('#next-act').textContent = line.action ? `${line.action.label} ›` : ''; }
@@ -365,17 +365,9 @@ function renderNext() {
 }
 // 다음 미팅이 오늘이면 카드를 오늘 타임라인의 그 줄 자리로 옮겨요(같은 미팅이 두 번 나오지 않게). 아니면 맨 위.
 let nextCard = null;
-function placeNext(card, e) {
-  const li = e && dateOf(e.start) === state.today.date ? document.querySelector(`#events li[data-id="${CSS.escape(e.id)}"]`) : null;
-  const old = card.closest('li.ev-now');
-  if (old && old !== li) { old.classList.remove('ev-now'); old.replaceChildren(...(old._orig ?? [])); }
-  if (li && !li.classList.contains('ev-now')) {
-    li._orig = [...li.childNodes];
-    const tm = li.querySelector('.ev-time')?.cloneNode(true) ?? el('span');
-    li.classList.add('ev-now');
-    li.replaceChildren(el('div', { class: 'ev-nowrow' }, tm, card));
-  } else if (!li && (!card.isConnected || card.closest('#events'))) $('#next-home').after(card);
-  document.body.classList.toggle('next-inline', !!li);
+function placeNext(card) {
+  // 스튜디오 03: 다음 미팅은 늘 날짜 바로 아래 남색 카드. 오늘 일정 목록에도 같은 줄이 그대로 있어요.
+  if (!card.isConnected || card.closest('#events')) $('#next-home').after(card);
 }
 // 이번 주 요일 줄: 고른 날은 채운 칸, 오늘은 테두리, 일정 있는 날은 점. 다른 날을 누르면 오늘 화면에서 그날을 보여요.
 function renderWeekStrip(today) {
@@ -442,11 +434,10 @@ $('#tl-back').addEventListener('click', () => pickDay(state.today.date));
 }
 // 다음 미팅 카드의 시계: 시작 시각을 가리켜요(지금 시각이 아니라 약속 시각).
 function paintClock(hhmm) {
-  const t = $('#nc-ticks');
-  if (!t.childElementCount) for (let i = 0; i < 60; i++) { const big = i % 5 === 0; const l = document.createElementNS('http://www.w3.org/2000/svg', 'line'); l.setAttribute('x1', '50'); l.setAttribute('y1', big ? '9' : '7'); l.setAttribute('x2', '50'); l.setAttribute('y2', big ? '14' : '9.5'); l.setAttribute('transform', `rotate(${i * 6} 50 50)`); if (big) l.setAttribute('class', 'big'); t.append(l); }
+  // 시계판 그림(바늘 뺀 3D 렌더) 위에 바늘만 그려요. 그림 평면에 맞춘 좌표라 회전은 시계 방향이 음수예요.
   const [h, m] = hhmm.split(':').map(Number);
-  $('#nc-h').setAttribute('transform', `rotate(${(h % 12) * 30 + m / 2} 50 50)`);
-  $('#nc-m').setAttribute('transform', `rotate(${m * 6} 50 50)`);
+  $('#nc-h').setAttribute('transform', `rotate(${-((h % 12) * 30 + m / 2)})`);
+  $('#nc-m').setAttribute('transform', `rotate(${-(m * 6)})`);
 }
 function renderSetup() {
   const s = state.setup ?? { meeting: false, birth: !!state.personal, calendar: false, push: false };
@@ -495,6 +486,9 @@ function approvalCard(p) {
     el('span', {}, o.reason || ' '),
     ...(o.conflicts.length ? [el('span', { class: 'warn' }, `겹치는 일정: ${o.conflicts.join(', ')}`)] : []))));
   paint();
+  // 스튜디오 03 빛줄기: 새 시간 후보가 처음 도착했을 때 후보 묶음 아래로 한 번만 지나가요(같은 후보는 다시 안 함).
+  if (p.action !== 'cancel') { let seen = []; try { seen = JSON.parse(sessionStorage.getItem('ttm-beamed') || '[]'); } catch {}
+    if (!seen.includes(p.id)) { opts.classList.add('fx-arrive'); try { sessionStorage.setItem('ttm-beamed', JSON.stringify([...seen.slice(-30), p.id])); } catch {} } }
   const A = { create: ['일정 추가 승인', '캘린더에 추가', '다른 시간'], move: ['일정 옮기기 승인', '이 시간으로 옮기기', '그대로 두기'], cancel: ['일정 취소 승인', '일정 취소하기', '그대로 두기'] }[p.action ?? 'create'];
   const add = el('button', { type: 'button', class: `btn ${p.action === 'cancel' ? 'danger-solid' : 'primary'}` }, A[1]);
   const other = el('button', { type: 'button', class: 'btn' }, A[2]);
@@ -511,7 +505,10 @@ function approvalCard(p) {
   };
   add.addEventListener('click', async () => {
     add.disabled = other.disabled = true;
-    try { const { event } = await api(`/api/proposals/${p.id}/approve`, { option: pick }); done(p.action === 'cancel' ? '일정을 취소했어요.' : p.action === 'move' ? `옮겼어요. 이제 ${when(event.start)} 시작이에요.` : `${when(event.start)}에 넣었어요.`, true); mascot.react('approved'); navigator.vibrate?.(12); await refresh(); }
+    try { const { event } = await api(`/api/proposals/${p.id}/approve`, { option: pick }); done(p.action === 'cancel' ? '일정을 취소했어요.' : p.action === 'move' ? `옮겼어요. 이제 ${when(event.start)} 시작이에요.` : `${when(event.start)}에 넣었어요.`, true);
+      // 스튜디오 03 승인 결과: 저장이 성공한 뒤에만 승인 배지와 '주간 달력에서 보기'(그 주로 이동).
+      if (p.action !== 'cancel' && event?.start) card.append(el('div', { class: 'approved-row' }, el('img', { src: '/assets/objects/seal.webp', alt: '', width: '56', height: '56', decoding: 'async' }),
+        el('button', { type: 'button', class: 'btn sm', onclick: () => { cal.mode = 'week'; cal.sel = dateOf(event.start); go('cal'); } }, '주간 달력에서 보기'))); mascot.react('approved'); navigator.vibrate?.(12); await refresh(); }
     catch (err) { status.textContent = err.message; status.className = 'status bad'; add.disabled = other.disabled = false; }
   });
   other.addEventListener('click', async () => {
@@ -2228,7 +2225,7 @@ async function renderPeople() {
     $('#pp-today').replaceChildren(el('button', { type: 'button', class: 'pp-today-btn', onclick: () => openPerson(p) },
       el('span', { class: 'ppt-txt' }, el('small', {}, svg('M12 7v5l3 2M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z', 'ppt-ic'), '오늘 만날 사람'),
         el('b', {}, p.name, p.tags?.[0] ? el('em', {}, p.tags[0]) : null), el('span', {}, `${timeOf(e.start)} · ${e.title}`)),
-      el('span', { class: 'p-av lg', 'aria-hidden': 'true' }, [...p.name.trim()][0] ?? '?')));
+      el('img', { class: 'ppt-obj', src: '/assets/objects/contacts.webp', alt: '', width: '104', height: '104', decoding: 'async' })));
   }
   paintPeople();
 }
@@ -2432,6 +2429,9 @@ async function renderCal(fresh) {
   $('#cal-hol-note').hidden = !data.days.some(x => x.holiday);
   $('#cal-reason').hidden = !(d?.mark && d.reason); $('#cal-reason').textContent = d?.mark ? d.reason ?? '' : '';
   const nOn = eventsOn(data, cal.sel).length + pendingOn(data, cal.sel).length;
+  // 스튜디오 03: 위쪽 날짜 큰 카드(데스크 캘린더 그림). 고른 날을 따라가요.
+  $('#ch-ym').textContent = `${cal.sel.slice(0, 4)}년 ${Number(cal.sel.slice(5, 7))}월`; $('#ch-d').textContent = cal.sel.slice(8);
+  $('#ch-wd').textContent = `${WD[dowOf(cal.sel)]}요일${cal.sel === today ? ' · 오늘' : ''}`; $('#ch-n').textContent = nOn ? `일정 ${nOn}개` : '일정 없음';
   $('#cal-dayline').replaceChildren(...(cal.sel === today ? [el('span', { class: 'tag ok' }, '오늘')] : []), el('b', {}, `${Number(cal.sel.slice(8))}일 ${WD[dowOf(cal.sel)]}요일`), ...(d?.holiday ? [el('span', { class: 'tag warn' }, d.holiday)] : []), el('span', { class: 'muted dl-n' }, nOn ? `일정 ${nOn}개` : ''));
   $('#cal-dayfoot').replaceChildren(el('span', {}, [d?.pillar && `일진 ${d.pillar}`, d?.theme && `${d.theme}의 날`, d?.mark && MARK_KO[d.mark]].filter(Boolean).join(' · ')), el('span', {}, d?.lunar ? lunarKo(d.lunar) : ''));
   const rows = [...eventsOn(data, cal.sel).map(e => { const li = evRow(e); if (li.querySelector('.ev-btn')) { li.classList.add('sw'); li.append(swipeActs(e)); } return li; }), ...pendingOn(data, cal.sel).map(propRow)];
@@ -2822,10 +2822,11 @@ function fillHero(c) {
   const st = e.start ?? c.start, en = e.end;
   const d = new Date(Date.parse(st) + 9 * 3600e3);
   const meta = [e.location && [svg('M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z', 'pin'), e.location], (e.counterpart || c.person?.name) && [svg('M16 19v-1a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v1M10 10a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM20 19v-1a4 4 0 0 0-3-3.9M15 3.1a3.5 3.5 0 0 1 0 6.8', 'pin'), e.counterpart || c.person?.name]].filter(Boolean);
+  // 스튜디오 03: 밝은 패널에 날짜·큰 시각, 오른쪽 서류가방 그림, 점선 아래 장소·상대.
   $('#mt-hero').replaceChildren(
     el('div', { class: 'mh-top' },
-      el('span', { class: 'mh-date', 'aria-hidden': 'true' }, el('small', {}, `${d.getUTCMonth() + 1}월`), el('b', {}, String(d.getUTCDate()).padStart(2, '0'))),
-      el('span', { class: 'mh-when' }, el('small', {}, e.allDay ? `${WD[d.getUTCDay()]}요일` : `${WD[d.getUTCDay()]}요일`), el('b', {}, e.allDay ? '하루 종일' : `${timeOf(st)}${en ? ` – ${timeOf(en)}` : ''}`)),
+      el('span', { class: 'mh-when' }, el('small', {}, `${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일 ${WD[d.getUTCDay()]}요일`), el('b', {}, e.allDay ? '하루 종일' : timeOf(st)), ...(!e.allDay && en ? [el('small', {}, `${timeOf(en)}까지`)] : [])),
+      el('img', { class: 'oh-obj', src: '/assets/objects/folio.webp', alt: '', width: '120', height: '120', decoding: 'async' }),
       el('span', { class: 'sr' }, when(st))),
     ...(meta.length ? [el('div', { class: 'mh-meta' }, ...meta.map(([ic, t]) => el('span', {}, ic, el('span', {}, t))))] : []));
   const ic = d => svg(d, 'fi');
