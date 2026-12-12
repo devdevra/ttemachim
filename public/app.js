@@ -2423,6 +2423,9 @@ async function renderCal(fresh) {
   $('#cal-hol-note').hidden = !data.days.some(x => x.holiday);
   $('#cal-reason').hidden = !(d?.mark && d.reason); $('#cal-reason').textContent = d?.mark ? d.reason ?? '' : '';
   const nOn = eventsOn(data, cal.sel).length + pendingOn(data, cal.sel).length;
+  // 스튜디오 03: 위쪽 날짜 큰 카드(데스크 캘린더 그림). 고른 날을 따라가요.
+  $('#ch-ym').textContent = `${cal.sel.slice(0, 4)}년 ${Number(cal.sel.slice(5, 7))}월`; $('#ch-d').textContent = cal.sel.slice(8);
+  $('#ch-wd').textContent = `${WD[dowOf(cal.sel)]}요일${cal.sel === today ? ' · 오늘' : ''}`; $('#ch-n').textContent = nOn ? `일정 ${nOn}개` : '일정 없음';
   $('#cal-dayline').replaceChildren(...(cal.sel === today ? [el('span', { class: 'tag ok' }, '오늘')] : []), el('b', {}, `${Number(cal.sel.slice(8))}일 ${WD[dowOf(cal.sel)]}요일`), ...(d?.holiday ? [el('span', { class: 'tag warn' }, d.holiday)] : []), el('span', { class: 'muted dl-n' }, nOn ? `일정 ${nOn}개` : ''));
   $('#cal-dayfoot').replaceChildren(el('span', {}, [d?.pillar && `일진 ${d.pillar}`, d?.theme && `${d.theme}의 날`, d?.mark && MARK_KO[d.mark]].filter(Boolean).join(' · ')), el('span', {}, d?.lunar ? lunarKo(d.lunar) : ''));
   const rows = [...eventsOn(data, cal.sel).map(e => { const li = evRow(e); if (li.querySelector('.ev-btn')) { li.classList.add('sw'); li.append(swipeActs(e)); } return li; }), ...pendingOn(data, cal.sel).map(propRow)];
@@ -2813,10 +2816,11 @@ function fillHero(c) {
   const st = e.start ?? c.start, en = e.end;
   const d = new Date(Date.parse(st) + 9 * 3600e3);
   const meta = [e.location && [svg('M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z', 'pin'), e.location], (e.counterpart || c.person?.name) && [svg('M16 19v-1a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v1M10 10a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM20 19v-1a4 4 0 0 0-3-3.9M15 3.1a3.5 3.5 0 0 1 0 6.8', 'pin'), e.counterpart || c.person?.name]].filter(Boolean);
+  // 스튜디오 03: 밝은 패널에 날짜·큰 시각, 오른쪽 서류가방 그림, 점선 아래 장소·상대.
   $('#mt-hero').replaceChildren(
     el('div', { class: 'mh-top' },
-      el('span', { class: 'mh-date', 'aria-hidden': 'true' }, el('small', {}, `${d.getUTCMonth() + 1}월`), el('b', {}, String(d.getUTCDate()).padStart(2, '0'))),
-      el('span', { class: 'mh-when' }, el('small', {}, e.allDay ? `${WD[d.getUTCDay()]}요일` : `${WD[d.getUTCDay()]}요일`), el('b', {}, e.allDay ? '하루 종일' : `${timeOf(st)}${en ? ` – ${timeOf(en)}` : ''}`)),
+      el('span', { class: 'mh-when' }, el('small', {}, `${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일 ${WD[d.getUTCDay()]}요일`), el('b', {}, e.allDay ? '하루 종일' : timeOf(st)), ...(!e.allDay && en ? [el('small', {}, `${timeOf(en)}까지`)] : [])),
+      el('img', { class: 'oh-obj', src: '/assets/objects/folio.webp', alt: '', width: '120', height: '120', decoding: 'async' }),
       el('span', { class: 'sr' }, when(st))),
     ...(meta.length ? [el('div', { class: 'mh-meta' }, ...meta.map(([ic, t]) => el('span', {}, ic, el('span', {}, t))))] : []));
   const ic = d => svg(d, 'fi');
