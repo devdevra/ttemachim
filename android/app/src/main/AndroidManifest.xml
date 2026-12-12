@@ -33,6 +33,20 @@
 
         </activity>
 
+        <!-- 카카오톡으로 로그인: 카카오톡이 로그인 결과를 kakao<네이티브 앱 키>://oauth 로 돌려줍니다(카카오 SDK). -->
+        <activity
+            android:name="com.kakao.sdk.auth.AuthCodeHandlerActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:host="oauth" android:scheme="${kakaoScheme}" />
+            </intent-filter>
+        </activity>
+        <!-- 숫자만으로 된 값도 글자로 읽히게 앞에 k: 를 붙입니다(KakaoLoginPlugin이 뗍니다). -->
+        <meta-data android:name="app.ttemachim.KAKAO_NATIVE_APP_KEY" android:value="k:${kakaoNativeAppKey}" />
+
         <!-- 알림을 누르면 열 채널 기본값(앱이 'ttemachim' 채널을 만듭니다) -->
         <meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="ttemachim" />
 

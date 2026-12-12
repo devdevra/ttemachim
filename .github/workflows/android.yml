@@ -5,6 +5,7 @@
 #   GOOGLE_SERVICES_JSON        Firebase 콘솔의 google-services.json 내용(앱 알림용, 없으면 알림 없이 빌드)
 #   ANDROID_KEYSTORE_BASE64     업로드 키 파일(.jks)을 base64로 바꾼 값(release에만)
 #   ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
+#   KAKAO_NATIVE_APP_KEY        카카오 네이티브 앱 키(카카오톡으로 로그인, Variables에 둬도 됨)
 name: Android app
 
 on:
@@ -35,6 +36,8 @@ jobs:
     env:
       ANDROID_VERSION_CODE: ${{ github.run_number }}
       ANDROID_VERSION_NAME: ${{ inputs.version_name || '1.0.0' }}
+      # 카카오 네이티브 앱 키(공개 값). 저장소 Variables 또는 Secrets의 KAKAO_NATIVE_APP_KEY. 없으면 앱은 브라우저 카카오 로그인만.
+      KAKAO_NATIVE_APP_KEY: ${{ vars.KAKAO_NATIVE_APP_KEY || secrets.KAKAO_NATIVE_APP_KEY }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5

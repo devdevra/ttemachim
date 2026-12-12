@@ -19,3 +19,6 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# 앱 안 Capacitor 플러그인(카카오톡으로 로그인): 이름으로 찾으므로 줄이지 않게
+-keep @com.getcapacitor.annotation.CapacitorPlugin public class app.ttemachim.android.** { *; }

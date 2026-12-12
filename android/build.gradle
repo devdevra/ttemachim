@@ -21,6 +21,8 @@ allprojects {
     repositories {
         google()
         mavenCentral()
+        // 카카오 SDK(developers.kakao.com/docs/latest/ko/android/getting-started)
+        maven { url 'https://devrepo.kakao.com/nexus/content/groups/public/' }
     }
 }
 

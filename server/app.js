@@ -1041,7 +1041,7 @@ ${inboxHtml}
         if (req.method === 'OPTIONS') { res.writeHead(204, { 'access-control-allow-methods': 'GET, POST', 'access-control-allow-headers': 'authorization, content-type, x-ttemachim', 'access-control-max-age': '600' }); return res.end(); }
       }
       // 앱 로그인 열쇠 받기(로그인 문 앞). 브라우저 로그인 끝에 받은 코드, 또는 운영자 비밀번호.
-      if ((url.pathname === '/api/app/session' || url.pathname === '/api/app/password') && req.method === 'POST' && appAuth) {
+      if ((url.pathname === '/api/app/session' || url.pathname === '/api/app/password' || url.pathname === '/api/app/kakao') && req.method === 'POST' && appAuth) {
         if (!/^application\/json/.test(req.headers['content-type'] ?? '') || req.headers['x-ttemachim'] !== '1') return send(403, { error: '허용되지 않은 요청입니다.' });
         let raw = '';
         for await (const chunk of req) { raw += chunk; if (raw.length > 4096) return send(413, { error: '요청이 너무 큽니다.' }); }
@@ -1050,6 +1050,14 @@ ${inboxHtml}
           if (!(await allowAttempt(store, clientIp(req), 'appsess', 30, 900))) return send(429, { error: '시도가 너무 많아요. 15분 뒤에 다시 해 주세요.' });
           const token = await appAuth.exchange(b.code, b.verifier);
           return token ? send(200, { token }) : send(400, { error: '로그인이 만료됐어요. 다시 시도해 주세요.' });
+        }
+        if (url.pathname === '/api/app/kakao') {
+          // 카카오톡 간편로그인(앱 안 카카오 SDK): 기기의 카카오톡 로그인으로 받은 액세스 토큰을 서버가 카카오에 확인하고 열쇠를 줍니다.
+          if (!(await allowAttempt(store, clientIp(req), 'appkakao', 30, 900))) return send(429, { error: '시도가 너무 많아요. 15분 뒤에 다시 해 주세요.' });
+          const r = await social.verifyKakaoToken(b.accessToken);
+          if (r.error) return send(r.status ?? 400, { error: r.error });
+          const { uid } = await users.fromIdentity(r);
+          return send(200, { token: await appAuth.issueToken(uid) });
         }
         if (!auth.passwordLogin) return send(400, { error: '비밀번호 로그인은 꺼져 있어요.' });
         if (!(await allowAttempt(store, clientIp(req), 'login', 10, 900))) return send(429, { error: '시도가 너무 많아요. 15분 뒤에 다시 해 주세요.' });
@@ -1061,7 +1069,7 @@ ${inboxHtml}
       // 앱이 쓸 수 있는 로그인 방식(로그인 문 앞, 비밀값 없음)
       if (url.pathname === '/api/app/login-options' && req.method === 'GET') {
         // review: 심사 전용 비밀번호가 켜져 있으면 앱이 소셜 로그인 아래에 '심사용 로그인' 칸을 보여 줘요.
-        return send(200, { providers: social?.enabled ?? [], password: !!auth?.passwordLogin, review: !!reviewPassword, base: publicUrl ?? null });
+        return send(200, { providers: social?.enabled ?? [], kakaoNative: !!social?.kakaoNative, password: !!auth?.passwordLogin, review: !!reviewPassword, base: publicUrl ?? null });
       }
       if (oauth && await oauth.handle(req, res, url)) return;
       if (url.pathname === '/login') {

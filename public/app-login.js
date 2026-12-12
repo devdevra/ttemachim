@@ -19,8 +19,24 @@ const post = async (path, body) => {
 };
 const done = token => { N.setToken(token); localStorage.removeItem(VKEY); location.replace('/'); };
 
+let kakaoTalk = false; // 서버가 켜 두었고(KAKAO_APP_ID) 기기에 카카오톡이 있으면 true
+
+/** 카카오톡으로 로그인: 기기의 카카오톡 로그인으로 토큰을 받아 서버가 카카오에 확인한 뒤 열쇠를 줘요. 실패하면 브라우저 로그인으로. */
+async function kakaoNative() {
+  let accessToken;
+  try { accessToken = await N.kakao.login(); }
+  catch (e) {
+    if (e?.code === 'CANCELLED') { say('로그인을 취소했어요.'); return true; }
+    return false; // 카카오톡 쪽 문제 → 브라우저 카카오 로그인으로 이어서
+  }
+  $('#login-wait').hidden = false; $('#login-wait').textContent = '로그인하는 중이에요…';
+  try { done((await post('/api/app/kakao', { accessToken })).token); return true; }
+  catch (e) { $('#login-wait').hidden = true; say(e.message); return true; }
+}
+
 async function start(p) {
   say('');
+  if (p === 'kakao' && kakaoTalk && await kakaoNative()) return;
   const verifier = b64url(crypto.getRandomValues(new Uint8Array(32)));
   const challenge = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
   localStorage.setItem(VKEY, verifier); // 앱이 잠시 내려가도 남도록
@@ -41,6 +57,7 @@ else {
   N.onAppUrl(back);
   try {
     const r = await (await fetch('/api/app/login-options')).json();
+    kakaoTalk = !!(r.kakaoNative && N.kakao && await N.kakao.ready());
     for (const p of r.providers ?? []) {
       if (!LOGO[p]) continue;
       const b = document.createElement('button');

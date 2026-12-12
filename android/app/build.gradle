@@ -12,6 +12,9 @@ def keystoreProps = new Properties()
 def keystoreFile = rootProject.file('keystore.properties')
 if (keystoreFile.exists()) keystoreFile.withInputStream { keystoreProps.load(it) }
 def signValue = { String k -> System.getenv(k) ?: keystoreProps.getProperty(k) }
+// 카카오 네이티브 앱 키(카카오디벨로퍼스 > 앱 > 플랫폼 키). 앱 안에 들어가는 공개 값이라 비밀은 아니에요.
+// 없으면 앱은 예전처럼 브라우저로 카카오 로그인합니다.
+def kakaoKey = (signValue('KAKAO_NATIVE_APP_KEY') ?: '').trim()
 
 android {
     namespace = "app.ttemachim.android"
@@ -22,6 +25,8 @@ android {
         versionCode((System.getenv('ANDROID_VERSION_CODE') ?: '1') as int)
         versionName(System.getenv('ANDROID_VERSION_NAME') ?: '1.0.0')
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        // AndroidManifest.xml의 카카오 로그인 돌아오는 주소(kakao<키>://oauth)와 앱 키
+        manifestPlaceholders = [kakaoScheme: kakaoKey ? "kakao${kakaoKey}" : 'ttemachim-kakao-off', kakaoNativeAppKey: kakaoKey]
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
              // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
@@ -29,6 +34,13 @@ android {
         }
     }
     signingConfigs {
+        // 시험용 APK도 늘 같은 키로 서명해요(GitHub Actions는 실행마다 새 디버그 키를 만들어 카카오 키 해시가 바뀌므로).
+        debug {
+            storeFile file('ttemachim-debug.keystore')
+            storePassword 'android'
+            keyAlias 'androiddebugkey'
+            keyPassword 'android'
+        }
         release {
             if (signValue('ANDROID_KEYSTORE_PATH')) {
                 storeFile file(signValue('ANDROID_KEYSTORE_PATH'))
@@ -53,6 +65,9 @@ dependencies {
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     implementation project(':capacitor-android')
+    // 카카오톡으로 로그인(카카오 SDK, 2026-10-23 2.26.0). 자바에서 부르므로 kotlin 표준 라이브러리도 직접 둡니다.
+    implementation "com.kakao.sdk:v2-user:2.26.0"
+    implementation "org.jetbrains.kotlin:kotlin-stdlib:2.2.21"
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"

@@ -24,9 +24,10 @@ export function configFromEnv(env = process.env, { defaultUrl, vercel = false } 
     mcpToken: env.TTEMACHIM_MCP_TOKEN || undefined,
     // 소셜 로그인. 구글: Google Cloud 콘솔 OAuth 클라이언트(웹 애플리케이션), 카카오: 카카오디벨로퍼스 REST API 키.
     // 돌아올 주소로 <공개 주소>/auth/google/callback, <공개 주소>/auth/kakao/callback 을 등록합니다.
+    // KAKAO_APP_ID(카카오디벨로퍼스 앱 ID 숫자)가 있으면 안드로이드 앱의 '카카오톡으로 로그인'(네이티브 SDK)도 켜집니다.
     social: {
       ...(env.GOOGLE_CLIENT_ID ? { google: { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET } } : {}),
-      ...(env.KAKAO_REST_API_KEY ? { kakao: { clientId: env.KAKAO_REST_API_KEY, clientSecret: env.KAKAO_CLIENT_SECRET || undefined, adminKey: env.KAKAO_ADMIN_KEY || undefined } } : {})
+      ...(env.KAKAO_REST_API_KEY ? { kakao: { clientId: env.KAKAO_REST_API_KEY, clientSecret: env.KAKAO_CLIENT_SECRET || undefined, adminKey: env.KAKAO_ADMIN_KEY || undefined, appId: (env.KAKAO_APP_ID ?? '').trim() || undefined } } : {})
     },
     ...(env.TTEMACHIM_AI_DAILY_LIMIT ? { aiDailyLimit: Number(env.TTEMACHIM_AI_DAILY_LIMIT) } : {}),
     aiLimits: { free: Number(env.TTEMACHIM_AI_FREE_LIMIT || 10), paid: Number(env.TTEMACHIM_AI_PAID_LIMIT || 50) },
