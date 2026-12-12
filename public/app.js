@@ -486,6 +486,9 @@ function approvalCard(p) {
     el('span', {}, o.reason || ' '),
     ...(o.conflicts.length ? [el('span', { class: 'warn' }, `겹치는 일정: ${o.conflicts.join(', ')}`)] : []))));
   paint();
+  // 스튜디오 03 빛줄기: 새 시간 후보가 처음 도착했을 때 후보 묶음 아래로 한 번만 지나가요(같은 후보는 다시 안 함).
+  if (p.action !== 'cancel') { let seen = []; try { seen = JSON.parse(sessionStorage.getItem('ttm-beamed') || '[]'); } catch {}
+    if (!seen.includes(p.id)) { opts.classList.add('fx-arrive'); try { sessionStorage.setItem('ttm-beamed', JSON.stringify([...seen.slice(-30), p.id])); } catch {} } }
   const A = { create: ['일정 추가 승인', '캘린더에 추가', '다른 시간'], move: ['일정 옮기기 승인', '이 시간으로 옮기기', '그대로 두기'], cancel: ['일정 취소 승인', '일정 취소하기', '그대로 두기'] }[p.action ?? 'create'];
   const add = el('button', { type: 'button', class: `btn ${p.action === 'cancel' ? 'danger-solid' : 'primary'}` }, A[1]);
   const other = el('button', { type: 'button', class: 'btn' }, A[2]);
@@ -502,7 +505,10 @@ function approvalCard(p) {
   };
   add.addEventListener('click', async () => {
     add.disabled = other.disabled = true;
-    try { const { event } = await api(`/api/proposals/${p.id}/approve`, { option: pick }); done(p.action === 'cancel' ? '일정을 취소했어요.' : p.action === 'move' ? `옮겼어요. 이제 ${when(event.start)} 시작이에요.` : `${when(event.start)}에 넣었어요.`, true); mascot.react('approved'); navigator.vibrate?.(12); await refresh(); }
+    try { const { event } = await api(`/api/proposals/${p.id}/approve`, { option: pick }); done(p.action === 'cancel' ? '일정을 취소했어요.' : p.action === 'move' ? `옮겼어요. 이제 ${when(event.start)} 시작이에요.` : `${when(event.start)}에 넣었어요.`, true);
+      // 스튜디오 03 승인 결과: 저장이 성공한 뒤에만 승인 배지와 '주간 달력에서 보기'(그 주로 이동).
+      if (p.action !== 'cancel' && event?.start) card.append(el('div', { class: 'approved-row' }, el('img', { src: '/assets/objects/seal.webp', alt: '', width: '56', height: '56', decoding: 'async' }),
+        el('button', { type: 'button', class: 'btn sm', onclick: () => { cal.mode = 'week'; cal.sel = dateOf(event.start); go('cal'); } }, '주간 달력에서 보기'))); mascot.react('approved'); navigator.vibrate?.(12); await refresh(); }
     catch (err) { status.textContent = err.message; status.className = 'status bad'; add.disabled = other.disabled = false; }
   });
   other.addEventListener('click', async () => {
