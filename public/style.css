@@ -4,21 +4,21 @@
    모션: 누름 100ms, 탭 200ms, 시트 열기 250ms(감속)·닫기 200ms(가속), 목록 등장 300ms. 동작 줄이기면 모두 끔. */
 [hidden] { display: none !important }
 :root {
-  /* 새 모바일 시안(2026-12-02) 색: 바탕 #F7F8F4, 글자 #18332B, 누르는 것 딥 틸 #095D49. 변수 이름은 그대로 두고 값만 바꿨어요. */
-  --bg: #F7F8F4; --surface: #FFFFFF; --fill: #EEF2EC; --soft: #E1EFE4; --fg: #18332B; --muted: #556B61; --faint: #7E9187; --line: #DCE4DC; --line-soft: #E8EDE6;
-  --accent: #095D49; --on-accent: #FFFFFF; --mark: #A63C3C; --mark-soft: #FAE9E7; --ok: #286341; --ok-soft: #E6F2E6; --gold: #A9781F; --gold-soft: #FBF1DB; --gold-ink: #815214;
-  --sage: #E3EDCD; --sage-line: #C9D9B6; --tab-on: #DEECDA; --next-bg: #095D49; --on-next: #FFFFFF;
-  --shadow: 0 1px 2px rgba(24, 51, 43, .04), 0 4px 16px rgba(24, 51, 43, .05);
+  /* 모바일 스튜디오 03(2026-12-12, 제이크 결정 "코발트로, 아이콘은 그대로"): 바탕 #F6F5F1, 글자 #192539, 누르는 것 코발트 #294CC2, 밝은 패널 #E8EEFF, 강조 카드 남색 #192A50. 변수 이름은 그대로 두고 값만 바꿨어요. */
+  --bg: #F6F5F1; --surface: #FFFFFF; --fill: #EFF0F4; --soft: #E8EEFF; --fg: #192539; --muted: #526079; --faint: #65738A; --line: #D8DFEA; --line-soft: #E6EAF1;
+  --accent: #294CC2; --on-accent: #FFFFFF; --mark: #A63C3C; --mark-soft: #FAE9E7; --ok: #286341; --ok-soft: #E6F2E6; --gold: #A9781F; --gold-soft: #FBF1DB; --gold-ink: #815214;
+  --sage: #E8EEFF; --sage-line: #C9D5F5; --tab-on: #E8EEFF; --next-bg: #192A50; --on-next: #FAFAF7; --night-muted: #C0CEEA; --coral: #FF9774;
+  --shadow: 0 1px 2px rgba(25, 37, 57, .04), 0 4px 16px rgba(25, 37, 57, .05);
   --display: 'Wanted Sans Variable', 'Pretendard Variable', 'Noto Sans KR', sans-serif; --body: 'Pretendard Variable', 'Noto Sans KR', system-ui, sans-serif;
   --e-std: cubic-bezier(.4, 0, .2, 1); --e-out: cubic-bezier(.23, 1, .32, 1); --e-in: cubic-bezier(.23, 1, .32, 1); --e-move: cubic-bezier(.77, 0, .175, 1); --e-drawer: cubic-bezier(.32, .72, 0, 1);
   --t-press: 140ms; --t-s: 200ms; --t-m: 250ms; --t-l: 300ms;
   --tabs-h: 62px; --safe-b: env(safe-area-inset-bottom, 0px);
 }
-/* 다크: 시안에 없어서 같은 틸 계열로 맞춤. 본문·보조 글자 모두 4.5:1 이상. */
+/* 다크: 시안에 없어서 같은 코발트·남색 계열로 맞춤. 본문·보조 글자 모두 4.5:1 이상. */
 @media (prefers-color-scheme: dark) { :root {
-  --bg: #0F1916; --surface: #17231F; --fill: #1F2D28; --soft: #1D3A31; --fg: #EAF1EC; --muted: #A8BDB3; --faint: #76897F; --line: #2A3A34; --line-soft: #213029;
-  --accent: #8BD3B8; --on-accent: #0F1916; --mark: #F0907C; --mark-soft: #3A2622; --ok: #9AD3A6; --ok-soft: #1E3326; --gold: #E0B866; --gold-soft: #332B19; --gold-ink: #F0D595;
-  --sage: #22352A; --sage-line: #34503F; --tab-on: #1D3A31; --next-bg: #17493C; --on-next: #EAF1EC;
+  --bg: #0F1320; --surface: #171D2C; --fill: #1F2638; --soft: #1F2B4D; --fg: #EDF0F7; --muted: #AAB4C8; --faint: #8A95AB; --line: #2B3448; --line-soft: #222A3B;
+  --accent: #A9BEFF; --on-accent: #0F1320; --mark: #F0907C; --mark-soft: #3A2622; --ok: #9AD3A6; --ok-soft: #1E3326; --gold: #E0B866; --gold-soft: #332B19; --gold-ink: #F0D595;
+  --sage: #1F2B4D; --sage-line: #33436E; --tab-on: #1F2B4D; --next-bg: #1D2E5C; --on-next: #F3F5FB; --night-muted: #B9C7E6; --coral: #FF9774;
   --shadow: 0 0 0 1px rgba(255, 255, 255, .04); color-scheme: dark } }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent }
 html, body { margin: 0; height: 100% }
@@ -530,7 +530,7 @@ details[open] > summary .chev { transform: rotate(90deg) }
 .btn.sso .sso-logo { position: absolute; left: 18px; top: 50%; transform: translateY(-50%); flex: none }
 .btn.sso-kakao { background: #FEE500; color: rgba(0, 0, 0, .85) }
 .btn.sso-google { background: #FFFFFF; box-shadow: inset 0 0 0 1px #747775; color: #1F1F1F }
-.btn.sso:focus-visible { outline: 3px solid var(--accent, #0b5d5e); outline-offset: 2px }
+.btn.sso:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px }
 .owner-login summary { cursor: pointer; min-height: 48px; display: flex; align-items: center; color: var(--muted) }
 .owner-foot { position: fixed; left: max(12px, env(safe-area-inset-left)); bottom: max(8px, env(safe-area-inset-bottom)); z-index: 5; display: flex; flex-direction: column-reverse; align-items: flex-start }
 .owner-foot summary { min-height: 36px; padding: 0 4px; font-size: 11px; color: var(--faint); opacity: .75; list-style: none }
@@ -814,8 +814,6 @@ button.ab-ev:active { transform: scale(.98) }
 .next-time b { font-size: 24px; font-weight: 750; color: var(--fg); letter-spacing: -.02em }
 .next-clock { position: absolute; right: 16px; top: 16px; width: 84px; height: 84px; pointer-events: none }
 .nc-face { fill: color-mix(in srgb, var(--surface) 45%, transparent); stroke: var(--sage-line); stroke-width: 1.5 }
-.nc-ticks line { stroke: var(--muted); stroke-width: .8; opacity: .55 }
-.nc-ticks line.big { stroke-width: 1.4; opacity: .8 }
 .nc-h { stroke: var(--fg); stroke-width: 3.2; stroke-linecap: round }
 .nc-m { stroke: var(--fg); stroke-width: 2; stroke-linecap: round }
 .nc-c { fill: var(--fg) }
@@ -893,8 +891,8 @@ button.ab-ev:active { transform: scale(.98) }
 .ref-tarot > .tarot-pick { grid-column: 2; grid-row: 1 / 3; max-width: none; padding: 0; gap: 7px; margin: 0 }
 .ref-tarot > .tarot-face, .ref-tarot > #tarot-note { grid-column: 1 / -1 }
 .ref-tarot .tarot-back img { border-radius: 6px }
-:root { --info: #325781; --info-soft: #EAF0F8; --line-strong: #829792 }
-@media (prefers-color-scheme: dark) { :root { --info: #9DB8E0; --info-soft: #1E2A3A; --line-strong: #5E746B } }
+:root { --info: #325781; --info-soft: #EAF0F8; --line-strong: #8491A8 }
+@media (prefers-color-scheme: dark) { :root { --info: #9DB8E0; --info-soft: #1E2A3A; --line-strong: #66728C } }
 
 /* 일정 탭: 제목 줄에 찾기·'+ 일정', 그 아래 일·주·월과 오늘, 기간 줄 */
 .cal-top .top-acts { gap: 4px }
@@ -936,8 +934,8 @@ button.ab-ev:active { transform: scale(.98) }
 /* 빛 효과 4곳(libraries.dev Border Beam·Voice glow를 참고해 우리 색으로 직접 만듦, 코드는 가져오지 않음).
    의미 있는 신호에만 써요: 곧 시작하는 미팅, 마침이 답 기다림, 승인 대기, 음성 입력 중. */
 @property --beam-a { syntax: '<angle>'; inherits: false; initial-value: 0deg }
-:root { --beam-1: #8BD3B8; --beam-2: #095D49; --beam-3: #D6F5E8; --pulse: rgba(9, 93, 73, .2); --pulse-gold: rgba(169, 120, 31, .24) }
-@media (prefers-color-scheme: dark) { :root { --beam-1: #2F8F72; --beam-2: #8BD3B8; --beam-3: #E3FFF3; --pulse: rgba(139, 211, 184, .22); --pulse-gold: rgba(233, 196, 120, .22) } }
+:root { --beam-1: #A9BEFF; --beam-2: #294CC2; --beam-3: #E8EEFF; --pulse: rgba(41, 76, 194, .18); --pulse-gold: rgba(169, 120, 31, .24) }
+@media (prefers-color-scheme: dark) { :root { --beam-1: #3D5BC9; --beam-2: #A9BEFF; --beam-3: #E8EEFF; --pulse: rgba(169, 190, 255, .22); --pulse-gold: rgba(233, 196, 120, .22) } }
 
 /* ① 다음 미팅 30분 안: 테두리를 도는 빛 */
 .fx-beam { display: none }
@@ -1005,35 +1003,11 @@ button.ab-ev:active { transform: scale(.98) }
 #events .ev-nowmark:first-child::before { top: 50% }
 #events .ev-nowmark:last-child::before { bottom: 50% }
 /* 다음 미팅: 타임라인 안의 채운 카드 */
-#events .ev-nowrow { position: relative; display: grid; grid-template-columns: 52px 1fr; gap: 0 12px; align-items: start; padding: 10px 2px 12px }
-#events .ev-nowrow::before { content: ""; position: absolute; left: 68px; top: 0; bottom: 0; width: 1.5px; background: var(--line) }
 #events li:first-child .ev-nowrow::before { top: 26px }
 #events li:last-child .ev-nowrow::before { display: none }
-#events .ev-nowrow::after { content: ""; position: absolute; left: 60px; top: 19px; width: 17px; height: 17px; border-radius: 50%; background: var(--bg); box-shadow: inset 0 0 0 4.5px var(--accent), 0 0 0 5px color-mix(in srgb, var(--accent) 18%, var(--bg)) }
-#events .ev-nowrow .ev-time { padding-top: 8px }
-#events .ev-now .next { margin-left: 20px; width: auto; min-width: 0;
-  --fg: var(--on-next); --muted: color-mix(in srgb, var(--on-next) 80%, transparent); --sage-line: color-mix(in srgb, var(--on-next) 26%, transparent); --accent: var(--on-next); --surface: var(--next-bg); --mark: #FFC4B8;
-  background: var(--next-bg); color: var(--on-next); border-color: transparent; border-radius: 20px; padding: 14px 16px 12px; box-shadow: 0 10px 24px color-mix(in srgb, var(--next-bg) 30%, transparent) }
-#events .ev-now .next-clock, #events .ev-now .next-time { display: none }
-#events .ev-now .next-k, #events .ev-now .next-t { padding-right: 0 }
-#events .ev-now .next-k { flex-wrap: wrap; row-gap: 2px }
-#events .ev-now .next-t { font-size: 19px; margin-top: 4px }
-#events .ev-now .next-dot { background: var(--on-next) }
-#events .ev-now .next-go i { background: color-mix(in srgb, var(--on-next) 16%, transparent) }
-#events .ev-now .next-foot { margin-top: 10px; padding-top: 10px }
 
-/* 하단 바: 가운데 마침이 자리만 오목하게 파이고, 마침이는 동그란 버튼 위에 떠 있어요 */
-.tabs { background: none; border-top: 0; backdrop-filter: none; -webkit-backdrop-filter: none; overflow: visible }
-.tabs::before { content: ""; position: absolute; inset: 0; z-index: -1; background: color-mix(in srgb, var(--surface) 94%, transparent); border-top: 1px solid var(--line-soft); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
-  -webkit-mask: radial-gradient(circle 34px at 50% 4px, transparent 33px, #000 34px); mask: radial-gradient(circle 34px at 50% 4px, transparent 33px, #000 34px) }
-.tabs button { z-index: 1 }
-.tabs .tab-fab { justify-content: flex-end; padding-bottom: 7px; color: var(--accent); font-weight: 700 }
-.fab-ring { position: absolute; top: -25px; left: 50%; width: 58px; height: 58px; margin-left: -29px; border-radius: 50%; background: var(--accent); display: grid; place-items: center;
-  box-shadow: 0 8px 18px color-mix(in srgb, var(--accent) 34%, transparent); transition: transform var(--t-press) var(--e-std), box-shadow var(--t-s) var(--e-std) }
-.fab-ring img { width: 46px; height: 46px; object-fit: contain; pointer-events: none }
-.tab-fab:active .fab-ring { transform: scale(.95) }
-.tab-fab[aria-current="page"] .fab-ring { box-shadow: 0 0 0 4px var(--tab-on), 0 8px 18px color-mix(in srgb, var(--accent) 34%, transparent) }
-.tab-fab .badge { top: -28px; left: calc(50% + 14px); z-index: 2 }
+/* 하단 바(스튜디오 03): 다섯 칸 모두 같은 모양. 마침이도 말풍선 아이콘 칸이에요. */
+.tabs .badge { top: 2px; left: calc(50% + 6px) }
 /* 미끄러지는 알약 */
 .tab-ind { position: absolute; left: 0; top: 0; width: 44px; height: 28px; border-radius: 9px; transform-origin: 0 50%; background: var(--tab-on); opacity: 0; pointer-events: none; transition: opacity var(--t-s) var(--e-std); will-change: transform, width }
 .tabs.ind-on button[aria-current="page"] .tab-pill { background: none }
@@ -1148,7 +1122,7 @@ button, .chip, .tab, .tabs a, .wkstrip .wd, .seg-opt, [role="button"] { -webkit-
   .sheet.page.closing { animation: fade-out 140ms var(--e-out) forwards }
   .pg-tab-ind { transition: none }
 }
-.mh-date { background: #E3EDCD; color: #09695D }
+.mh-date { background: var(--sage); color: var(--accent) }
 .mt-facts { display: grid; grid-template-columns: 96px 1fr; margin: 0 }
 .mt-facts dt, .mt-facts dd { margin: 0; padding: 13px 0; border-bottom: 1px solid var(--line-soft); font-size: 15px }
 .mt-facts dt { display: flex; align-items: center; gap: 8px; color: var(--muted) }
@@ -1248,7 +1222,7 @@ body.typing #view-chat.start .cs-sub, body.typing #view-chat.start .cs-note { di
 /* 운세 탭: 세 칸 고르기, 이번 달 흐름(진한 카드·두 칸 요약·한 달 달력), 신년 12달 띠, 오행 레이더 */
 .fx-seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px; border-radius: 14px; background: var(--fill) }
 .fx-seg [role=tab] { min-height: 40px; border: 0; border-radius: 11px; background: none; color: var(--muted); font: 600 14px/1 var(--body); cursor: pointer; transition: background-color 160ms var(--e-out), color 160ms var(--e-out) }
-.fx-seg [role=tab][aria-selected="true"] { background: var(--surface); color: var(--fg); font-weight: 800; box-shadow: 0 1px 3px rgba(20, 40, 40, .12) }
+.fx-seg [role=tab][aria-selected="true"] { background: var(--surface); color: var(--fg); font-weight: 800; box-shadow: 0 1px 3px rgba(25, 37, 57, .12) }
 .fx-pane { display: flex; flex-direction: column; gap: 14px }
 .fx-pane[hidden] { display: none }
 #chart-box { display: flex; flex-direction: column; gap: 14px }
@@ -1484,15 +1458,15 @@ body.typing #view-chat.start .cs-sub, body.typing #view-chat.start .cs-note { di
 .ref-enter .row { gap: 8px }
 .ref-enter input { flex: 1; min-width: 0 }
 /* 7일 무료 체험 안내 */
-.trial-note { margin: 0 0 10px; padding: 10px 12px; border-radius: 12px; background: var(--sage-50, #eef4ea); font-size: 14px }
-.trial-note b { color: var(--accent, #0b5e4a) }
+.trial-note { margin: 0 0 10px; padding: 10px 12px; border-radius: 12px; background: var(--sage); font-size: 14px }
+.trial-note b { color: var(--accent) }
 /* 프리런칭 링크·운영자 화면 */
 .auth-card .pre-list { margin: 0; padding-left: 20px; display: grid; gap: 4px; text-align: left }
 .auth-card .pre-link { word-break: break-all; user-select: all }
 .auth-card form label input[type=number] { width: 96px; font: inherit; font-size: 16px; padding: 6px 8px; border-radius: 10px; border: 1px solid var(--line, #ddd); margin: 4px 0 }
-.pre-badge { display: inline-block; padding: 2px 8px; border-radius: 999px; background: var(--accent-soft, #e3f1ee); color: var(--accent, #0F5C4E); font-size: 12px; font-weight: 700; vertical-align: middle }
+.pre-badge { display: inline-block; padding: 2px 8px; border-radius: 999px; background: var(--soft); color: var(--accent); font-size: 12px; font-weight: 700; vertical-align: middle }
 .auth-card form label:has(input[type=number]) { display: flex; justify-content: space-between; align-items: center; gap: 8px }
-.pre-strip { display: flex; align-items: center; gap: 8px; margin: 0 16px 10px; padding: 10px 12px; border-radius: 14px; background: var(--accent-soft, #e3f1ee); color: var(--ink, #10231f); font-size: 14px; text-decoration: none }
+.pre-strip { display: flex; align-items: center; gap: 8px; margin: 0 16px 10px; padding: 10px 12px; border-radius: 14px; background: var(--soft); color: var(--fg); font-size: 14px; text-decoration: none }
 .pre-strip > span:nth-child(2) { flex: 1; min-width: 0 }
 .pre-strip .chev { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; flex: none }
 .pre-strip[hidden] { display: none }
@@ -1605,3 +1579,35 @@ body.typing #view-chat.start .cs-sub, body.typing #view-chat.start .cs-note { di
 .rp-dlist small { font-size: 10.5px; opacity: .8 }
 .rp-ask { align-self: stretch }
 @media (prefers-reduced-motion: reduce) { .rp-wait *, .rp-wait i { animation: none !important } .rp-story { transition: none } }
+
+/* ── 스튜디오 03(2026-12-12): 오늘 화면 다음 미팅 카드 ──
+   남색 카드에 시각·상대·장소를 먼저, 오른쪽에 3D 탁상시계(바늘은 실제 미팅 시각). 점선 아래 '미팅 준비' 흰 알약 버튼. */
+.next { position: relative; background: var(--next-bg); color: var(--on-next); border: 0; border-radius: 22px; padding: 18px 18px 14px; gap: 2px; overflow: hidden;
+  box-shadow: 0 12px 28px color-mix(in srgb, var(--next-bg) 28%, transparent) }
+.next::before { content: ""; position: absolute; right: -70px; top: -60px; width: 240px; height: 240px; border-radius: 50%; background: radial-gradient(closest-side, color-mix(in srgb, var(--on-next) 7%, transparent), transparent); pointer-events: none }
+.next-k { padding-right: 128px; color: var(--night-muted); font-size: 12.5px; font-weight: 650 }
+.next-k #next-when { color: var(--on-next) }
+.next-dot { background: var(--coral); box-shadow: 0 0 0 3px color-mix(in srgb, var(--coral) 18%, transparent) }
+.next-cd { border-left-color: color-mix(in srgb, var(--on-next) 30%, transparent); color: var(--night-muted) }
+.next-t { padding-right: 128px; margin-top: 10px; font-size: 21px; color: var(--on-next) }
+.next-time { padding-right: 128px; color: var(--night-muted); font-size: 15px; margin-top: 2px }
+.next-time b { font-size: 34px; font-weight: 750; letter-spacing: -.03em; color: var(--on-next) }
+.next-obj { position: absolute; right: 4px; top: 6px; width: 132px; height: 132px; pointer-events: none }
+.next-obj img, .next-obj .next-clock { position: absolute; inset: 0; width: 100%; height: 100% }
+.next-clock { right: auto; top: auto }
+.next-clock * { stroke: none }
+.nc-hh { fill: #F6EFDC } .nc-mm { fill: #FFF8E8 } .nc-sh { fill: #0B1533; opacity: .35 }
+.nc-c1 { fill: #D8DFED } .nc-c2 { fill: #EB623C }
+.next-story { border-top-color: color-mix(in srgb, var(--on-next) 18%, transparent) }
+.next-eyebrow { color: var(--night-muted) }
+.next-line { color: var(--on-next) }
+.next-alerts li::before { color: var(--coral) }
+.next-outfit .sw, .next-m .sw { box-shadow: 0 0 0 2px color-mix(in srgb, var(--on-next) 40%, transparent) }
+.next-foot { position: relative; margin: 14px -18px 0; padding: 12px 18px 0; border-top: 1.5px dashed color-mix(in srgb, var(--on-next) 24%, transparent) }
+.next-foot::before, .next-foot::after { content: ""; position: absolute; top: -7px; width: 12px; height: 12px; border-radius: 50%; background: var(--bg) }
+.next-foot::before { left: -6px } .next-foot::after { right: -6px }
+.next-m { color: var(--night-muted) }
+.next-go { gap: 6px; padding: 0 14px; min-height: 40px; border-radius: 12px; background: var(--soft); color: var(--accent); font-size: 14px }
+@media (prefers-color-scheme: dark) { .next-go { background: var(--on-next); color: #1D2E5C } }
+.next:active { transform: scale(.985) }
+@media (max-width: 370px) { .next-obj { width: 108px; height: 108px } .next-k, .next-t, .next-time { padding-right: 104px } .next-time b { font-size: 30px } }

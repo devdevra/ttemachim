@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>때마침</title>
-<meta name="theme-color" content="#F7F8F4" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0F1916" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#F6F5F1" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0F1320" media="(prefers-color-scheme: dark)">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
 <meta name="apple-mobile-web-app-title" content="때마침">
@@ -26,7 +26,6 @@
         <div><p class="over" id="today-year">&nbsp;</p><h1 id="today-title"><span id="today-md">오늘</span> <small id="today-wd"></small></h1><p class="sr" id="today-date"></p></div>
         <button type="button" class="add-btn press" id="today-add" aria-label="오늘 일정 넣기"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
       </header>
-      <div class="wkstrip" id="wkstrip" role="group" aria-label="이번 주"></div>
       <div class="boot-skel" aria-hidden="true"><i class="sk-wk"></i><i class="sk-card"></i><i class="sk-row"></i><i class="sk-row"></i><i class="sk-row"></i></div>
       <span id="next-home" hidden></span>
       <button type="button" class="next press" id="next-card" hidden>
@@ -34,26 +33,16 @@
         <span class="next-k"><span class="next-dot" aria-hidden="true"></span><span id="next-when"></span><span class="next-cd" id="next-cd"></span></span>
         <span class="next-t" id="next-title"></span>
         <span class="next-time" id="next-time"></span>
-        <svg class="next-clock" id="next-clock" viewBox="0 0 100 100" aria-hidden="true"><circle class="nc-face" cx="50" cy="50" r="46"/><g class="nc-ticks" id="nc-ticks"></g><line class="nc-h" id="nc-h" x1="50" y1="50" x2="50" y2="28"/><line class="nc-m" id="nc-m" x1="50" y1="50" x2="50" y2="16"/><circle class="nc-c" cx="50" cy="50" r="3"/></svg>
+        <span class="next-obj" aria-hidden="true"><img src="/assets/objects/clock-face.webp" alt="" width="160" height="160" decoding="async"><svg class="next-clock" id="next-clock" viewBox="0 0 840 840"><g transform="matrix(272.785 53.617 28.748 -281.791 376.785 432.221)"><g id="nc-h"><polygon class="nc-sh" points="-0.0297,-0.1300 0.0297,-0.1300 0.0583,0.1000 0.0341,0.4500 0.0000,0.5100 -0.0341,0.4500 -0.0583,0.1000" transform="translate(.025 -.03)"/><polygon class="nc-hh" points="-0.0297,-0.1300 0.0297,-0.1300 0.0583,0.1000 0.0341,0.4500 0.0000,0.5100 -0.0341,0.4500 -0.0583,0.1000"/></g><g id="nc-m"><polygon class="nc-sh" points="-0.0176,-0.1300 0.0176,-0.1300 0.0345,0.1000 0.0202,0.6600 0.0000,0.7200 -0.0202,0.6600 -0.0345,0.1000" transform="translate(.025 -.03)"/><polygon class="nc-mm" points="-0.0176,-0.1300 0.0176,-0.1300 0.0345,0.1000 0.0202,0.6600 0.0000,0.7200 -0.0202,0.6600 -0.0345,0.1000"/></g><circle class="nc-c1" r=".09"/><circle class="nc-c2" r=".05"/></g></svg></span>
         <span class="next-story" id="next-story" hidden><span class="next-eyebrow" id="next-eyebrow"></span><span class="next-line" id="next-line"></span>
           <span class="next-brief" id="next-brief" hidden><span class="next-outfit" id="next-outfit"><i class="sw" id="next-swatch" aria-hidden="true"></i><span id="next-outfit-t"></span></span><ul class="next-alerts" id="next-alerts"></ul></span>
           <span class="next-act" id="next-act"></span></span>
-        <span class="next-foot"><span class="next-m" id="next-meta"></span><span class="next-go">미팅 준비 <i aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></i></span></span>
+        <span class="next-foot"><span class="next-m" id="next-meta"></span><span class="next-go">미팅 준비 <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span></span>
       </button>
       <div class="card story-card" id="story-card" hidden>
         <p class="eyebrow" id="story-eyebrow"></p>
         <p class="story-line" id="story-line"></p>
         <button type="button" class="btn sm" id="story-act" hidden></button>
-      </div>
-      <div class="card why-card" id="why-card" hidden>
-        <button type="button" class="why-head" id="why-toggle" aria-expanded="false" aria-controls="why-body"><span class="why-k">왜 그런가요 · 오늘을 만든 네 겹</span><span class="why-more" id="why-more">펼치기</span></button>
-        <p class="why-so" id="why-so"></p>
-        <div class="why-body" id="why-body" hidden>
-          <ol class="why-layers" id="why-layers" aria-label="넓은 것부터 오늘까지"></ol>
-          <p class="small why-fit" id="why-fit" hidden></p>
-          <ul class="why-marks" id="why-marks" hidden></ul>
-          <button type="button" class="why-link" id="why-chart">내 명식에서 원리 보기 ›</button>
-        </div>
       </div>
       <p class="small muted act-recall" id="act-recall" hidden></p>
       <div class="card act-card" id="act-card" hidden>
@@ -97,10 +86,21 @@
           </div>
         </div>
       </details>
+      <div class="wkstrip" id="wkstrip" role="group" aria-label="이번 주"></div>
       <div class="block today-list">
         <div class="block-head"><h2><span id="tl-label">오늘 일정</span> <span class="count" id="today-count"></span></h2><button type="button" class="chip sm tl-back" id="tl-back" hidden>오늘로</button><button type="button" class="link-btn small more" data-go="cal">전체 일정 <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button></div>
         <ul class="events tl" id="events"></ul>
         <p class="small muted day-notes" id="day-notes" hidden></p>
+      </div>
+      <div class="card why-card" id="why-card" hidden>
+        <button type="button" class="why-head" id="why-toggle" aria-expanded="false" aria-controls="why-body"><span class="why-k">왜 그런가요 · 오늘을 만든 네 겹</span><span class="why-more" id="why-more">펼치기</span></button>
+        <p class="why-so" id="why-so"></p>
+        <div class="why-body" id="why-body" hidden>
+          <ol class="why-layers" id="why-layers" aria-label="넓은 것부터 오늘까지"></ol>
+          <p class="small why-fit" id="why-fit" hidden></p>
+          <ul class="why-marks" id="why-marks" hidden></ul>
+          <button type="button" class="why-link" id="why-chart">내 명식에서 원리 보기 ›</button>
+        </div>
       </div>
       <div class="block" id="after-ask" hidden>
         <div class="block-head"><h2>방금 끝난 미팅</h2></div>
@@ -683,7 +683,7 @@
     <span class="tab-ind" id="tab-ind" aria-hidden="true"></span>
     <button type="button" data-go="today" aria-current="page"><span class="tab-pill"><svg class="tab-ic" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.8 10.1 12 3l9.2 7.1m-2.6-1.3v11H5.4v-11M9.5 19.9v-6.7h5v6.7"/></svg></span><span>오늘</span></button>
     <button type="button" data-go="cal"><span class="tab-pill"><svg class="tab-ic" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.25" y="5.25" width="17.5" height="15.5" rx="2.75"/><path d="M7.5 3v4.2M16.5 3v4.2M3.5 10.5h17M7.7 14.4h1.5M12.8 14.4h1.5"/></svg></span><span>일정</span></button>
-    <button type="button" data-go="chat" class="tab-fab"><span class="fab-ring"><img src="/assets/machimi.webp" alt="" width="46" height="46"></span><span>마침이</span><span class="badge" id="badge" hidden></span></button>
+    <button type="button" data-go="chat"><span class="tab-pill"><svg class="tab-ic" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.3h16v11.4H9.2L4 20.4zM7.7 9.3h8.6m-8.6 3.7h5.7"/></svg></span><span>마침이</span><span class="badge" id="badge" hidden></span></button>
     <button type="button" data-go="people"><span class="tab-pill"><svg class="tab-ic" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.1"/><path d="M2.8 20v-1.4c0-3.7 2.4-5.8 6.2-5.8 3.7 0 6.2 2.1 6.2 5.8V20m.1-15.1a3.1 3.1 0 0 1 0 6m2.1 2.4c2.4.6 3.8 2.2 3.8 4.9v1.1"/></svg></span><span>사람</span></button>
     <button type="button" data-go="saju"><span class="tab-pill"><svg class="tab-ic" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5c.9 5.1 3.3 7.7 8 8.9-4.9 1.1-7.1 4-8 9.2-1.1-5.2-3.5-8.1-8.3-9.2 4.9-1.2 7.3-3.7 8.3-8.9zM19.5 2.2v3.4m-1.7-1.7h3.4"/></svg></span><span>운세</span></button>
   </nav>

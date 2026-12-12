@@ -56,7 +56,7 @@ let lastIdx = 0;
 // 하단 바 알약: 고른 탭으로 미끄러져요. 옮겨 가는 동안 두 탭을 잇듯 늘어났다가 줄어요.
 function moveTabInd(view, still) {
   const nav = $('.tabs'), ind = $('#tab-ind');
-  const pill = nav?.querySelector(`button[data-go="${view}"]:not(.tab-fab) .tab-pill`);
+  const pill = nav?.querySelector(`button[data-go="${view}"] .tab-pill`);
   if (!ind || !pill || !nav.offsetParent) { if (ind) { ind.style.opacity = '0'; ind._vis = false; } return; }
   const nr = nav.getBoundingClientRect(), r = pill.getBoundingClientRect();
   const to = { x: r.left - nr.left, y: r.top - nr.top, w: r.width }, from = ind._at;
@@ -322,7 +322,7 @@ function renderNext() {
   const focus = line?.eventId ? state.events.find(x => x.id === line.eventId) : null;
   const e = focus ?? state.events.find(x => !x.allDay && x.busy !== false && Date.parse(x.end) > now);
   const card = nextCard ??= $('#next-card');
-  placeNext(card, e);
+  placeNext(card);
   card.hidden = !e; clearInterval(nextTimer); card.classList.remove('is-soon');
   $('#next-story').hidden = !focus;
   if (focus) { $('#next-eyebrow').textContent = line.eyebrow; $('#next-line').textContent = line.short ?? line.text; $('#next-act').textContent = line.action ? `${line.action.label} ›` : ''; }
@@ -365,17 +365,9 @@ function renderNext() {
 }
 // 다음 미팅이 오늘이면 카드를 오늘 타임라인의 그 줄 자리로 옮겨요(같은 미팅이 두 번 나오지 않게). 아니면 맨 위.
 let nextCard = null;
-function placeNext(card, e) {
-  const li = e && dateOf(e.start) === state.today.date ? document.querySelector(`#events li[data-id="${CSS.escape(e.id)}"]`) : null;
-  const old = card.closest('li.ev-now');
-  if (old && old !== li) { old.classList.remove('ev-now'); old.replaceChildren(...(old._orig ?? [])); }
-  if (li && !li.classList.contains('ev-now')) {
-    li._orig = [...li.childNodes];
-    const tm = li.querySelector('.ev-time')?.cloneNode(true) ?? el('span');
-    li.classList.add('ev-now');
-    li.replaceChildren(el('div', { class: 'ev-nowrow' }, tm, card));
-  } else if (!li && (!card.isConnected || card.closest('#events'))) $('#next-home').after(card);
-  document.body.classList.toggle('next-inline', !!li);
+function placeNext(card) {
+  // 스튜디오 03: 다음 미팅은 늘 날짜 바로 아래 남색 카드. 오늘 일정 목록에도 같은 줄이 그대로 있어요.
+  if (!card.isConnected || card.closest('#events')) $('#next-home').after(card);
 }
 // 이번 주 요일 줄: 고른 날은 채운 칸, 오늘은 테두리, 일정 있는 날은 점. 다른 날을 누르면 오늘 화면에서 그날을 보여요.
 function renderWeekStrip(today) {
@@ -442,11 +434,10 @@ $('#tl-back').addEventListener('click', () => pickDay(state.today.date));
 }
 // 다음 미팅 카드의 시계: 시작 시각을 가리켜요(지금 시각이 아니라 약속 시각).
 function paintClock(hhmm) {
-  const t = $('#nc-ticks');
-  if (!t.childElementCount) for (let i = 0; i < 60; i++) { const big = i % 5 === 0; const l = document.createElementNS('http://www.w3.org/2000/svg', 'line'); l.setAttribute('x1', '50'); l.setAttribute('y1', big ? '9' : '7'); l.setAttribute('x2', '50'); l.setAttribute('y2', big ? '14' : '9.5'); l.setAttribute('transform', `rotate(${i * 6} 50 50)`); if (big) l.setAttribute('class', 'big'); t.append(l); }
+  // 시계판 그림(바늘 뺀 3D 렌더) 위에 바늘만 그려요. 그림 평면에 맞춘 좌표라 회전은 시계 방향이 음수예요.
   const [h, m] = hhmm.split(':').map(Number);
-  $('#nc-h').setAttribute('transform', `rotate(${(h % 12) * 30 + m / 2} 50 50)`);
-  $('#nc-m').setAttribute('transform', `rotate(${m * 6} 50 50)`);
+  $('#nc-h').setAttribute('transform', `rotate(${-((h % 12) * 30 + m / 2)})`);
+  $('#nc-m').setAttribute('transform', `rotate(${-(m * 6)})`);
 }
 function renderSetup() {
   const s = state.setup ?? { meeting: false, birth: !!state.personal, calendar: false, push: false };
